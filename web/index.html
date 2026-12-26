@@ -46,7 +46,11 @@
           </svg>
         </h1>
         <span class="logo-sub">Трассы Цереры</span>
-        <span class="logo-tag">СПРИНТ · 2400 М · 4 УЧАСТНИКА</span>
+        <button id="btn-maps" class="logo-tag" type="button" aria-haspopup="dialog" aria-controls="maps" aria-expanded="false">
+          <span id="map-name">Закатное побережье</span>
+          <span class="map-meta" id="map-meta">2400 М · 3 ТРАМПЛИНА</span>
+          <span class="map-caret" aria-hidden="true">▾</span>
+        </button>
       </div>
     </div>
     <div id="garage" class="garage hidden" aria-label="Гараж">
@@ -87,9 +91,6 @@
         <div class="progress-track">
           <div class="progress-fill" id="hud-progress-fill"></div>
           <div class="progress-dot" id="hud-progress-dot"></div>
-          <i class="ramp-mark" style="left: 21.7%"></i>
-          <i class="ramp-mark" style="left: 49.2%"></i>
-          <i class="ramp-mark" style="left: 77.5%"></i>
         </div>
         <div class="progress-labels"><span>СТАРТ</span><span>ФИНИШ</span></div>
       </div>
@@ -165,6 +166,20 @@
         <button id="btn-again" class="btn btn-primary" type="button">ЕЩЁ ЗАЕЗД</button>
         <button id="btn-finish-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
       </div>
+    </div>
+  </section>
+
+  <!-- TRACK SELECT -->
+  <section id="maps" class="screen maps-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maps-title">
+    <div class="maps-panel">
+      <header class="maps-head">
+        <div>
+          <span class="maps-kicker">ТРАССЫ ЦЕРЕРЫ · 11</span>
+          <h2 class="maps-title" id="maps-title">Выбери трассу</h2>
+        </div>
+        <button id="btn-maps-close" class="icon-btn maps-close" type="button" aria-label="Закрыть выбор трассы">✕</button>
+      </header>
+      <div id="maps-grid" class="maps-grid" role="listbox" aria-label="Трассы"></div>
     </div>
   </section>
 

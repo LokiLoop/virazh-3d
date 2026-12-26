@@ -655,6 +655,66 @@
      "license": "CC0-1.0"
     }
    ]
+  },
+  {
+   "id": "kestrel",
+   "name": "Кестрел",
+   "tagline": "GT3 · омологация Solstice",
+   "accent": "#ffcf4a",
+   "cars": [
+    {
+     "id": "gt3",
+     "key": 24,
+     "name": "Кестрел GT3",
+     "class": "S",
+     "price": 5000,
+     "stats": {
+      "speed": 5,
+      "accel": 5,
+      "handling": 5,
+      "nitro": 4
+     },
+     "blurb": "Омологационный GT3 из Solstice: карбон, антикрыло, секвентал.",
+     "model": "kestrel/gt3.vcar",
+     "tex": "kestrel/gt3.webp",
+     "detail": null,
+     "tris": 89987,
+     "size": [
+      4.69,
+      1.33,
+      2.11
+     ],
+     "source": "https://github.com/SamG-Coder/solstice-racing",
+     "author": "SamG-Coder",
+     "license": "MIT"
+    },
+    {
+     "id": "gt3s",
+     "key": 25,
+     "name": "Кестрел GT3 Эво",
+     "class": "S",
+     "price": 6500,
+     "stats": {
+      "speed": 5,
+      "accel": 5,
+      "handling": 5,
+      "nitro": 5
+     },
+     "blurb": "Эво-версия GT3: полночный синий, циан и полный пакет нитро.",
+     "model": "kestrel/gt3s.vcar",
+     "tex": "kestrel/gt3.webp",
+     "detail": null,
+     "tris": 89987,
+     "size": [
+      4.69,
+      1.33,
+      2.11
+     ],
+     "source": "https://github.com/SamG-Coder/solstice-racing",
+     "author": "SamG-Coder",
+     "license": "MIT"
+    }
+   ]
   }
  ]
 }

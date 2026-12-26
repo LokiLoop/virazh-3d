@@ -6,6 +6,8 @@ pub mod mesh;
 use car::parse_vcar;
 use glam::{Mat4, Vec3, Vec4};
 use mesh::{Mesh, Vertex};
+use virazh_sim::theme::Theme;
+use virazh_sim::Track;
 use web_sys::HtmlCanvasElement;
 
 const SHADER: &str = include_str!("shaders.wgsl");
@@ -75,6 +77,17 @@ struct Globals {
     fog_color: [f32; 4],
     params: [f32; 4],
     tint: [f32; 4],
+    sky_zen: [f32; 4],  // rgb + night
+    sky_hi: [f32; 4],   // rgb + clouds
+    sky_lo: [f32; 4],   // rgb + synth sun
+    sky_hor: [f32; 4],  // rgb + aurora
+    sun_col: [f32; 4],  // rgb + wetness
+    water_d: [f32; 4],  // rgb + neon band
+    water_s: [f32; 4],  // rgb + coral
+    road_c: [f32; 4],   // rgb + sun power
+    neon_a: [f32; 4],   // rgb + lightning flash
+    neon_b: [f32; 4],   // rgb
+    extra_c: [f32; 4],  // x = track length
 }
 
 #[repr(C)]
@@ -139,6 +152,8 @@ pub struct Renderer {
     static_vb: wgpu::Buffer,
     static_ib: wgpu::Buffer,
     static_count: u32,
+    track_len: f32,
+    theme: Theme,
     dyn_vb: wgpu::Buffer,
     dyn_ib: wgpu::Buffer,
     dyn_cap_v: usize,
@@ -667,6 +682,8 @@ impl Renderer {
             static_vb,
             static_ib,
             static_count: 0,
+            track_len: virazh_sim::track::TRACK_LEN,
+            theme: Track::coast().theme,
             dyn_vb,
             dyn_ib,
             dyn_cap_v,
@@ -775,14 +792,22 @@ impl Renderer {
         self.post = make_post_targets(&self.device, &self.queue, &self.post_bgl, self.config.format, w, h, self.encode_linear);
     }
 
-    pub fn set_world(&mut self, world: &Mesh) {
+    pub fn set_world(&mut self, world: &Mesh, track_len: f32) {
         let vbytes = bytemuck::cast_slice::<Vertex, u8>(&world.verts);
         let ibytes = bytemuck::cast_slice::<u32, u8>(&world.idx);
-        self.static_vb = make_buffer(&self.device, vbytes.len() as u64, wgpu::BufferUsages::VERTEX);
-        self.static_ib = make_buffer(&self.device, ibytes.len() as u64, wgpu::BufferUsages::INDEX);
+        // Keep allocations reasonable: reuse the old buffers when shrinking/growing slightly.
+        if vbytes.len() as u64 > self.static_vb.size() || ibytes.len() as u64 > self.static_ib.size() {
+            self.static_vb = make_buffer(&self.device, (vbytes.len() as u64).max(1024), wgpu::BufferUsages::VERTEX);
+            self.static_ib = make_buffer(&self.device, (ibytes.len() as u64).max(1024), wgpu::BufferUsages::INDEX);
+        }
         self.queue.write_buffer(&self.static_vb, 0, vbytes);
         self.queue.write_buffer(&self.static_ib, 0, ibytes);
         self.static_count = world.idx.len() as u32;
+        self.track_len = track_len;
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
     }
 
     fn upload_dynamic(&mut self, mesh: &Mesh) {
@@ -825,9 +850,18 @@ impl Renderer {
         let proj = perspective_rh(cam.fov_y.max(0.2), cam.aspect.max(0.1), 0.12, 900.0);
         let vp = proj * view;
 
-        let sun = Vec3::new(-0.20, 0.10, 1.0).normalize();
-        // warm sunset haze, + hot tint while nitro is active
+        let th = self.theme;
+        let sun = Vec3::from_array(th.sun_dir).normalize();
+        // nitro adds a hot tint; lightning flashes are deterministic per theme
         let nitro_k = nitro.clamp(0.0, 1.0);
+        let mut flash = 0.0f32;
+        if th.lightning > 0.0 {
+            let c = (time * 0.31).fract();
+            let a = (1.0 - (c / 0.07).min(1.0)).max(0.0);
+            let b = (1.0 - ((c - 0.10).abs() / 0.035).min(1.0)).max(0.0);
+            flash = th.lightning * (a + 0.6 * b);
+        }
+        let r3 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
         let globals = Globals {
             view_proj: vp.to_cols_array_2d(),
             cam_right: [roll_right.x, roll_right.y, roll_right.z, cam.aspect],
@@ -835,9 +869,20 @@ impl Renderer {
             cam_fwd: [fwd.x, fwd.y, fwd.z, (cam.fov_y * 0.5).tan()],
             cam_pos: [eye.x, eye.y, eye.z, 1.0],
             sun_dir: [sun.x, sun.y, sun.z, 0.0],
-            fog_color: [0.50, 0.20, 0.30 + 0.05 * nitro_k, 1.0],
-            params: [time, 130.0, 560.0, nitro_k],
+            fog_color: [th.fog_col[0], th.fog_col[1], th.fog_col[2] + 0.05 * nitro_k, 1.0],
+            params: [time, th.fog[0], th.fog[1], nitro_k],
             tint: [0.26 * nitro_k, 0.05 * nitro_k, 0.12 * nitro_k, nitro_k],
+            sky_zen: r3(th.sky_zen, th.night),
+            sky_hi: r3(th.sky_hi, th.clouds),
+            sky_lo: r3(th.sky_lo, th.synth_sun),
+            sky_hor: r3(th.sky_hor, th.aurora),
+            sun_col: r3(th.sun_col, th.wet),
+            water_d: r3(th.water_d, th.neon_band),
+            water_s: r3(th.water_s, th.coral),
+            road_c: r3(th.road_c, th.sun_power),
+            neon_a: r3(th.neon_a, flash),
+            neon_b: r3(th.neon_b, 0.0),
+            extra_c: [self.track_len, 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));

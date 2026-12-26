@@ -86,7 +86,8 @@ impl Game {
         let track = Track::coast();
         let world = mesh::build_world(&track);
         let mut renderer = renderer;
-        renderer.set_world(&world);
+        renderer.set_world(&world, track.length);
+        renderer.set_theme(track.theme);
         Self {
             renderer,
             track,
@@ -114,6 +115,37 @@ impl Game {
             sprites: Vec::new(),
             bursts: Vec::new(),
         }
+    }
+
+    pub fn select_track(&mut self, id: usize) {
+        let track = Track::map(id % virazh_sim::MAP_COUNT);
+        let world = mesh::build_world(&track);
+        self.renderer.set_world(&world, track.length);
+        self.renderer.set_theme(track.theme);
+        self.track = track;
+        self.to_menu();
+    }
+
+    pub fn maps_json() -> String {
+        let mut out = String::from("[");
+        for id in 0..virazh_sim::MAP_COUNT {
+            let t = Track::map(id);
+            if id > 0 {
+                out.push(',');
+            }
+            let ramps: Vec<String> = t.ramps.iter().map(|r| format!("{:.1}", r.s0)).collect();
+            out.push_str(&format!(
+                "{{\"id\":{id},\"name\":\"{}\",\"tagline\":\"{}\",\"length\":{:.0},\"biome\":\"{}\",\"accent\":\"{}\",\"ramps\":[{}]}}",
+                t.name,
+                t.tagline,
+                t.length,
+                t.theme.biome.key(),
+                t.theme.accent_hex,
+                ramps.join(",")
+            ));
+        }
+        out.push(']');
+        out
     }
 
     pub fn set_lineup(&mut self, ids: [u32; 4]) {

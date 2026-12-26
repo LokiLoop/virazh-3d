@@ -16,8 +16,12 @@ pub const CAR_HALF_W: f32 = 1.0;
 pub const CAR_HALF_L: f32 = 2.1;
 pub const NITRO_MIN_START: f32 = 0.15;
 pub const PERFECT_ZONE: f32 = 0.70;
-/// Cumulative race-time split checkpoints along the sprint (metres from the start).
-pub const SECTOR_SPLITS: [f32; 2] = [800.0, 1600.0];
+/// Sector split checkpoints split the track into three equal thirds.
+pub const SECTOR_COUNT: usize = 2;
+
+pub fn sector_split(index: usize, length: f32) -> f32 {
+    length * (index as f32 + 1.0) / 3.0
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -252,9 +256,10 @@ impl Race {
                 self.time += dt;
                 self.update_ai(dt);
                 self.update_player(dt, input);
+                let length = self.track.length;
                 while self.phase == Phase::Racing
-                    && self.next_sector < SECTOR_SPLITS.len()
-                    && self.player.s >= SECTOR_SPLITS[self.next_sector]
+                    && self.next_sector < SECTOR_COUNT
+                    && self.player.s >= sector_split(self.next_sector, length)
                 {
                     self.events.push(Event::new(EventKind::Sector, self.time));
                     self.next_sector += 1;

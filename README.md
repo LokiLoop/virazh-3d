@@ -3,9 +3,10 @@
 Аркадная гонка для Telegram Mini App: wgpu 31 / WebGL2 (Rust → WASM) + TypeScript/Vite.
 
 - Живая версия: https://lokiloop.github.io/virazh-3d/
-- 4 базы × 6 машин (24 процедурно облегчённые модели Grab3D CC0, см. `CREDITS.md`)
+- 5 баз: 4 × 6 машин Grab3D (CC0) + «Кестрел» с двумя GT3 из Solstice (MIT) — 26 моделей, см. `CREDITS.md`
 - Графика: PBR-машины (basecolor + карта деталей: нормали/шероховатость/металл, clearcoat, эмиссия), мокрый асфальт с лужами, отражения неба и неона, bloom, ACES-тонмаппинг, цветокоррекция, виньетка и зерно
-- Трасса 2400 м: закатное побережье, город, дрифт, нитро, прыжки, монеты
+- 11 трасс в разных биомах (побережье, неоновый город, снег, коралловые отмели, пустыня, гроза, кристаллы, гавань, холмы, лес, полярная ночь) с выбором карты, рекордами и метками трамплинов
+- Дрифт, нитро, прыжки, монеты
 - Портрет и ландшафт, тач и клавиатура
 
 ## Разработка
@@ -17,10 +18,11 @@ npm install
 npm run dev      # или npm run build && npm run preview
 ```
 
-Пересборка ассетов машин из GLB (нужны исходники Grab3D в `assets/cars-src/`):
+Пересборка ассетов машин из GLB (исходники Grab3D в `assets/cars-src/`, GT3 — экспорт `tools/blender/gt3r` из Solstice):
 
 ```bash
 python3 scripts/build_cars.py
+python3 scripts/build_gt3.py assets/cars-src/gt3r.glb
 ```
 
 Деплой — GitHub Actions (`.github/workflows/pages.yml`) на каждый push в `main`.

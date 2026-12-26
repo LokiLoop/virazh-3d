@@ -100,6 +100,16 @@ pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8]
 }
 
 #[wasm_bindgen]
+pub fn select_map(id: u32) {
+    with_game(|g| g.select_track(id as usize), ());
+}
+
+#[wasm_bindgen]
+pub fn maps_json() -> String {
+    virazh_game::Game::maps_json()
+}
+
+#[wasm_bindgen]
 pub fn set_lineup(a: u32, b: u32, c: u32, d: u32) {
     with_game(|g| g.set_lineup([a, b, c, d]), ());
 }

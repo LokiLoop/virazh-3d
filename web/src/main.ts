@@ -14,6 +14,8 @@ import init, {
   dbg_json as wasmDbgJson,
   load_car as wasmLoadCar,
   set_lineup as wasmSetLineup,
+  select_map as wasmSelectMap,
+  maps_json as wasmMapsJson,
 } from './wasm/virazh.js';
 import './style.css';
 
@@ -92,6 +94,13 @@ const el = {
   garagePrice: $('#garage-price'),
   garageStats: $('#garage-stats'),
   garageBlurb: $('#garage-blurb'),
+  btnMaps: $('#btn-maps'),
+  mapName: $('#map-name'),
+  mapMeta: $('#map-meta'),
+  maps: $('#maps'),
+  mapsGrid: $('#maps-grid'),
+  btnMapsClose: $('#btn-maps-close'),
+  progressTrack: $('.progress-track'),
 };
 
 type Ui = 'loading' | 'menu' | 'race' | 'paused' | 'finish';
@@ -146,8 +155,9 @@ function syncView() {
   document.body.classList.toggle('force-land', rotated);
   const lw = rotated ? vh : vw;
   const lh = rotated ? vw : vh;
-  document.body.classList.toggle('land-short', lh < 500);
-  document.body.classList.toggle('land-wide', lh < 500 && lw >= 640);
+  const short = lh < 820;
+  document.body.classList.toggle('land-short', short);
+  document.body.classList.toggle('land-wide', short && lw >= 640);
 }
 
 function setupTelegram() {
@@ -207,6 +217,7 @@ function setupTelegram() {
     if ((p as { isStateStable?: boolean } | undefined)?.isStateStable) applyResize();
   });
   tg.onEvent?.('activated', () => {
+    fsPending = false;
     tryFullscreen();
     lockScreen();
     applyResize();
@@ -225,7 +236,8 @@ function setupTelegram() {
     }
   });
   tg.BackButton?.onClick(() => {
-    if (ui === 'race') pauseRace();
+    if (mapsOpen) closeMaps();
+    else if (ui === 'race') pauseRace();
     else if (ui === 'paused') resumeRace();
     else if (ui === 'finish') toMenu();
   });
@@ -268,9 +280,11 @@ function applyResize() {
 
 // ---------- best record ----------
 type Best = { time: number; place: number; splits?: number[] };
-function readBest(): Best | null {
+type MapInfo = { id: number; name: string; tagline: string; length: number; biome: string; accent: string; ramps: number[] };
+const bestKey = (id: number) => (id === 0 ? 'virazh3d.best' : `virazh3d.best.${id}`);
+function readBest(mapId: number = currentMapId): Best | null {
   try {
-    const raw = localStorage.getItem('virazh3d.best');
+    const raw = localStorage.getItem(bestKey(mapId));
     if (!raw) return null;
     const b = JSON.parse(raw) as Best;
     return typeof b.time === 'number' && b.time > 0 ? b : null;
@@ -301,6 +315,169 @@ function addCoins(n: number) {
     /* ignore */
   }
 }
+
+// ---------- tracks ----------
+let maps: MapInfo[] = [];
+let currentMapId = 0;
+let mapsOpen = false;
+let mapsReturnFocus: HTMLElement | null = null;
+
+const plural = (n: number, forms: [string, string, string]) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return forms[0];
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return forms[1];
+  return forms[2];
+};
+const mapTitle = (m: MapInfo) => `${m.length} М · ${m.ramps.length} ${plural(m.ramps.length, ['ТРАМПЛИН', 'ТРАМПЛИНА', 'ТРАМПЛИНОВ'])}`;
+const mapInfo = (id: number) => maps.find((m) => m.id === id) ?? null;
+
+function renderRampMarks(m: MapInfo) {
+  const track = el.progressTrack;
+  track.querySelectorAll('.ramp-mark').forEach((n) => n.remove());
+  for (const r of m.ramps) {
+    const mark = document.createElement('i');
+    mark.className = 'ramp-mark';
+    mark.style.left = `${Math.max(0, Math.min(100, (r / m.length) * 100)).toFixed(2)}%`;
+    track.append(mark);
+  }
+}
+
+function renderMapButton() {
+  const m = mapInfo(currentMapId) ?? maps[0];
+  if (!m) return;
+  setText(el.mapName, m.name);
+  setText(el.mapMeta, mapTitle(m));
+  el.btnMaps.style.setProperty('--map-accent', m.accent);
+  document.documentElement.style.setProperty('--map-accent', m.accent);
+}
+
+function renderMaps() {
+  el.mapsGrid.textContent = '';
+  for (const m of maps) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'map-card';
+    card.dataset.mapId = String(m.id);
+    card.setAttribute('role', 'option');
+    const on = m.id === currentMapId;
+    card.setAttribute('aria-selected', String(on));
+    card.classList.toggle('on', on);
+    card.style.setProperty('--map', m.accent);
+    const best = readBest(m.id);
+    const idx = document.createElement('span');
+    idx.className = 'map-idx';
+    idx.textContent = String(m.id + 1).padStart(2, '0');
+    const name = document.createElement('b');
+    name.className = 'map-name';
+    name.textContent = m.name;
+    const tag = document.createElement('small');
+    tag.className = 'map-tagline';
+    tag.textContent = m.tagline;
+    const foot = document.createElement('span');
+    foot.className = 'map-foot';
+    const meta = document.createElement('span');
+    meta.textContent = mapTitle(m);
+    const rec = document.createElement('em');
+    rec.textContent = best ? `РЕКОРД ${fmtTime(best.time)}` : `${m.biome.toUpperCase()}`;
+    foot.append(meta, rec);
+    card.append(idx, name, tag, foot);
+    card.addEventListener('click', () => selectMap(m.id));
+    el.mapsGrid.append(card);
+  }
+}
+
+function syncBackButton() {
+  if (!inTelegram || !tg?.BackButton) return;
+  if (mapsOpen || ui === 'race' || ui === 'paused' || ui === 'finish') tg.BackButton.show();
+  else tg.BackButton.hide();
+}
+
+function applyMap(id: number, announce = false) {
+  const m = mapInfo(id) ?? maps[0];
+  if (!m) return;
+  currentMapId = m.id;
+  try {
+    localStorage.setItem('virazh3d.map', String(m.id));
+  } catch {
+    /* ignore */
+  }
+  wasmSelectMap(m.id);
+  renderMapButton();
+  renderRampMarks(m);
+  renderBest();
+  if (announce) renderMaps();
+}
+
+function selectMap(id: number) {
+  if (id === currentMapId) {
+    closeMaps();
+    return;
+  }
+  applyMap(id);
+  closeMaps();
+}
+
+function openMaps() {
+  if (ui !== 'menu' || !maps.length) return;
+  mapsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : el.btnMaps;
+  renderMaps();
+  mapsOpen = true;
+  show(el.maps);
+  el.btnMaps.setAttribute('aria-expanded', 'true');
+  syncBackButton();
+  const target = el.mapsGrid.querySelector<HTMLElement>('.map-card.on') ?? el.mapsGrid.querySelector<HTMLElement>('.map-card');
+  target?.focus();
+}
+
+function closeMaps(restoreFocus = true) {
+  if (!mapsOpen) return;
+  mapsOpen = false;
+  hide(el.maps);
+  el.btnMaps.setAttribute('aria-expanded', 'false');
+  syncBackButton();
+  if (restoreFocus) (mapsReturnFocus ?? el.btnMaps).focus();
+  mapsReturnFocus = null;
+}
+
+el.btnMaps.addEventListener('click', openMaps);
+el.btnMapsClose.addEventListener('click', () => closeMaps());
+el.maps.addEventListener('pointerdown', (e) => {
+  if (e.target === el.maps) closeMaps();
+});
+el.mapsGrid.addEventListener('keydown', (e) => {
+  const cards = [...el.mapsGrid.querySelectorAll<HTMLElement>('.map-card')];
+  const idx = cards.indexOf(document.activeElement as HTMLElement);
+  if (idx < 0) return;
+  const cols = getComputedStyle(el.mapsGrid).gridTemplateColumns.split(' ').filter(Boolean).length || 2;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = idx + 1;
+  else if (e.key === 'ArrowLeft') next = idx - 1;
+  else if (e.key === 'ArrowDown') next = idx + cols;
+  else if (e.key === 'ArrowUp') next = idx - cols;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = cards.length - 1;
+  if (next >= 0 && next < cards.length) {
+    e.preventDefault();
+    cards[next].focus();
+  }
+});
+el.maps.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const focusables = [
+    ...el.maps.querySelectorAll<HTMLElement>('button:not([disabled])'),
+  ];
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
 
 // ---------- garage ----------
 type CarStats = { speed: number; accel: number; handling: number; nitro: number };
@@ -349,7 +526,7 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
     updateGarage();
     job = (async () => {
       const root = new URL('./assets/cars/', document.baseURI).href;
-      const ver = '?v=2';
+      const ver = '?v=3';
       const detailUrl = car.detail ? root + car.detail + ver : null;
       const [mv, tx, dt] = await Promise.all([
         fetch(root + car.model + ver),
@@ -414,11 +591,14 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
 function applyLineup() {
   if (!manifest || !carLoaded.has(selectedKey)) return;
   const others: number[] = [];
+  const kb = manifest.bases.find((b) => b.id === 'kestrel');
+  if (kb && !kb.cars.some((c) => c.key === selectedKey)) others.push(kb.cars[0].key);
   for (const b of manifest.bases) {
+    if (b.id === 'kestrel') continue;
     if (b.cars.some((c) => c.key === selectedKey)) continue;
     others.push(b.cars[0].key);
   }
-  if (others.length !== 3) return;
+  if (others.length < 3) return;
   wasmSetLineup(selectedKey, others[0], others[1], others[2]);
 }
 
@@ -557,7 +737,7 @@ function buildGarage() {
 
 async function loadCars(): Promise<number> {
   const t0 = performance.now();
-  const res = await fetch(new URL('./assets/cars/manifest.json', document.baseURI));
+  const res = await fetch(new URL('./assets/cars/manifest.json?v=3', document.baseURI));
   if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
   manifest = (await res.json()) as CarManifest;
   for (const b of manifest.bases) {
@@ -681,7 +861,8 @@ bindHold(el.btnDrift, driftPointers, () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
-    if (ui === 'race') pauseRace();
+    if (mapsOpen) closeMaps();
+    else if (ui === 'race') pauseRace();
     else if (ui === 'paused') resumeRace();
     return;
   }
@@ -743,6 +924,7 @@ function hide(node: HTMLElement) {
 }
 
 function setUi(next: Ui) {
+  if (next !== 'menu' && mapsOpen) closeMaps(false);
   ui = next;
   hide(el.menu);
   hide(el.pause);
@@ -759,10 +941,7 @@ function setUi(next: Ui) {
     if (next === 'paused') show(el.pause);
     if (next === 'finish') show(el.finish);
   }
-  if (inTelegram && tg?.BackButton) {
-    if (next === 'race' || next === 'paused' || next === 'finish') tg.BackButton.show();
-    else tg.BackButton.hide();
-  }
+  syncBackButton();
 }
 
 let countdownHideT = 0;
@@ -978,7 +1157,7 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   if (isRecord) {
     try {
       const splits = splitTimes.length ? [...splitTimes, data.time] : [];
-      localStorage.setItem('virazh3d.best', JSON.stringify({ time: data.time, place: data.place, splits }));
+      localStorage.setItem(bestKey(currentMapId), JSON.stringify({ time: data.time, place: data.place, splits }));
     } catch {
       /* ignore */
     }
@@ -1047,6 +1226,21 @@ async function boot() {
   await startGame(canvas);
   const t2 = performance.now();
   const loadText = document.querySelector<HTMLElement>('.loading-text');
+  try {
+    maps = JSON.parse(wasmMapsJson()) as MapInfo[];
+  } catch (e) {
+    console.warn('maps unavailable:', e);
+  }
+  let savedMap = 0;
+  try {
+    savedMap = Number(localStorage.getItem('virazh3d.map') || 0);
+  } catch {
+    /* ignore */
+  }
+  if (maps.length) {
+    if (loadText) loadText.textContent = 'Загрузка трасс…';
+    applyMap(mapInfo(savedMap) ? savedMap : 0);
+  }
   if (loadText) loadText.textContent = 'Загрузка машин…';
   let carsMs = 0;
   try {
@@ -1084,8 +1278,16 @@ async function boot() {
     frame: (dt: number) => wasmFrame(dt),
     fastForward: (s: number) => wasmFastForward(s),
     stats: () => ({ fps, frames, ui, size: [canvas.width, canvas.height] }),
-    best: readBest,
+    best: (id?: number) => readBest(id ?? currentMapId),
     splits: () => splitTimes,
+    maps: () => maps,
+    map: () => currentMapId,
+    selectMap: (id: number) => {
+      if (ui === 'menu') applyMap(id);
+    },
+    openMaps,
+    closeMaps,
+    rampMarks: () => [...el.progressTrack.querySelectorAll<HTMLElement>('.ramp-mark')].map((n) => n.style.left),
     layout: () => ({
       forceLand: document.body.classList.contains('force-land'),
       landShort: document.body.classList.contains('land-short'),
