@@ -2,7 +2,7 @@
 
 ## 3D-модели машин
 
-24 модели скачаны с [Grab3D](https://grab3d.com/) под лицензией [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (автор указан как Grab3D). Исходные GLB скачиваются с Grab3D в `assets/cars-src/` (в репозиторий не входят), из них скриптом `scripts/build_cars.py` собраны лёгкие `*.vcar` и текстуры `*.webp` в `web/public/assets/cars/`. Модели без реальных брендов и логотипов; названия машин и баз вымышлены.
+24 модели скачаны с [Grab3D](https://grab3d.com/) под лицензией [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (автор указан как Grab3D). Исходные GLB скачиваются с Grab3D в `assets/cars-src/` (в репозиторий не входят), из них скриптом `scripts/build_cars.py` собраны лёгкие `*.vcar` (формат VCAR v2: геометрия + материал), basecolor-текстуры `*.webp` и карты деталей `*_d.webp` (нормали/шероховатость/металл) в `web/public/assets/cars/`. Модели без реальных брендов и логотипов; названия машин и баз вымышлены.
 
 | База | Машина | Модель Grab3D |
 | --- | --- | --- |

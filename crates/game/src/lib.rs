@@ -112,8 +112,9 @@ impl Game {
         self.lineup = ids;
     }
 
-    pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
-        self.renderer.load_car(id, vcar, rgba, w, h)
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8], dw: u32, dh: u32) -> Result<(), String> {
+        self.renderer.load_car(id, vcar, rgba, w, h, detail, dw, dh)
     }
 
     pub fn set_input(&mut self, steer: f32, nitro: bool, drift: bool) {

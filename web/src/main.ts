@@ -177,6 +177,7 @@ type CarInfo = {
   blurb: string;
   model: string;
   tex: string;
+  detail?: string | null;
 };
 type BaseInfo = { id: string; name: string; tagline: string; accent: string; cars: CarInfo[] };
 type CarManifest = { bases: BaseInfo[] };
@@ -211,22 +212,47 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
     updateGarage();
     job = (async () => {
       const root = new URL('./assets/cars/', document.baseURI).href;
-      const [mv, tx] = await Promise.all([fetch(root + car.model), fetch(root + car.tex)]);
+      const ver = '?v=2';
+      const detailUrl = car.detail ? root + car.detail + ver : null;
+      const [mv, tx, dt] = await Promise.all([
+        fetch(root + car.model + ver),
+        fetch(root + car.tex + ver),
+        detailUrl ? fetch(detailUrl) : Promise.resolve(null),
+      ]);
       if (!mv.ok) throw new Error(`model ${car.model}: HTTP ${mv.status}`);
       if (!tx.ok) throw new Error(`texture ${car.tex}: HTTP ${tx.status}`);
-      const [vcar, blob] = await Promise.all([mv.arrayBuffer(), tx.blob()]);
-      const bmp = await createImageBitmap(blob);
-      const w = bmp.width;
-      const h = bmp.height;
-      const cv = document.createElement('canvas');
-      cv.width = w;
-      cv.height = h;
-      const ctx = cv.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('canvas 2d unavailable');
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      const rgba = new Uint8Array(ctx.getImageData(0, 0, w, h).data);
-      wasmLoadCar(car.key, new Uint8Array(vcar), rgba, w, h);
+      if (dt && !dt.ok) throw new Error(`detail ${car.detail}: HTTP ${dt.status}`);
+      const [vcar, blob, dblob] = await Promise.all([
+        mv.arrayBuffer(),
+        tx.blob(),
+        dt ? dt.blob() : Promise.resolve(null),
+      ]);
+      const decode = async (b: Blob, raw: boolean): Promise<ImageData> => {
+        const bmp = raw
+          ? await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+          : await createImageBitmap(b);
+        const cv = document.createElement('canvas');
+        cv.width = bmp.width;
+        cv.height = bmp.height;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('canvas 2d unavailable');
+        ctx.drawImage(bmp, 0, 0);
+        const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
+        bmp.close();
+        return data;
+      };
+      const base = await decode(blob, false);
+      const rgba = new Uint8Array(base.data);
+      let detail: Uint8Array<ArrayBuffer> = new Uint8Array(0);
+      let dw = 0;
+      let dh = 0;
+      if (dblob) {
+        const det = await decode(dblob, true);
+        detail = new Uint8Array(det.data);
+        dw = det.width;
+        dh = det.height;
+      }
+      wasmLoadCar(car.key, new Uint8Array(vcar), rgba, base.width, base.height, detail, dw, dh);
       carLoaded.add(car.key);
     })();
     carJobs.set(car.key, job);

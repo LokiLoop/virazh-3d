@@ -94,8 +94,9 @@ pub fn dbg_json() -> String {
 }
 
 #[wasm_bindgen]
-pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<(), JsValue> {
-    with_game(|g| g.load_car(id, vcar, rgba, w, h).map_err(js_err), Ok(()))
+#[allow(clippy::too_many_arguments)]
+pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8], dw: u32, dh: u32) -> Result<(), JsValue> {
+    with_game(|g| g.load_car(id, vcar, rgba, w, h, detail, dw, dh).map_err(js_err), Ok(()))
 }
 
 #[wasm_bindgen]

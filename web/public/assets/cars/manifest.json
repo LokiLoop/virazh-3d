@@ -21,6 +21,7 @@
      "blurb": "Клин 80-х с подъёмными фарами. Стартовая машина.",
      "model": "aurora/r9.vcar",
      "tex": "aurora/r9.webp",
+     "detail": "aurora/r9_d.webp",
      "tris": 18905,
      "size": [
       4.42,
@@ -46,6 +47,7 @@
      "blurb": "Гладкое купе 90-х с антикрылом и низкой посадкой.",
      "model": "aurora/zr.vcar",
      "tex": "aurora/zr.webp",
+     "detail": "aurora/zr_d.webp",
      "tris": 16983,
      "size": [
       4.42,
@@ -71,6 +73,7 @@
      "blurb": "Атомпанк-футуризм 50-х: плавники и хром.",
      "model": "aurora/atom.vcar",
      "tex": "aurora/atom.webp",
+     "detail": "aurora/atom_d.webp",
      "tris": 15482,
      "size": [
       4.41,
@@ -96,6 +99,7 @@
      "blurb": "Двухдверное купе 70-х: длинный капот, узкая крыша.",
      "model": "aurora/coupe.vcar",
      "tex": "aurora/coupe.webp",
+     "detail": "aurora/coupe_d.webp",
      "tris": 18978,
      "size": [
       5.22,
@@ -121,6 +125,7 @@
      "blurb": "Квадратный седан 80-х: надёжный и недорогой.",
      "model": "aurora/sedan.vcar",
      "tex": "aurora/sedan.webp",
+     "detail": "aurora/sedan_d.webp",
      "tris": 17287,
      "size": [
       4.6,
@@ -146,6 +151,7 @@
      "blurb": "Лёгкий городской хэтч 90-х: паркуется где угодно.",
      "model": "aurora/hatch.vcar",
      "tex": "aurora/hatch.webp",
+     "detail": "aurora/hatch_d.webp",
      "tris": 18484,
      "size": [
       4.06,
@@ -179,6 +185,7 @@
      "blurb": "Классический фастбэк с длинным капотом и спицами.",
      "model": "sirius/gt.vcar",
      "tex": "sirius/gt.webp",
+     "detail": "sirius/gt_d.webp",
      "tris": 18555,
      "size": [
       4.42,
@@ -204,6 +211,7 @@
      "blurb": "Открытый гран-турер: небо всегда с тобой.",
      "model": "sirius/cabrio.vcar",
      "tex": "sirius/cabrio.webp",
+     "detail": "sirius/cabrio_d.webp",
      "tris": 16001,
      "size": [
       4.83,
@@ -229,6 +237,7 @@
      "blurb": "Роадстер 50-х: открытый кузов и хромированные дуги.",
      "model": "sirius/road.vcar",
      "tex": "sirius/road.webp",
+     "detail": "sirius/road_d.webp",
      "tris": 15801,
      "size": [
       4.36,
@@ -254,6 +263,7 @@
      "blurb": "Пятидесятые без спешки: круглая классика.",
      "model": "sirius/classic.vcar",
      "tex": "sirius/classic.webp",
+     "detail": "sirius/classic_d.webp",
      "tris": 19584,
      "size": [
       5.53,
@@ -279,6 +289,7 @@
      "blurb": "Универсал 50-х с рейлингами: для всей семьи.",
      "model": "sirius/wagon.vcar",
      "tex": "sirius/wagon.webp",
+     "detail": "sirius/wagon_d.webp",
      "tris": 19896,
      "size": [
       5.43,
@@ -304,6 +315,7 @@
      "blurb": "Микробус 60-х: круглый нос, панорамные стёкла.",
      "model": "sirius/micro.vcar",
      "tex": "sirius/micro.webp",
+     "detail": "sirius/micro_d.webp",
      "tris": 17349,
      "size": [
       4.5,
@@ -337,6 +349,7 @@
      "blurb": "Раллийный боец: расширители арок, крыло и доп-фары.",
      "model": "vega/rs.vcar",
      "tex": "vega/rs.webp",
+     "detail": "vega/rs_d.webp",
      "tris": 19726,
      "size": [
       4.39,
@@ -362,6 +375,7 @@
      "blurb": "Городской хэтч 80-х: простой и цепкий.",
      "model": "vega/st.vcar",
      "tex": "vega/st.webp",
+     "detail": "vega/st_d.webp",
      "tris": 15612,
      "size": [
       3.97,
@@ -387,9 +401,10 @@
      "blurb": "Рамный внедорожник 90-х: высоко сидит, далеко видит.",
      "model": "vega/offroad.vcar",
      "tex": "vega/offroad.webp",
-     "tris": 18297,
+     "detail": "vega/offroad_d.webp",
+     "tris": 19817,
      "size": [
-      4.21,
+      4.32,
       1.87,
       1.95
      ],
@@ -412,6 +427,7 @@
      "blurb": "Фургон 80-х: квадратный, вместительный, брутальный.",
      "model": "vega/van.vcar",
      "tex": "vega/van.webp",
+     "detail": "vega/van_d.webp",
      "tris": 19749,
      "size": [
       4.93,
@@ -437,6 +453,7 @@
      "blurb": "Компакт 90-х: маленький, шустрый, городской.",
      "model": "vega/city90.vcar",
      "tex": "vega/city90.webp",
+     "detail": "vega/city90_d.webp",
      "tris": 15217,
      "size": [
       3.72,
@@ -462,6 +479,7 @@
      "blurb": "Первый компакт 60-х: простой и обаятельный.",
      "model": "vega/city60.vcar",
      "tex": "vega/city60.webp",
+     "detail": "vega/city60_d.webp",
      "tris": 16797,
      "size": [
       3.75,
@@ -495,6 +513,7 @@
      "blurb": "Масл-кар с полосами, горбом на капоте и парой выхлопов.",
      "model": "antares/v8.vcar",
      "tex": "antares/v8.webp",
+     "detail": "antares/v8_d.webp",
      "tris": 19806,
      "size": [
       4.68,
@@ -520,6 +539,7 @@
      "blurb": "Низкий круизер на спицах: длинный, как закат.",
      "model": "antares/low.vcar",
      "tex": "antares/low.webp",
+     "detail": "antares/low_d.webp",
      "tris": 19739,
      "size": [
       5.69,
@@ -545,7 +565,8 @@
      "blurb": "Пикап 70-х: кузов-борт и характер рабочей лошадки.",
      "model": "antares/pickup.vcar",
      "tex": "antares/pickup.webp",
-     "tris": 17587,
+     "detail": "antares/pickup_d.webp",
+     "tris": 18247,
      "size": [
       5.42,
       1.87,
@@ -570,6 +591,7 @@
      "blurb": "Полноразмерный седан 70-х: диван на колёсах.",
      "model": "antares/sedan.vcar",
      "tex": "antares/sedan.webp",
+     "detail": "antares/sedan_d.webp",
      "tris": 19716,
      "size": [
       5.45,
@@ -595,6 +617,7 @@
      "blurb": "Деревянный универсал 80-х: семейный круизер.",
      "model": "antares/wagon.vcar",
      "tex": "antares/wagon.webp",
+     "detail": "antares/wagon_d.webp",
      "tris": 19644,
      "size": [
       4.88,
@@ -620,6 +643,7 @@
      "blurb": "Хэтчбек 70-х: скромный снаружи, громкий внутри.",
      "model": "antares/hatch.vcar",
      "tex": "antares/hatch.webp",
+     "detail": "antares/hatch_d.webp",
      "tris": 16438,
      "size": [
       4.06,

@@ -52,7 +52,7 @@ pub fn parse_vcar(data: &[u8]) -> Result<CarData, String> {
         return Err("bad vcar magic".into());
     }
     let version = c.u32()?;
-    if version != 1 {
+    if version != 1 && version != 2 {
         return Err(format!("unsupported vcar version {version}"));
     }
     let nparts = c.u32()? as usize;
@@ -89,7 +89,12 @@ pub fn parse_vcar(data: &[u8]) -> Result<CarData, String> {
             let qx = c.i16()? as f32 / 32767.0;
             let qy = c.i16()? as f32 / 32767.0;
             let qz = c.i16()? as f32 / 32767.0;
-            let _pad = c.u16()?;
+            let (metal, rough) = if version >= 2 {
+                (c.u8()?, c.u8()?)
+            } else {
+                let _pad = c.u16()?;
+                (255u8, 255u8)
+            };
             let nx = c.i8()? as f32 / 127.0;
             let ny = c.i8()? as f32 / 127.0;
             let nz = c.i8()? as f32 / 127.0;
@@ -102,8 +107,15 @@ pub fn parse_vcar(data: &[u8]) -> Result<CarData, String> {
             let a = c.u8()? as f32 / 255.0;
             let pos = h.center + Vec3::new(qx, qy, qz) * h.half;
             let normal = Vec3::new(nx, ny, nz).normalize_or_zero().to_array();
-            let em = if flags & 2 != 0 { 0.85 } else { 0.0 };
-            let kind = if flags & 1 != 0 { 10.0 + em } else { em };
+            let kind = if version >= 2 {
+                // material word read by vs_model through bitcast<u32>(kind); never NaN (exponent < 30)
+                let em_byte = if flags & 8 != 0 { 217u32 } else { 0u32 };
+                let bits = (flags & 15) as u32 | (metal as u32) << 4 | (rough as u32) << 12 | em_byte << 20;
+                f32::from_bits(bits)
+            } else {
+                let em = if flags & 2 != 0 { 0.85 } else { 0.0 };
+                if flags & 1 != 0 { 10.0 + em } else { em }
+            };
             verts.push(Vertex {
                 pos: pos.to_array(),
                 normal,

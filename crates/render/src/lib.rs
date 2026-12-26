@@ -57,6 +57,27 @@ struct Globals {
     tint: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PostU {
+    dir: [f32; 4],
+}
+
+const BLOOM_LEVELS: usize = 3;
+
+struct PostTargets {
+    scene_view: wgpu::TextureView,
+    bloom_views: [wgpu::TextureView; BLOOM_LEVELS],
+    bloom_tex_fmt: wgpu::TextureFormat,
+    bright_bg: wgpu::BindGroup,
+    h1_bg: wgpu::BindGroup,
+    v1_bg: wgpu::BindGroup,
+    h2_bg: wgpu::BindGroup,
+    v2_bg: wgpu::BindGroup,
+    comp_bg: wgpu::BindGroup,
+    sampler: wgpu::Sampler,
+}
+
 pub struct Camera {
     pub eye: Vec3,
     pub target: Vec3,
@@ -102,10 +123,20 @@ pub struct Renderer {
     car_tex_bgl: wgpu::BindGroupLayout,
     model_pipe: wgpu::RenderPipeline,
     glass_pipe: wgpu::RenderPipeline,
+    post_bgl: wgpu::BindGroupLayout,
+    bright_pipe: wgpu::RenderPipeline,
+    blur_pipe: wgpu::RenderPipeline,
+    post_pipe: wgpu::RenderPipeline,
+    post: PostTargets,
+    encode_linear: bool,
     xf_buf: wgpu::Buffer,
     xf_bg: wgpu::BindGroup,
     cars: Vec<(u32, CarGpu)>,
     pub info: String,
+}
+
+fn is_srgb_format(f: wgpu::TextureFormat) -> bool {
+    matches!(f, wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Bgra8UnormSrgb)
 }
 
 fn make_depth(device: &wgpu::Device, w: u32, h: u32) -> Depth {
@@ -345,6 +376,16 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -412,6 +453,81 @@ impl Renderer {
         let model_pipe = make_model_pipe("model", "fs_model", true, wgpu::BlendState::REPLACE);
         let glass_pipe = make_model_pipe("model_glass", "fs_glass", false, wgpu::BlendState::ALPHA_BLENDING);
 
+        // ---- post-processing (bloom + tonemap/grade)
+        let post_tex_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post"),
+            entries: &[
+                post_tex_entry(0),
+                post_tex_entry(1),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post_layout"),
+            bind_group_layouts: &[Some(&bgl), Some(&post_bgl)],
+            immediate_size: 0,
+        });
+        let make_post_pipe = |label: &str, fs_entry: &str, target_fmt: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&post_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_post"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs_entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_fmt,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let bloom_fmt = wgpu::TextureFormat::Rgba8Unorm;
+        let bright_pipe = make_post_pipe("post_bright", "fs_bright", bloom_fmt);
+        let blur_pipe = make_post_pipe("post_blur", "fs_blur", bloom_fmt);
+        let post_pipe = make_post_pipe("post_composite", "fs_post", format);
+        let scene_fmt = format.add_srgb_suffix();
+        let encode_linear = !is_srgb_format(format);
+        let _ = scene_fmt;
+        let post = make_post_targets(&device, &queue, &post_bgl, format, width, height, encode_linear);
+
         let xf_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("xform"),
             size: XF_STRIDE * XF_SLOTS as u64,
@@ -463,6 +579,12 @@ impl Renderer {
             car_tex_bgl,
             model_pipe,
             glass_pipe,
+            post_bgl,
+            bright_pipe,
+            blur_pipe,
+            post_pipe,
+            post,
+            encode_linear,
             xf_buf,
             xf_bg,
             cars: Vec::new(),
@@ -474,8 +596,8 @@ impl Renderer {
         self.cars.iter().any(|(k, _)| *k == id)
     }
 
-    /// Uploads a parsed `.vcar` model + its sRGB RGBA8 body texture (mip chain generated on CPU).
-    pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
+    /// Uploads a parsed `.vcar` model + sRGB basecolor texture + linear detail map (normal/rough | metal).
+    pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8], dw: u32, dh: u32) -> Result<(), String> {
         let data = parse_vcar(vcar)?;
         if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
             return Err("bad car texture".into());
@@ -499,43 +621,12 @@ impl Renderer {
             parts.push(CarPartGpu { vb, ib, count: part.indices.len() as u32 });
         }
 
-        let mips = if w == h && w.is_power_of_two() { w.trailing_zeros() } else { 0 };
-        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("car_tex"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: mips + 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let mut level: Vec<u8> = rgba[..(w * h * 4) as usize].to_vec();
-        let (mut lw, mut lh) = (w, h);
-        for level_idx in 0..=mips {
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &tex,
-                    mip_level: level_idx,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &level,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(lw * 4),
-                    rows_per_image: Some(lh),
-                },
-                wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
-            );
-            if level_idx < mips {
-                level = downsample_rgba(&level, lw, lh);
-                lw = (lw / 2).max(1);
-                lh = (lh / 2).max(1);
-            }
-        }
-        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let base_view = make_texture(&self.device, &self.queue, "car_tex", wgpu::TextureFormat::Rgba8UnormSrgb, rgba, w, h);
+        let detail_view = if dw > 0 && dh > 0 && detail.len() >= (dw as usize) * (dh as usize) * 4 {
+            make_texture(&self.device, &self.queue, "car_detail", wgpu::TextureFormat::Rgba8Unorm, detail, dw, dh)
+        } else {
+            make_texture(&self.device, &self.queue, "car_detail", wgpu::TextureFormat::Rgba8Unorm, &[128, 128, 255, 0], 1, 1)
+        };
         let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("car_samp"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -550,8 +641,9 @@ impl Renderer {
             label: Some("car_tex"),
             layout: &self.car_tex_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&base_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&detail_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
             ],
         });
         self.cars.retain(|(k, _)| *k != id);
@@ -581,6 +673,7 @@ impl Renderer {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, w, h);
+        self.post = make_post_targets(&self.device, &self.queue, &self.post_bgl, self.config.format, w, h, self.encode_linear);
     }
 
     pub fn set_world(&mut self, world: &Mesh) {
@@ -642,7 +735,7 @@ impl Renderer {
             cam_fwd: [fwd.x, fwd.y, fwd.z, (cam.fov_y * 0.5).tan()],
             cam_pos: [eye.x, eye.y, eye.z, 1.0],
             sun_dir: [sun.x, sun.y, sun.z, 0.0],
-            fog_color: [0.74, 0.33, 0.34 + 0.05 * nitro_k, 1.0],
+            fog_color: [0.50, 0.20, 0.30 + 0.05 * nitro_k, 1.0],
             params: [time, 130.0, 560.0, nitro_k],
             tint: [0.26 * nitro_k, 0.05 * nitro_k, 0.12 * nitro_k, nitro_k],
         };
@@ -700,7 +793,7 @@ impl Renderer {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view_tex,
+                    view: &self.post.scene_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -778,9 +871,153 @@ impl Renderer {
                 }
             }
         }
+        // ---- post-processing chain: bright -> blur H/V x2 -> composite
+        let run_post = |enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup, globals_bg: &wgpu::BindGroup, clear: bool| {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("post"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, globals_bg, &[]);
+            pass.set_bind_group(1, bg, &[]);
+            pass.set_pipeline(pipe);
+            pass.draw(0..3, 0..1);
+        };
+        run_post(&mut enc, &self.post.bloom_views[0], &self.bright_pipe, &self.post.bright_bg, &self.bind_group, true);
+        run_post(&mut enc, &self.post.bloom_views[1], &self.blur_pipe, &self.post.h1_bg, &self.bind_group, true);
+        run_post(&mut enc, &self.post.bloom_views[2], &self.blur_pipe, &self.post.v1_bg, &self.bind_group, true);
+        run_post(&mut enc, &self.post.bloom_views[1], &self.blur_pipe, &self.post.h2_bg, &self.bind_group, true);
+        run_post(&mut enc, &self.post.bloom_views[0], &self.blur_pipe, &self.post.v2_bg, &self.bind_group, true);
+        run_post(&mut enc, &view_tex, &self.post_pipe, &self.post.comp_bg, &self.bind_group, true);
         self.queue.submit(Some(enc.finish()));
         self.queue.present(frame);
     }
+}
+
+fn make_texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, format: wgpu::TextureFormat, data: &[u8], w: u32, h: u32) -> wgpu::TextureView {
+    let mips = if w.is_power_of_two() && h.is_power_of_two() { w.min(h).trailing_zeros() } else { 0 };
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: mips + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut level: Vec<u8> = data[..(w * h * 4) as usize].to_vec();
+    let (mut lw, mut lh) = (w, h);
+    for level_idx in 0..=mips {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: level_idx,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &level,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(lw * 4),
+                rows_per_image: Some(lh),
+            },
+            wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+        );
+        if level_idx < mips {
+            level = downsample_rgba(&level, lw, lh);
+            lw = (lw / 2).max(1);
+            lh = (lh / 2).max(1);
+        }
+    }
+    tex.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn make_target_view(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, w: u32, h: u32) -> wgpu::TextureView {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    tex.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn make_post_u(device: &wgpu::Device, queue: &wgpu::Queue, dir: [f32; 4]) -> wgpu::Buffer {
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("post_u"),
+        size: std::mem::size_of::<PostU>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buf, 0, bytemuck::bytes_of(&PostU { dir }));
+    buf
+}
+
+fn make_post_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, t0: &wgpu::TextureView, t1: &wgpu::TextureView, samp: &wgpu::Sampler, buf: &wgpu::Buffer) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("post_bg"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(t0) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(t1) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(samp) },
+            wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() },
+        ],
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_post_targets(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, surface_fmt: wgpu::TextureFormat, w: u32, h: u32, encode_linear: bool) -> PostTargets {
+    let scene_fmt = surface_fmt.add_srgb_suffix();
+    let scene_view = make_target_view(device, "scene", scene_fmt, w, h);
+    let bloom_fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let bw = (w / 4).max(1);
+    let bh = (h / 4).max(1);
+    let a = make_target_view(device, "bloom_a", bloom_fmt, bw, bh);
+    let b = make_target_view(device, "bloom_b", bloom_fmt, bw, bh);
+    let c = make_target_view(device, "bloom_c", bloom_fmt, bw, bh);
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("post_samp"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    let tx = 1.0 / bw as f32;
+    let ty = 1.0 / bh as f32;
+    let bright_u = make_post_u(device, queue, [0.0, 0.0, 0.80, 0.0]);
+    let h1_u = make_post_u(device, queue, [tx * 1.5, 0.0, 0.0, 0.0]);
+    let v1_u = make_post_u(device, queue, [0.0, ty * 1.5, 0.0, 0.0]);
+    let h2_u = make_post_u(device, queue, [tx * 2.6, 0.0, 0.0, 0.0]);
+    let v2_u = make_post_u(device, queue, [0.0, ty * 2.6, 0.0, 0.0]);
+    let comp_u = make_post_u(device, queue, [0.0, 0.52, 0.0, if encode_linear { 1.0 } else { 0.0 }]);
+    let bright_bg = make_post_bg(device, layout, &scene_view, &b, &sampler, &bright_u);
+    let h1_bg = make_post_bg(device, layout, &a, &a, &sampler, &h1_u);
+    let v1_bg = make_post_bg(device, layout, &b, &b, &sampler, &v1_u);
+    let h2_bg = make_post_bg(device, layout, &c, &c, &sampler, &h2_u);
+    let v2_bg = make_post_bg(device, layout, &b, &b, &sampler, &v2_u);
+    let comp_bg = make_post_bg(device, layout, &scene_view, &a, &sampler, &comp_u);
+    PostTargets { scene_view, bloom_views: [a, b, c], bloom_tex_fmt: bloom_fmt, bright_bg, h1_bg, v1_bg, h2_bg, v2_bg, comp_bg, sampler }
 }
 
 fn downsample_rgba(src: &[u8], w: u32, h: u32) -> Vec<u8> {
