@@ -25,7 +25,7 @@ impl PropLib {
             return Err("bad props magic".into());
         }
         let ver = c.u32()?;
-        if ver != 1 {
+        if ver != 2 {
             return Err(format!("unsupported props version {ver}"));
         }
         let count = c.u32()? as usize;
@@ -41,33 +41,36 @@ impl PropLib {
             let name = std::str::from_utf8(c.take(nlen)?).map_err(|_| "bad prop name".to_string())?.to_string();
             let nv = c.u32()? as usize;
             let ni = c.u32()? as usize;
-            if nv == 0 || nv > 2_000_000 || ni > 6_000_000 {
+            if nv == 0 || nv > 65535 || ni > 6_000_000 {
                 return Err(format!("prop {name}: unreasonable sizes"));
             }
-            let raw = c.take(nv * 52)?;
+            let min = [c.f32()?, c.f32()?, c.f32()?];
+            let size = [c.f32()?, c.f32()?, c.f32()?];
+            let scale = [size[0] / 65535.0, size[1] / 65535.0, size[2] / 65535.0];
+            let raw = c.take(nv * 16)?;
             let mut verts = Vec::with_capacity(nv);
-            for i in 0..nv {
-                let f = |o: usize| -> f32 {
-                    let b = &raw[i * 52 + o * 4..i * 52 + o * 4 + 4];
-                    f32::from_le_bytes([b[0], b[1], b[2], b[3]])
-                };
+            for b in raw.chunks_exact(16) {
+                let q = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]) as f32;
                 verts.push(Vertex {
-                    pos: [f(0), f(1), f(2)],
-                    normal: [f(3), f(4), f(5)],
-                    color: [f(6), f(7), f(8), f(9)],
-                    uv: [f(10), f(11)],
-                    kind: f(12),
+                    pos: [
+                        min[0] + q(0) * scale[0],
+                        min[1] + q(2) * scale[1],
+                        min[2] + q(4) * scale[2],
+                    ],
+                    normal: [b[6] as i8 as f32 / 127.0, b[7] as i8 as f32 / 127.0, b[8] as i8 as f32 / 127.0],
+                    color: [b[9] as f32 / 255.0, b[10] as f32 / 255.0, b[11] as f32 / 255.0, b[12] as f32 / 255.0],
+                    uv: [b[13] as f32 / 255.0, b[14] as f32 / 255.0],
+                    kind: b[15] as i8 as f32,
                 });
             }
-            let ib = c.take(ni * 4)?;
+            let ib = c.take(ni * 2)?;
             let mut idx = Vec::with_capacity(ni);
-            for i in 0..ni {
-                let b = &ib[i * 4..i * 4 + 4];
-                let v = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                if v as usize >= nv {
+            for b in ib.chunks_exact(2) {
+                let v = u16::from_le_bytes([b[0], b[1]]) as usize;
+                if v >= nv {
                     return Err(format!("prop {name}: index out of range"));
                 }
-                idx.push(v);
+                idx.push(v as u32);
             }
             models.push(PropModel { name, verts, idx });
         }
@@ -100,6 +103,10 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Result<u32, String> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+    fn f32(&mut self) -> Result<f32, String> {
+        let b = self.take(4)?;
+        Ok(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }
 

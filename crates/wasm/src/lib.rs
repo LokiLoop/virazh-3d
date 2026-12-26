@@ -4,11 +4,6 @@ use virazh_render::Renderer;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-#[wasm_bindgen(start)]
-pub fn boot() {
-    console_error_panic_hook::set_once();
-}
-
 thread_local! {
     static GAME: RefCell<Option<Game>> = const { RefCell::new(None) };
 }
@@ -26,7 +21,6 @@ fn js_err(e: String) -> JsValue {
 
 #[wasm_bindgen]
 pub async fn init(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
-    boot();
     let renderer = Renderer::new(canvas).await.map_err(js_err)?;
     let game = Game::new(renderer);
     GAME.with(|g| *g.borrow_mut() = Some(game));

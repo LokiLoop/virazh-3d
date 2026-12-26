@@ -13,7 +13,10 @@
 ## Разработка
 
 ```bash
-wasm-pack build crates/wasm --target web --release --out-dir ../../web/src/wasm --out-name virazh
+# nightly + rust-src (build-std), panic=immediate-abort, без location-detail
+rustup toolchain install nightly-2026-11-08 --profile minimal --target wasm32-unknown-unknown --component rust-src
+CARGO_UNSTABLE_BUILD_STD=std RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Z location-detail=none" \
+  wasm-pack build crates/wasm --target web --release --out-dir ../../web/src/wasm --out-name virazh
 cd web
 npm install
 npm run dev      # или npm run build && npm run preview

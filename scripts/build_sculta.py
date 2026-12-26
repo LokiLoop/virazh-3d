@@ -4,13 +4,15 @@
 Input:  sculta/*.sculta (Sculta-Pipe sources, Z-up, metres)
 Tool:   Sculta CLI (SCULTA_BIN or `sculta` in PATH); run as
         `sculta eval --strict --profile visual --scene --out <name>.glb <src>`
-Output: web/public/assets/sculta/props.bin (.vprop pack, version 1)
+Output: web/public/assets/sculta/props.bin (.vprop pack, version 2, quantized)
         web/public/assets/sculta/props.json (names, vertex/triangle counts, bounds)
 
 .vprop layout (little endian):
-  magic "VPRP", u32 version=1, u32 count
-  per model: u16 name_len, name utf8, u32 n_verts, u32 n_idx, n_verts * Vertex, n_idx * u32
-Vertex (52 bytes): pos[3]f32, normal[3]f32, color[4]f32, uv[2]f32, kind f32
+  magic "VPRP", u32 version=2, u32 count
+  per model: u16 name_len, name utf8, u32 n_verts, u32 n_idx,
+             f32 min[3], f32 size[3], n_verts * 16-byte vertex, n_idx * u16
+Vertex (16 bytes): pos u16x3 normal i8x3 color u8x4 uv u8x2 kind i8
+  pos = min + q/65535 * size; normal = q/127; color = q/255; uv = q/255
   uv = [metallic, roughness]
   color.rgb = linear albedo (glass: tint; emissive: emitted radiance); color.a < 0.5 => tintable
   kind: -9 PBR prop, -10 glass, -11 emissive
@@ -210,23 +212,37 @@ def main():
         first = run_sculta(bin_path, name, glb)
         v, i, parts = load_model(glb)
         nv, ni = len(v), len(i)
-        assert nv < 2**31 and ni < 2**31
-        pos = v[:, 0:3]
-        bmin = pos.min(axis=0).tolist()
-        bmax = pos.max(axis=0).tolist()
+        assert 0 < nv < 65536 and 0 < ni < 2**31
+        pos = v[:, 0:3].astype(np.float64)
+        bmin = pos.min(axis=0)
+        bmax = pos.max(axis=0)
+        size = np.maximum(bmax - bmin, 1e-6)
+        pq = np.clip(np.rint((pos - bmin) / size * 65535.0), 0, 65535).astype("<u2")
+        nq = np.clip(np.rint(v[:, 3:6].astype(np.float64) * 127.0), -127, 127).astype("i1")
+        cq = np.clip(np.rint(v[:, 6:10].astype(np.float64) * 255.0), 0, 255).astype("u1")
+        uq = np.clip(np.rint(v[:, 10:12].astype(np.float64) * 255.0), 0, 255).astype("u1")
+        kq = np.clip(np.rint(v[:, 12].astype(np.float64)), -128, 127).astype("i1")
+        packed = np.concatenate(
+            [pq.view("u1").reshape(nv, 6), nq.view("u1").reshape(nv, 3), cq, uq, kq.view("u1").reshape(nv, 1)], axis=1
+        ).astype("u1").tobytes()
+        iq = i.astype("<u2")
+        assert int(i.max()) < nv
         nb = name.encode("utf-8")
-        chunk = struct.pack("<H", len(nb)) + nb + struct.pack("<II", nv, ni) + v.tobytes() + i.tobytes()
+        chunk = (
+            struct.pack("<H", len(nb)) + nb + struct.pack("<II", nv, ni)
+            + struct.pack("<6f", *bmin.tolist(), *size.tolist()) + packed + iq.tobytes()
+        )
         chunks.append(chunk)
         total_v += nv
         total_t += ni // 3
         meta.append({"name": name, "verts": nv, "tris": ni // 3, "min": [round(x, 3) for x in bmin], "max": [round(x, 3) for x in bmax]})
         print(f"{name:10s} {first.strip():24s} verts={nv:6d} tris={ni // 3:6d} bbox=[{bmin[0]:.1f},{bmin[1]:.1f},{bmin[2]:.1f}]..[{bmax[0]:.1f},{bmax[1]:.1f},{bmax[2]:.1f}]")
-    pack = b"VPRP" + struct.pack("<II", 1, len(chunks)) + b"".join(chunks)
+    pack = b"VPRP" + struct.pack("<II", 2, len(chunks)) + b"".join(chunks)
     out_bin = os.path.join(OUT_DIR, "props.bin")
     with open(out_bin, "wb") as f:
         f.write(pack)
     with open(os.path.join(OUT_DIR, "props.json"), "w") as f:
-        json.dump({"version": 1, "models": meta}, f, indent=1)
+        json.dump({"version": 2, "models": meta}, f, indent=1)
     print(f"props.bin: {len(pack)} bytes, {len(chunks)} models, {total_v} verts, {total_t} tris")
 
 
