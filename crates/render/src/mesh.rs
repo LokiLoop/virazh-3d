@@ -602,22 +602,32 @@ fn shelf_roll_amp(look: Look) -> f32 {
     }
 }
 
-fn roll_noise(s: f32, x: f32) -> f32 {
+fn lap_freq(f: f32, len: f32) -> f32 {
+    (f * len / TAU_2).round().max(1.0) * TAU_2 / len
+}
+
+fn roll_noise(s: f32, x: f32, len: f32) -> f32 {
+    let (f1, f2, f3, f4) = (
+        lap_freq(0.034, len),
+        lap_freq(0.071, len),
+        lap_freq(0.123, len),
+        lap_freq(0.019, len),
+    );
     let v = 0.5
-        + 0.30 * (s * 0.034 + 0.6).sin()
-        + 0.22 * (s * 0.071 + x * 0.09 + 1.3).sin()
-        + 0.16 * (s * 0.123 - x * 0.16 + 0.4).sin()
-        + 0.08 * (s * 0.019 + x * 0.05 + 2.2).sin();
+        + 0.30 * (s * f1 + 0.6).sin()
+        + 0.22 * (s * f2 + x * 0.09 + 1.3).sin()
+        + 0.16 * (s * f3 - x * 0.16 + 0.4).sin()
+        + 0.08 * (s * f4 + x * 0.05 + 2.2).sin();
     v.clamp(0.0, 1.15)
 }
 
-fn terrain_roll(look: Look, extra: f32, s: f32) -> f32 {
+fn terrain_roll(look: Look, extra: f32, s: f32, len: f32) -> f32 {
     let amp = shelf_roll_amp(look);
     if amp <= 0.0 {
         return 0.0;
     }
     let fade = smooth01(2.0, 13.0, extra) * (1.0 - smooth01(86.0, 98.0, extra) * 0.5);
-    amp * fade * roll_noise(s, extra) - amp * 0.12 * smooth01(2.0, 13.0, extra)
+    amp * fade * roll_noise(s, extra, len) - amp * 0.12 * smooth01(2.0, 13.0, extra)
 }
 
 fn frame_mat(f: &virazh_sim::Frame) -> Mat4 {
@@ -1332,7 +1342,7 @@ fn shelf_shape(city: bool) -> &'static [(f32, f32)] {
 }
 
 /// Terrain height (relative to the track frame) on a shelf side, `extra` metres from the road edge.
-fn shelf_height(look: Look, extra: f32, s: f32) -> f32 {
+fn shelf_height(look: Look, extra: f32, s: f32, len: f32) -> f32 {
     let city = matches!(look, Look::Coast | Look::City | Look::Harbor);
     let shape = shelf_shape(city);
     let mut base = shape.last().unwrap().1;
@@ -1345,7 +1355,7 @@ fn shelf_height(look: Look, extra: f32, s: f32) -> f32 {
             break;
         }
     }
-    base + terrain_roll(look, extra, s)
+    base + terrain_roll(look, extra, s, len)
 }
 
 fn shelf_profile(half: f32, th: &Theme, city: bool, look: Look) -> Vec<(f32, f32, [f32; 4])> {
@@ -1407,16 +1417,25 @@ pub fn build_world(track: &Track) -> Mesh {
     let th = &track.theme;
     let look = look_of(th);
     let half = track.half_width;
-    let s_end = track.length + 60.0;
+    let len = track.length;
     let road_col = rgba(0.09, 0.085, 0.12, 1.0);
 
-    // ---- sea plane (kind -2)
+    // ---- sea plane (kind -2): covers the whole loop with a wide horizon margin
     {
         let y = -6.0;
-        let a = Vec3::new(-700.0, y, -250.0);
-        let b = Vec3::new(700.0, y, -250.0);
-        let c = Vec3::new(700.0, y, s_end + 350.0);
-        let d = Vec3::new(-700.0, y, s_end + 350.0);
+        let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for i in 0..64 {
+            let p = track.center(i as f32 / 64.0 * len);
+            min_x = min_x.min(p.x);
+            max_x = max_x.max(p.x);
+            min_z = min_z.min(p.z);
+            max_z = max_z.max(p.z);
+        }
+        let pad = 900.0;
+        let a = Vec3::new(min_x - pad, y, min_z - pad);
+        let b = Vec3::new(max_x + pad, y, min_z - pad);
+        let c = Vec3::new(max_x + pad, y, max_z + pad);
+        let d = Vec3::new(min_x - pad, y, max_z + pad);
         for v in [a, b, c, d] {
             m.verts.push(Vertex {
                 pos: v.to_array(),
@@ -1430,14 +1449,15 @@ pub fn build_world(track: &Track) -> Mesh {
         m.idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
-    // ---- road ribbon (kind -1) with shader-painted markings
+    // ---- road ribbon (kind -1) with shader-painted markings; closed ring
     {
-        let step = 2.0;
+        let rows = (len / 2.0).round().max(8.0) as usize;
+        let step = len / rows as f32;
         let cols = 6usize;
-        let n_rows = ((s_end + 60.0) / step).ceil() as usize + 1;
+        let n_rows = rows + 1;
         let base = m.verts.len() as u32;
         for row in 0..n_rows {
-            let s = -60.0 + row as f32 * step;
+            let s = row as f32 * step;
             let f = track.frame(s);
             let ramp = track.ramp_height(s);
             for col in 0..=cols {
@@ -1473,8 +1493,9 @@ pub fn build_world(track: &Track) -> Mesh {
         Look::Desert | Look::Hills | Look::Forest => (true, true),
     };
     {
-        let step = 3.0f32;
-        let n_rows = ((s_end + 40.0) / step).ceil() as usize + 1;
+        let rows = (len / 3.0).round().max(8.0) as usize;
+        let step = len / rows as f32;
+        let n_rows = rows + 1;
         let cityish = matches!(look, Look::Coast | Look::City | Look::Harbor);
         let shallow = look == Look::Coral;
         for side in [-1.0f32, 1.0] {
@@ -1484,11 +1505,11 @@ pub fn build_world(track: &Track) -> Mesh {
             let mut pos = Vec::with_capacity(n_rows * rw);
             let mut col = Vec::with_capacity(n_rows * rw);
             for row in 0..n_rows {
-                let s = -40.0 + row as f32 * step;
+                let s = row as f32 * step;
                 let f = track.frame(s);
                 for (off, drop, c) in &prof {
                     let extra = off - half;
-                    let roll = if shelf { terrain_roll(look, extra, s) } else { 0.0 };
+                    let roll = if shelf { terrain_roll(look, extra, s, len) } else { 0.0 };
                     let p = f.pos + f.right * (side * off) + Vec3::Y * (drop + roll);
                     pos.push(p);
                     let tint = 0.94 + 0.12 * hash(row as u32 * 131 + (extra * 10.0) as u32 * 7 + if side < 0.0 { 1 } else { 2 });
@@ -1504,12 +1525,12 @@ pub fn build_world(track: &Track) -> Mesh {
         let rail_col = rgba(0.27, 0.265, 0.25, 1.0);
         let post_col = rgba(0.105, 0.10, 0.095, 1.0);
         let refl = rgba(1.0, 0.80, 0.46, 1.0);
-        let step = 4.0f32;
-        let n = (s_end / step) as usize;
+        let n = (len / 4.0).round().max(4.0) as usize;
+        let step = len / n as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..n {
                 let s0 = i as f32 * step;
-                let s1 = s0 + step;
+                let s1 = (i + 1) as f32 * step;
                 let f0 = track.frame(s0);
                 let f1 = track.frame(s1);
                 let d = side * (half + 0.35);
@@ -1541,7 +1562,7 @@ pub fn build_world(track: &Track) -> Mesh {
     if has_cliffs {
         let mut i = 0u32;
         let mut s = 14.0f32;
-        while s < track.length + 30.0 {
+        while s < track.length {
             let hsh = hash(i * 7 + 2);
             if hsh > 0.28 {
                 let f = track.frame(s);
@@ -1575,10 +1596,11 @@ pub fn build_world(track: &Track) -> Mesh {
     // ---- palms (tropical coast / coral lagoon / harbor)
     if matches!(look, Look::Coast | Look::Coral | Look::Harbor) {
         let right_off = if look == Look::Coral { 5.6 } else { 5.4 };
-        let step = if look == Look::Harbor { 46.0 } else { 27.0 } * if look == Look::Coral { 0.82 } else { 1.0 };
-        let count = (s_end / step) as u32;
+        let step_nom = if look == Look::Harbor { 46.0 } else { 27.0 } * if look == Look::Coral { 0.82 } else { 1.0 };
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for i in 0..count {
-            let s = 8.0 + i as f32 * step + (hash(i * 7 + 1) - 0.5) * 8.0;
+            let s = i as f32 * step + (hash(i * 7 + 1) - 0.5) * 8.0;
             let f = track.frame(s);
             let d = half + right_off + hash(i * 13 + 5) * 3.4;
             let base = f.pos + f.right * d + Vec3::Y * (-0.5);
@@ -1590,10 +1612,11 @@ pub fn build_world(track: &Track) -> Mesh {
             }
         }
         // left side: promenade on coast / harbor shelf, natural shore on coral
-        let step2 = if look == Look::Harbor { 58.0 } else if look == Look::Coral { 31.0 } else { 37.0 };
-        let count2 = (s_end / step2) as u32;
+        let step2_nom = if look == Look::Harbor { 58.0 } else if look == Look::Coral { 31.0 } else { 37.0 };
+        let count2 = (len / step2_nom).round().max(1.0) as u32;
+        let step2 = len / count2 as f32;
         for i in 0..count2 {
-            let s = 22.0 + i as f32 * step2 + (hash(i * 19 + 3) - 0.5) * 10.0;
+            let s = i as f32 * step2 + (hash(i * 19 + 3) - 0.5) * 10.0;
             let f = track.frame(s);
             let (d, y) = if look == Look::Coral {
                 (-(half + 5.2 + hash(i * 11 + 7) * 3.0), -0.45)
@@ -1610,10 +1633,11 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- coral reef clusters (Coral lagoon shallows)
     if look == Look::Coral {
-        let step = 15.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 15.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for i in 0..count {
-            let s = 6.0 + i as f32 * step + (hash(i * 7 + 2) - 0.5) * 6.0;
+            let s = i as f32 * step + (hash(i * 7 + 2) - 0.5) * 6.0;
             let f = track.frame(s);
             let d = half + 5.5 + hash(i * 11 + 5) * 7.0;
             let p = f.pos + f.right * d;
@@ -1635,19 +1659,20 @@ pub fn build_world(track: &Track) -> Mesh {
         _ => 0.0,
     };
     if pine_density > 0.0 {
-        let step = 22.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 22.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             let shelf = if side < 0.0 { left_shelf } else { right_shelf };
             for i in 0..count {
                 if hash(i * 29 + if side < 0.0 { 1 } else { 2 }) > pine_density * 0.86 + 0.1 {
                     continue;
                 }
-                let s = 6.0 + i as f32 * step + (hash(i * 7 + 3) - 0.5) * 12.0;
+                let s = i as f32 * step + (hash(i * 7 + 3) - 0.5) * 12.0;
                 let f = track.frame(s);
                 let (off, y, h): (f32, f32, f32) = if shelf {
                     let extra = 6.0 + hash(i * 13 + 5 + (side > 0.0) as u32) * 28.0;
-                    (half + extra, shelf_height(look, extra, s) - 0.06, 6.5 + hash(i * 3 + 2) * 5.5)
+                    (half + extra, shelf_height(look, extra, s, len) - 0.06, 6.5 + hash(i * 3 + 2) * 5.5)
                 } else {
                     let o = half + 4.6 + hash(i * 13 + 5) * 5.2;
                     (o, -0.32 - (o - half - 3.0) * 0.16, 5.4 + hash(i * 3 + 2) * 4.8)
@@ -1665,19 +1690,20 @@ pub fn build_world(track: &Track) -> Mesh {
     // ---- deciduous trees, bushes, cacti
     if matches!(look, Look::Hills | Look::Forest | Look::Storm) {
         let density = match look { Look::Hills => 0.8, Look::Forest => 0.45, _ => 0.3 };
-        let step = 25.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 25.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
                 if hash(i * 31 + if side < 0.0 { 4 } else { 8 }) > density {
                     continue;
                 }
-                let s = 10.0 + i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
                 let f = track.frame(s);
                 let shelf = if side < 0.0 { left_shelf } else { right_shelf };
                 let extra = 5.5 + hash(i * 13 + 7) * 26.0;
                 let off = if shelf { half + extra } else { half + 4.4 + hash(i * 13 + 7) * 5.0 };
-                let y = if shelf { shelf_height(look, extra, s) - 0.08 } else { -0.32 - (off - half - 3.0) * 0.16 };
+                let y = if shelf { shelf_height(look, extra, s, len) - 0.08 } else { -0.32 - (off - half - 3.0) * 0.16 };
                 let base = f.pos + f.right * (side * off) + Vec3::Y * y;
                 if hash(i * 3 + 2) > 0.35 {
                     tree(&mut m, base, 5.8 + hash(i * 5 + 4) * 4.4, i * 19 + 3, th);
@@ -1688,18 +1714,19 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
     if look == Look::Desert {
-        let step = 29.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 29.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
                 if hash(i * 31 + if side < 0.0 { 3 } else { 7 }) > 0.62 {
                     continue;
                 }
-                let s = 9.0 + i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
                 let f = track.frame(s);
                 let extra = 6.0 + hash(i * 13 + 7) * 24.0;
                 let off = half + extra;
-                let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s) - 0.06);
+                let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s, len) - 0.06);
                 if hash(i * 3 + 2) > 0.3 {
                     cactus(&mut m, base, 2.6 + hash(i * 5 + 4) * 2.2, i * 19 + 3, th);
                 } else {
@@ -1709,18 +1736,19 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
     if look == Look::Hills {
-        let step = 33.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 33.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
                 if hash(i * 41 + if side < 0.0 { 2 } else { 6 }) > 0.5 {
                     continue;
                 }
-                let s = 14.0 + i as f32 * step + (hash(i * 19 + 1) - 0.5) * 16.0;
+                let s = i as f32 * step + (hash(i * 19 + 1) - 0.5) * 16.0;
                 let f = track.frame(s);
                 let extra = 12.0 + hash(i * 11 + 7) * 34.0;
                 let off = half + extra;
-                let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s) - 0.08);
+                let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s, len) - 0.08);
                 bush(&mut m, base, 1.8 + hash(i * 7 + 2) * 1.6, i * 23 + 5, th);
             }
         }
@@ -1728,14 +1756,15 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- crystal formations (Crystal fields)
     if look == Look::Crystal {
-        let step = 17.0f32;
-        let count = (s_end / step) as u32;
+        let step_nom = 17.0f32;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
                 if hash(i * 31 + if side < 0.0 { 5 } else { 9 }) > 0.72 {
                     continue;
                 }
-                let s = 8.0 + i as f32 * step + (hash(i * 17 + 1) - 0.5) * 9.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 9.0;
                 let f = track.frame(s);
                 let off = half + 5.2 + hash(i * 13 + 7) * 7.5;
                 let y = -0.35 - (off - half - 3.0) * 0.16;
@@ -1747,21 +1776,22 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- street lamps
     {
-        let step = match look { Look::Hills | Look::Forest => 58.0f32, _ => 44.0 };
-        let count = (s_end / step) as u32;
+        let step_nom = match look { Look::Hills | Look::Forest => 58.0f32, _ => 44.0 };
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for i in 0..count {
-            let s = 24.0 + i as f32 * step;
+            let s = i as f32 * step;
             let f = track.frame(s);
             if left_shelf {
                 let d = -(half + 2.5);
-                let base = f.pos + f.right * d + Vec3::Y * (shelf_height(look, 2.5, s) + 0.02);
+                let base = f.pos + f.right * d + Vec3::Y * (shelf_height(look, 2.5, s, len) + 0.02);
                 lamp(&mut m, base, f.right, th);
             }
             if i % 2 == 1 {
                 let s2 = s + step * 0.5;
                 let f2 = track.frame(s2);
                 let d2 = half + (if right_shelf { 2.5 } else { 1.5 });
-                let y2 = if right_shelf { shelf_height(look, 2.5, s2) + 0.02 } else { -0.05 };
+                let y2 = if right_shelf { shelf_height(look, 2.5, s2, len) + 0.02 } else { -0.05 };
                 let base2 = f2.pos + f2.right * d2 + Vec3::Y * y2;
                 lamp(&mut m, base2, -f2.right, th);
             }
@@ -1785,7 +1815,7 @@ pub fn build_world(track: &Track) -> Mesh {
         };
         for (si, &side) in b_sides.iter().enumerate() {
             let idx = si as u32;
-            let (step, base_off, spread, hmin, hmax, ware): (f32, f32, f32, f32, f32, bool) = match look {
+            let (step_nom, base_off, spread, hmin, hmax, ware): (f32, f32, f32, f32, f32, bool) = match look {
                 Look::Coast => (82.0, 25.0, 22.0, 13.0, 57.0, false),
                 Look::City => (58.0, 17.0, 24.0, 16.0, 74.0, false),
                 Look::Harbor => (78.0, 24.0, 14.0, 8.0, 15.0, true),
@@ -1793,13 +1823,11 @@ pub fn build_world(track: &Track) -> Mesh {
                 Look::Forest => (190.0, 22.0, 26.0, 4.0, 7.0, false),
                 _ => (150.0, 20.0, 24.0, 7.0, 13.0, true),
             };
-            let count = ((track.length - 30.0) / step) as u32;
+            let count = (len / step_nom).round().max(1.0) as u32;
+            let step = len / count as f32;
             for i in 0..count {
                 let seed = i * 11 + idx * 97 + 5;
-                let s = 30.0 + i as f32 * step + (hash(i * 11 + 3 + idx) - 0.5) * step * 0.3;
-                if s > track.length - 26.0 {
-                    break;
-                }
+                let s = i as f32 * step + (hash(i * 11 + 3 + idx) - 0.5) * step * 0.3;
                 let f = track.frame(s);
                 let small = matches!(look, Look::Hills | Look::Forest);
                 let w = if ware { 14.0 + hash(i * 5 + 1 + idx) * 8.0 } else if small { 6.5 + hash(i * 5 + 1 + idx) * 4.0 } else { 9.0 + hash(i * 5 + 1 + idx) * 11.0 };
@@ -1813,7 +1841,7 @@ pub fn build_world(track: &Track) -> Mesh {
                 let d = side * (half + extra);
                 let col = palette[((hash(i * 3 + 9 + idx) * 5.99) as usize) % 6];
                 let base_y = if small {
-                    f.pos.y + shelf_height(look, extra, s) - 0.25
+                    f.pos.y + shelf_height(look, extra, s, len) - 0.25
                 } else {
                     f.pos.y + 0.26
                 };
@@ -1834,7 +1862,7 @@ pub fn build_world(track: &Track) -> Mesh {
                     } else {
                         14.0 + hash(i * 41 + 8 + idx).powf(1.4) * 50.0
                     };
-                    let s2 = (s + step * 0.35 + hash(i * 43 + 1 + idx) * step * 0.25).min(track.length - 24.0);
+                    let s2 = s + step * 0.35 + hash(i * 43 + 1 + idx) * step * 0.25;
                     let f2 = track.frame(s2);
                     let col2 = palette[((hash(i * 47 + 2 + idx) * 5.99) as usize) % 6];
                     if !building_prop(&mut m, &f2, d2, f2.pos.y + 0.26, h2, col2, look) {
@@ -1909,7 +1937,7 @@ pub fn build_world(track: &Track) -> Mesh {
             let extra = 54.0 + hash(i * 7 + 2) * 20.0;
             let d = side * (half + extra);
             let p = f.pos + f.right * d;
-            let gy = f.pos.y + shelf_height(look, extra, s) - 0.15;
+            let gy = f.pos.y + shelf_height(look, extra, s, len) - 0.15;
             let hub = 26.0 + hash(i * 5 + 4) * 8.0;
             let base = Vec3::new(p.x, gy, p.z);
             if !turbine_prop(&mut m, base, hub, hash(i * 3 + 1) * TAU_2) {
@@ -1934,7 +1962,7 @@ pub fn build_world(track: &Track) -> Mesh {
                 }
                 let f = track.frame(s);
                 let by = if look == Look::Hills {
-                    f.pos.y + shelf_height(look, off - half, s) + 0.05
+                    f.pos.y + shelf_height(look, off - half, s, len) + 0.05
                 } else {
                     f.pos.y + if side < 0.0 && look != Look::City { 0.26 } else { 0.2 }
                 };
@@ -1943,15 +1971,15 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
 
-    // ---- distant landforms
+    // ---- distant landforms (outer side only so the infield stays open)
     if look == Look::Desert {
-        let step = 150.0;
-        let count = ((s_end + 100.0) / step) as u32;
+        let step_nom = 150.0;
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         for i in 0..count {
-            let s = i as f32 * step;
-            let side = if i % 2 == 0 { -1.0f32 } else { 1.0f32 };
-            let f = track.frame(s.min(track.length));
-            let d = side * (95.0 + hash(i * 5 + 9) * 110.0);
+            let s = i as f32 * step + (hash(i * 5 + 1) - 0.5) * step * 0.4;
+            let f = track.frame(s);
+            let d = 95.0 + hash(i * 5 + 9) * 110.0;
             let base = f.pos + f.right * d + Vec3::Y * (-6.0);
             let r = 32.0 + hash(i * 3 + 1) * 34.0;
             let h = 26.0 + hash(i * 11 + 4) * 46.0;
@@ -1961,35 +1989,32 @@ pub fn build_world(track: &Track) -> Mesh {
             }
         }
     } else {
-        let step = if look == Look::City { 175.0 } else if look == Look::Hills { 115.0 } else { 130.0 };
-        let count = ((s_end + 100.0) / step) as u32;
+        let step_nom = if look == Look::City { 175.0 } else if look == Look::Hills { 115.0 } else { 130.0 };
+        let count = (len / step_nom).round().max(1.0) as u32;
+        let step = len / count as f32;
         let snow_caps = snowy;
         for i in 0..count {
-            let s = i as f32 * step;
-            let side = if i % 2 == 0 { -1.0f32 } else { 1.0f32 };
-            let f = track.frame(s.min(track.length));
-            let d = side * (130.0 + hash(i * 5 + 9) * 130.0);
+            let s = i as f32 * step + (hash(i * 5 + 1) - 0.5) * step * 0.35;
+            let f = track.frame(s);
+            let d = 130.0 + hash(i * 5 + 9) * 130.0;
             let base = f.pos + f.right * d + Vec3::Y * (-6.0);
             let r = 55.0 + hash(i * 3 + 1) * 55.0;
             let h = (36.0 + hash(i * 11 + 4) * 50.0) * if look == Look::Hills { 0.6 } else { 1.0 };
             if look == Look::Hills {
                 // rolling green hills behind the shelf instead of rocky peaks
                 let off2 = 118.0 + hash(i * 7 + 2) * 68.0;
-                let base2 = f.pos + f.right * (side * off2) + Vec3::Y * (-2.0);
+                let base2 = f.pos + f.right * off2 + Vec3::Y * (-2.0);
                 grass_hill(&mut m, base2, 48.0 + hash(i * 13 + 5) * 30.0, 24.0 + hash(i * 17 + 8) * 26.0, i + 3, th);
             }
             mountain(&mut m, base, r, h, i, th, snow_caps && hash(i * 7 + 3) > 0.25);
         }
         if look == Look::City || look == Look::Crystal {
             // extra mid-distance silhouettes for skyline depth
+            let step_mid = len / 8.0;
             for i in 0..8u32 {
-                let s = 140.0 + i as f32 * 260.0;
-                if s > track.length - 40.0 {
-                    break;
-                }
+                let s = i as f32 * step_mid + 70.0;
                 let f = track.frame(s);
-                let side = if i % 2 == 0 { -1.0f32 } else { 1.0f32 };
-                let d = side * (half + 86.0 + hash(i * 5 + 1) * 40.0);
+                let d = half + 86.0 + hash(i * 5 + 1) * 40.0;
                 let base = f.pos + f.right * d + Vec3::Y * (-6.0);
                 if look == Look::Crystal {
                     crystal(&mut m, base + Vec3::Y * 4.0, 12.0 + hash(i * 3 + 2) * 10.0, i * 9 + 2, th);
@@ -2000,10 +2025,9 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
 
-    // ---- start / finish arches
-    // start gantry frames the grid (cars start at s = 6..18), finish gantry closes the lap
-    for s in [8.0, track.length] {
-        let f = track.frame(s);
+    // ---- start / finish arch: a closed lap starts and finishes at the same gate
+    {
+        let f = track.frame(0.0);
         if !gantry_prop(&mut m, &f) {
             arch(&mut m, &f, th);
         }

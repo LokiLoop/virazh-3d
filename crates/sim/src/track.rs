@@ -11,6 +11,9 @@ pub const TRACK_LEN: f32 = 2400.0;
 pub const WORLD_UP: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 pub const MAP_COUNT: usize = 11;
 
+const TAU: f32 = std::f32::consts::TAU;
+const LUT_N: usize = 1024;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Ramp {
     pub s0: f32,
@@ -46,8 +49,13 @@ pub struct Track {
     pub half_width: f32,
     pub ramps: Vec<Ramp>,
     pub theme: Theme,
-    waves: [(f32, f32, f32); 3], // lat: amp, freq, phase
-    hill: (f32, f32, f32),       // elev: amp, freq, phase
+    /// Radial harmonics of the closed loop: (amplitude, phase) for modes 2, 3, 4.
+    rho: [(f32, f32); 3],
+    /// Scale of the unit-radius loop so that arc length equals `length`.
+    radius: f32,
+    /// Arc-length LUT: `arc[j]` = distance at theta = j * TAU / LUT_N.
+    arc: Vec<f32>,
+    hill: (f32, f32, f32),  // elev: amp, freq (whole cycles per lap), phase
     hill2: (f32, f32, f32),
     bank: f32,
 }
@@ -202,23 +210,42 @@ impl Track {
     pub fn map(id: usize) -> Self {
         let id = id % MAP_COUNT;
         let s = &SPECS[id];
-        Self {
+        let length = s.length;
+        // Whole cycles per lap keep elevation periodic across the s = L seam.
+        let periodic = |(a, f, p): (f32, f32, f32)| {
+            let k = (f * length / TAU).round().max(1.0);
+            (a, k * TAU / length, p)
+        };
+        let head = [(2.0, s.waves[0]), (3.0, s.waves[1]), (4.0, s.waves[2])];
+        let rho = head.map(|(mode, (amp, _, phase))| {
+            let norm = match mode as usize {
+                2 => amp / 22.0 * 0.20,
+                3 => amp / 8.0 * 0.11,
+                _ => amp / 2.6 * 0.05,
+            };
+            (norm, phase)
+        });
+        let mut t = Self {
             id,
             name: s.name,
             tagline: s.tagline,
-            length: s.length,
+            length,
             half_width: s.half,
             ramps: s
                 .ramps
                 .iter()
-                .map(|&(f, len, height)| Ramp { s0: f * s.length, len, height })
+                .map(|&(f, len, height)| Ramp { s0: f * length, len, height })
                 .collect(),
             theme: Theme::preset(id),
-            waves: s.waves,
-            hill: s.hill,
-            hill2: s.hill2,
+            rho,
+            radius: 1.0,
+            arc: Vec::new(),
+            hill: periodic(s.hill),
+            hill2: periodic(s.hill2),
             bank: s.bank,
-        }
+        };
+        t.build_lut();
+        t
     }
 
     /// Default sunset-coast circuit.
@@ -226,20 +253,63 @@ impl Track {
         Self::map(0)
     }
 
-    /// Lateral position of the centreline in track-right coordinates (+ = screen right).
-    fn lat(&self, s: f32) -> f32 {
-        self.waves.iter().map(|(a, f, p)| a * (s * f + p).sin()).sum()
+    fn rho(&self, th: f32) -> (f32, f32, f32) {
+        let mut r = 1.0;
+        let mut dr = 0.0;
+        let mut ddr = 0.0;
+        for (i, &(a, p)) in self.rho.iter().enumerate() {
+            let k = (i + 2) as f32;
+            let (s, c) = (k * th + p).sin_cos();
+            r += a * c;
+            dr -= a * k * s;
+            ddr -= a * k * k * c;
+        }
+        (r, dr, ddr)
     }
 
-    fn lat_d(&self, s: f32) -> f32 {
-        self.waves.iter().map(|(a, f, p)| a * f * (s * f + p).cos()).sum()
+    fn build_lut(&mut self) {
+        let unit = |th: f32| {
+            let r = self.rho(th).0;
+            let (s, c) = th.sin_cos();
+            (r * s, r * c)
+        };
+        let mut cum = Vec::with_capacity(LUT_N + 1);
+        cum.push(0.0);
+        let mut acc = 0.0;
+        let mut prev = unit(0.0);
+        for j in 1..=LUT_N {
+            let th = j as f32 * TAU / LUT_N as f32;
+            let p = unit(th);
+            let dx = p.0 - prev.0;
+            let dz = p.1 - prev.1;
+            acc += (dx * dx + dz * dz).sqrt();
+            cum.push(acc);
+            prev = p;
+        }
+        self.radius = self.length / acc;
+        for v in &mut cum {
+            *v *= self.radius;
+        }
+        cum[LUT_N] = self.length;
+        self.arc = cum;
     }
 
-    fn lat_dd(&self, s: f32) -> f32 {
-        self.waves
-            .iter()
-            .map(|(a, f, p)| -a * f * f * (s * f + p).sin())
-            .sum()
+    /// Parameter angle for an arc-length position (wraps around the loop).
+    fn theta_at(&self, s: f32) -> f32 {
+        let s = s.rem_euclid(self.length);
+        let arc = &self.arc;
+        let (mut lo, mut hi) = (0usize, LUT_N);
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2;
+            if arc[mid] <= s {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let span = arc[hi] - arc[lo];
+        let t = if span > 0.0 { (s - arc[lo]) / span } else { 0.0 };
+        (lo as f32 + t) * TAU / LUT_N as f32
     }
 
     fn elev(&self, s: f32) -> f32 {
@@ -261,22 +331,40 @@ impl Track {
 
     /// World position of the centreline (without ramp offset).
     pub fn center(&self, s: f32) -> Vec3 {
-        Vec3::new(-self.lat(s), self.elev(s), s)
+        let s = s.rem_euclid(self.length);
+        let th = self.theta_at(s);
+        let r = self.radius * self.rho(th).0;
+        let (sn, cs) = th.sin_cos();
+        Vec3::new(r * sn, self.elev(s), r * cs)
     }
 
     pub fn frame(&self, s: f32) -> Frame {
-        let dx = self.lat_d(s);
+        let s = s.rem_euclid(self.length);
+        let th = self.theta_at(s);
+        let (r, dr, ddr) = self.rho(th);
+        let (sn, cs) = th.sin_cos();
+        let a = dr * sn + r * cs;
+        let b = dr * cs - r * sn;
+        let w = (r * r + dr * dr).sqrt().max(1e-6);
+        let tx = a / w;
+        let tz = b / w;
         let dy = self.elev_d(s);
-        let tangent = Vec3::new(-dx, dy, 1.0).normalize();
+        let tangent = Vec3::new(tx, dy, tz).normalize();
         let right0 = tangent.cross(WORLD_UP).normalize();
         let up0 = right0.cross(tangent).normalize();
-        let curvature = self.lat_dd(s) / (1.0 + dx * dx).powf(1.5);
+        // Signed curvature (positive = bends toward track-right) of the horizontal path.
+        let da = ddr * sn + 2.0 * dr * cs - r * sn;
+        let db = ddr * cs - 2.0 * dr * sn - r * cs;
+        let dw = dr * (r + ddr) / w;
+        let dtx = (da * w - a * dw) / (w * w);
+        let dtz = (db * w - b * dw) / (w * w);
+        let curvature = (dtx * -tz + dtz * tx) / (self.radius * w);
         let bank = (curvature * self.bank).clamp(-0.22, 0.22);
         let (sb, cb) = bank.sin_cos();
         let right = right0 * cb - up0 * sb;
         let up = right0 * sb + up0 * cb;
         Frame {
-            pos: Vec3::new(-self.lat(s), self.elev(s), s),
+            pos: Vec3::new(self.radius * r * sn, self.elev(s), self.radius * r * cs),
             tangent,
             right,
             up,
@@ -298,27 +386,31 @@ mod tests {
 
     #[test]
     fn track_frame_is_orthonormal() {
-        let t = Track::coast();
-        for i in 0..50 {
-            let s = i as f32 * 47.0;
-            let f = t.frame(s);
-            assert!((f.tangent.length() - 1.0).abs() < 1e-4);
-            assert!((f.right.length() - 1.0).abs() < 1e-4);
-            assert!((f.up.length() - 1.0).abs() < 1e-4);
-            assert!(f.tangent.dot(f.right).abs() < 1e-3);
-            assert!(f.tangent.dot(f.up).abs() < 1e-3);
-            assert!(f.right.dot(f.up).abs() < 1e-3);
-            assert!(f.tangent.z > 0.8);
+        for id in 0..MAP_COUNT {
+            let t = Track::map(id);
+            for i in 0..50 {
+                let s = i as f32 / 49.0 * t.length;
+                let f = t.frame(s);
+                assert!((f.tangent.length() - 1.0).abs() < 1e-4);
+                assert!((f.right.length() - 1.0).abs() < 1e-4);
+                assert!((f.up.length() - 1.0).abs() < 1e-4);
+                assert!(f.tangent.dot(f.right).abs() < 1e-3);
+                assert!(f.tangent.dot(f.up).abs() < 1e-3);
+                assert!(f.right.dot(f.up).abs() < 1e-3);
+                assert!((f.tangent.y - 0.0).abs() < 0.3);
+            }
         }
     }
 
     #[test]
-    fn right_vector_points_screen_right() {
+    fn right_vector_points_outward_at_start() {
         let t = Track::coast();
         let f = t.frame(0.0);
-        // Camera looks along +Z; screen-right is -X.
-        assert!(f.right.x < -0.5);
+        // Start at (0, +R) heading +X, so track-right is outward (+Z).
+        assert!(f.tangent.x > 0.9);
+        assert!(f.right.z > 0.9);
         assert!(f.right.y.abs() < 0.25);
+        assert!(f.pos.z > 200.0);
     }
 
     #[test]
@@ -332,11 +424,44 @@ mod tests {
     }
 
     #[test]
-    fn center_advances_along_z() {
-        let t = Track::coast();
-        let a = t.center(100.0);
-        let b = t.center(101.0);
-        assert!((b.z - a.z - 1.0).abs() < 1e-4);
+    fn loop_is_closed_and_arc_length_parameterized() {
+        for id in 0..MAP_COUNT {
+            let t = Track::map(id);
+            let f0 = t.frame(0.0);
+            let fl = t.frame(t.length);
+            assert!((f0.pos - fl.pos).length() < 1e-3, "map {id} position seam");
+            assert!((f0.pos - t.center(t.length)).length() < 1e-3);
+            assert!(f0.tangent.dot(fl.tangent) > 0.9999, "map {id} tangent seam");
+            let near = t.frame(t.length - 1e-3);
+            assert!((near.pos - f0.pos).length() < 2e-3, "map {id} not continuous at seam");
+            assert!(t.frame(-1.0).pos.distance(t.frame(t.length - 1.0).pos) < 1e-2);
+            for i in 0..80 {
+                let s = i as f32 / 80.0 * t.length;
+                let a = t.center(s);
+                let b = t.center(s + 0.5);
+                let horiz = ((b.x - a.x).powi(2) + (b.z - a.z).powi(2)).sqrt();
+                assert!((horiz - 0.5).abs() < 0.01, "map {id} arc step {horiz} at {s}");
+            }
+        }
+    }
+
+    #[test]
+    fn loop_never_self_intersects_and_has_drivable_curvature() {
+        for id in 0..MAP_COUNT {
+            let t = Track::map(id);
+            let mut min_r = f32::INFINITY;
+            for i in 0..400 {
+                let s = i as f32 / 400.0 * t.length;
+                let k = t.frame(s).curvature.abs();
+                assert!(k.is_finite());
+                min_r = min_r.min(1.0 / k.max(1e-6));
+                // radius from origin must stay positive and bounded for a simple star-shaped loop
+                let p = t.center(s);
+                let r = (p.x * p.x + p.z * p.z).sqrt();
+                assert!(r > 200.0 && r < 700.0, "map {id} radius {r} at {s}");
+            }
+            assert!(min_r > 100.0, "map {id} min curvature radius {min_r}");
+        }
     }
 
     #[test]
@@ -361,9 +486,8 @@ mod tests {
                 }
             }
             for i in 0..40 {
-                let s = i as f32 / 39.0 * t.length;
+                let s = i as f32 / 40.0 * t.length;
                 let f = t.frame(s);
-                assert!(f.tangent.z > 0.8, "map {id} too twisty at {s}");
                 assert!(f.bank.abs() <= 0.2201);
             }
         }

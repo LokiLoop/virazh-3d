@@ -117,6 +117,11 @@ pub fn maps_json() -> String {
 }
 
 #[wasm_bindgen]
+pub fn map_shape_json(id: u32) -> String {
+    virazh_game::Game::map_shape_json(id as usize)
+}
+
+#[wasm_bindgen]
 pub fn set_lineup(a: u32, b: u32, c: u32, d: u32) {
     with_game(|g| g.set_lineup([a, b, c, d]), ());
 }

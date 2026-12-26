@@ -35,6 +35,9 @@ pub struct Game {
     attract_t: f32,
     cam: Camera,
     cam_ready: bool,
+    /// Camera offsets relative to the car, smoothed separately (feed-forward rig).
+    cam_eye_rel: Vec3,
+    cam_look_rel: Vec3,
     shake: f32,
     events: Vec<(&'static str, f32)>,
     dyn_mesh: Mesh,
@@ -100,6 +103,8 @@ impl Game {
             attract_t: 0.0,
             cam: Camera::default(),
             cam_ready: false,
+            cam_eye_rel: Vec3::ZERO,
+            cam_look_rel: Vec3::ZERO,
             shake: 0.0,
             events: Vec::new(),
             dyn_mesh: Mesh::new(),
@@ -473,27 +478,31 @@ impl Game {
 
         let norm = p.v / 61.0;
         let nitro_k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.6 } } else { 0.0 };
-        let back = 9.2 - nitro_k * 0.9 + (1.0 - norm) * 0.7;
-        let eye = pos - fw * back + u * (3.35 + nitro_k * 0.15);
-        let look = pos + fw * 8.4 + u * 1.25;
-        let fov = 62f32.to_radians() + nitro_k * 9f32.to_radians() + norm * 4f32.to_radians();
+        let back = 5.2 - nitro_k * 0.5 + (1.0 - norm) * 0.3;
+        // Desired rig in car-relative space: the car's own translation is fed
+        // forward every frame, so smoothing only settles the trailing offsets
+        // and the car never drifts away from the camera with speed.
+        let eye_rel = -fw * back + u * (2.45 + nitro_k * 0.12);
+        let look_rel = fw * 8.0 + u * 1.05;
+        let fov = 60f32.to_radians() + nitro_k * 8f32.to_radians() + norm * 4f32.to_radians();
         let roll_des = race.steer_cur * 0.045 + f.bank * 0.45;
 
         if !self.cam_ready {
-            self.cam.eye = eye;
-            self.cam.target = look;
+            self.cam_eye_rel = eye_rel;
+            self.cam_look_rel = look_rel;
             self.cam.fov_y = fov;
             self.cam.roll = roll_des;
-            self.cam.aspect = self.renderer.aspect();
             self.cam_ready = true;
         } else {
             let k = 1.0 - (-dt * 9.0).exp();
             let kf = 1.0 - (-dt * 6.0).exp();
-            self.cam.eye += (eye - self.cam.eye) * k;
-            self.cam.target += (look - self.cam.target) * kf;
+            self.cam_eye_rel += (eye_rel - self.cam_eye_rel) * k;
+            self.cam_look_rel += (look_rel - self.cam_look_rel) * kf;
             self.cam.fov_y += (fov - self.cam.fov_y) * kf;
             self.cam.roll += (roll_des - self.cam.roll) * k;
         }
+        self.cam.eye = pos + self.cam_eye_rel;
+        self.cam.target = pos + self.cam_look_rel;
         self.cam.aspect = self.renderer.aspect();
 
         // camera shake
@@ -613,8 +622,13 @@ impl Game {
                     Phase::Racing => "racing",
                     Phase::Finished => "finished",
                 };
+                let rivals: Vec<String> = race
+                    .ai
+                    .iter()
+                    .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
+                    .collect();
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2}}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"rivals\":[{}]}}",
                     self.paused,
                     phase,
                     race.speed_kmh(),
@@ -634,10 +648,35 @@ impl Game {
                     race.near_misses,
                     race.best_combo_air,
                     race.invuln,
+                    race.player.s.rem_euclid(race.track.length),
+                    race.player.d,
+                    rivals.join(","),
                 )
             }
             _ => "{\"scene\":\"menu\"}".to_string(),
         }
+    }
+
+    /// Minimap geometry for a track: closed centreline polyline plus metadata.
+    pub fn map_shape_json(id: usize) -> String {
+        let track = Track::map(id);
+        let n = 256usize;
+        let mut out = format!(
+            "{{\"id\":{},\"length\":{:.1},\"half\":{:.2},\"ramps\":[",
+            track.id, track.length, track.half_width
+        );
+        let ramps: Vec<String> = track.ramps.iter().map(|r| format!("{:.1}", r.s0)).collect();
+        out.push_str(&ramps.join(","));
+        out.push_str("],\"pts\":[");
+        for i in 0..n {
+            let p = track.center(i as f32 / n as f32 * track.length);
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!("{:.2},{:.2}", p.x, p.z));
+        }
+        out.push_str("]}");
+        out
     }
 
     pub fn dbg_json(&self) -> String {
