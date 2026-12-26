@@ -624,6 +624,7 @@ fn fs_glass(in: MOut) -> @location(0) vec4<f32> {
 
 struct PostU {
     dir: vec4<f32>, // xy = texel step, z = threshold, w = encode sRGB flag
+    fx: vec4<f32>,  // x = speed 0..1, y = nitro 0..1
 };
 @group(1) @binding(0) var post_tex0: texture_2d<f32>;
 @group(1) @binding(1) var post_tex1: texture_2d<f32>;
@@ -681,12 +682,24 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
 fn fs_post(in: POut) -> @location(0) vec4<f32> {
     let uv = in.uv;
     let d = uv - vec2<f32>(0.5);
-    // mild chromatic aberration toward the edges
-    let ca = 0.0022;
-    let cr = textureSample(post_tex0, post_samp, uv + d * ca).r;
-    let cg = textureSample(post_tex0, post_samp, uv).g;
-    let cb = textureSample(post_tex0, post_samp, uv - d * ca).b;
-    var col = vec3<f32>(cr, cg, cb);
+    let speed = clamp(pu.fx.x, 0.0, 1.2);
+    let nitro = clamp(pu.fx.y, 0.0, 1.0);
+    // radial speed smear toward the edges (stronger on nitro)
+    let edge = smoothstep(0.18, 0.72, length(d));
+    let smear = (speed * speed * 0.014 + nitro * 0.020) * edge;
+    var col = vec3<f32>(0.0);
+    if (smear > 0.0006) {
+        col = textureSample(post_tex0, post_samp, uv).rgb * 0.44;
+        col += textureSample(post_tex0, post_samp, uv - d * smear).rgb * 0.32;
+        col += textureSample(post_tex0, post_samp, uv - d * smear * 2.4).rgb * 0.24;
+    } else {
+        // mild chromatic aberration toward the edges
+        let ca = 0.0022 + nitro * 0.003;
+        let cr = textureSample(post_tex0, post_samp, uv + d * ca).r;
+        let cg = textureSample(post_tex0, post_samp, uv).g;
+        let cb = textureSample(post_tex0, post_samp, uv - d * ca).b;
+        col = vec3<f32>(cr, cg, cb);
+    }
     let bloom = textureSample(post_tex1, post_samp, uv).rgb;
     col += bloom * pu.dir.y;
 
@@ -709,4 +722,59 @@ fn fs_post(in: POut) -> @location(0) vec4<f32> {
         col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     }
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0);
+}
+
+
+// ============================================================================
+// Sprites: soft camera-facing particles (tire smoke, dust, sparks, embers).
+// Premultiplied alpha: color.a > 0 → alpha-blended smoke, color.a == 0 → additive.
+// ============================================================================
+
+struct SpriteIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) seed: vec2<f32>, // x = seed, y = wisp amount 0..1
+};
+
+struct SpriteOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) seed: vec2<f32>,
+    @location(3) world: vec3<f32>,
+};
+
+@vertex
+fn vs_sprite(v: SpriteIn) -> SpriteOut {
+    var o: SpriteOut;
+    o.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
+    o.uv = v.uv;
+    o.color = v.color;
+    o.seed = v.seed;
+    o.world = v.pos;
+    return o;
+}
+
+@fragment
+fn fs_sprite(in: SpriteOut) -> @location(0) vec4<f32> {
+    let p = in.uv * 2.0 - vec2<f32>(1.0);
+    let d = length(p);
+    if (d >= 1.0) {
+        discard;
+    }
+    var a = pow(max(1.0 - d, 0.0), 1.7);
+    if (in.seed.y > 0.01) {
+        let n = vnoise(p * 2.3 + vec2<f32>(in.seed.x, in.seed.x * 1.7 + g.params.x * 0.22));
+        let n2 = vnoise(p * 5.1 + vec2<f32>(in.seed.x * 2.1, -g.params.x * 0.35));
+        let w = clamp(0.32 + n * 0.85 + (n2 - 0.5) * 0.35, 0.0, 1.0);
+        a *= mix(1.0, w, in.seed.y);
+    }
+    let dist = length(in.world - g.cam_pos.xyz);
+    let fog = clamp((dist - g.params.y) / max(g.params.z - g.params.y, 1.0), 0.0, 1.0);
+    let ff = 1.0 - fog * fog * (3.0 - 2.0 * fog) * 0.9;
+    let c = in.color;
+    let af = a * ff;
+    let cov = select(c.a, 1.0, c.a <= 0.001);
+    return vec4<f32>(c.rgb * (af * cov), c.a * af);
 }

@@ -16,6 +16,8 @@ pub const CAR_HALF_W: f32 = 1.0;
 pub const CAR_HALF_L: f32 = 2.1;
 pub const NITRO_MIN_START: f32 = 0.15;
 pub const PERFECT_ZONE: f32 = 0.70;
+/// Cumulative race-time split checkpoints along the sprint (metres from the start).
+pub const SECTOR_SPLITS: [f32; 2] = [800.0, 1600.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -30,6 +32,7 @@ pub enum EventKind {
     Go,
     Coin,
     NearMiss,
+    Sector,
     NitroStart,
     NitroPerfect,
     NitroEnd,
@@ -113,6 +116,7 @@ pub struct Race {
     pub finish_time: f32,
     pub finish_place: u32,
     pub best_combo_air: f32,
+    next_sector: usize,
 }
 
 impl Race {
@@ -159,6 +163,7 @@ impl Race {
             finish_time: 0.0,
             finish_place: 0,
             best_combo_air: 0.0,
+            next_sector: 0,
         };
         let _ = length;
 
@@ -247,6 +252,13 @@ impl Race {
                 self.time += dt;
                 self.update_ai(dt);
                 self.update_player(dt, input);
+                while self.phase == Phase::Racing
+                    && self.next_sector < SECTOR_SPLITS.len()
+                    && self.player.s >= SECTOR_SPLITS[self.next_sector]
+                {
+                    self.events.push(Event::new(EventKind::Sector, self.time));
+                    self.next_sector += 1;
+                }
                 if self.phase == Phase::Racing && self.player.s >= self.track.length {
                     self.finish();
                 }

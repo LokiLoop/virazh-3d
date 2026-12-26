@@ -18,6 +18,26 @@ struct ModelUniform {
     extra: [f32; 4],
 }
 
+/// One soft camera-facing particle for the current frame.
+/// `color.rgb` is linear colour; `color.a > 0` is alpha smoke, `color.a == 0` is additive glow.
+#[derive(Clone, Copy, Debug)]
+pub struct Sprite {
+    pub pos: Vec3,
+    pub size: f32,
+    pub color: [f32; 4],
+    pub seed: f32,
+    pub wisp: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SpriteVertex {
+    pos: [f32; 3],
+    uv: [f32; 2],
+    color: [f32; 4],
+    seed: [f32; 2],
+}
+
 /// One imported car instance for the current frame.
 #[derive(Clone, Copy, Debug)]
 pub struct CarRender {
@@ -61,12 +81,15 @@ struct Globals {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct PostU {
     dir: [f32; 4],
+    fx: [f32; 4],
 }
 
 const BLOOM_LEVELS: usize = 3;
 
 struct PostTargets {
     scene_view: wgpu::TextureView,
+    comp_u: wgpu::Buffer,
+    comp_dir: [f32; 4],
     bloom_views: [wgpu::TextureView; BLOOM_LEVELS],
     bloom_tex_fmt: wgpu::TextureFormat,
     bright_bg: wgpu::BindGroup,
@@ -123,6 +146,10 @@ pub struct Renderer {
     car_tex_bgl: wgpu::BindGroupLayout,
     model_pipe: wgpu::RenderPipeline,
     glass_pipe: wgpu::RenderPipeline,
+    sprite_pipe: wgpu::RenderPipeline,
+    sprite_vb: wgpu::Buffer,
+    sprite_cap_v: usize,
+    sprite_scratch: Vec<SpriteVertex>,
     post_bgl: wgpu::BindGroupLayout,
     bright_pipe: wgpu::RenderPipeline,
     blur_pipe: wgpu::RenderPipeline,
@@ -453,6 +480,68 @@ impl Renderer {
         let model_pipe = make_model_pipe("model", "fs_model", true, wgpu::BlendState::REPLACE);
         let glass_pipe = make_model_pipe("model_glass", "fs_glass", false, wgpu::BlendState::ALPHA_BLENDING);
 
+        const SPRITE_ATTRS: [wgpu::VertexAttribute; 4] = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 12, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 20, shader_location: 2 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 36, shader_location: 3 },
+        ];
+        let sprite_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<SpriteVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: SPRITE_ATTRS.as_slice(),
+        };
+        let sprite_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprites"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sprite"),
+                compilation_options: Default::default(),
+                buffers: &[Some(sprite_layout)],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sprite"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         // ---- post-processing (bloom + tonemap/grade)
         let post_tex_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
@@ -558,6 +647,12 @@ impl Renderer {
             wgpu::BufferUsages::VERTEX,
         );
         let dyn_ib = make_buffer(&device, (dyn_cap_i * 4) as u64, wgpu::BufferUsages::INDEX);
+        let sprite_cap_v = 4096usize;
+        let sprite_vb = make_buffer(
+            &device,
+            (sprite_cap_v * std::mem::size_of::<SpriteVertex>()) as u64,
+            wgpu::BufferUsages::VERTEX,
+        );
 
         Ok(Self {
             surface,
@@ -579,6 +674,10 @@ impl Renderer {
             car_tex_bgl,
             model_pipe,
             glass_pipe,
+            sprite_pipe,
+            sprite_vb,
+            sprite_cap_v,
+            sprite_scratch: Vec::new(),
             post_bgl,
             bright_pipe,
             blur_pipe,
@@ -708,7 +807,8 @@ impl Renderer {
             .write_buffer(&self.dyn_ib, 0, bytemuck::cast_slice::<u32, u8>(&mesh.idx));
     }
 
-    pub fn render(&mut self, cam: &Camera, time: f32, nitro: f32, dynamic: &Mesh, car_instances: &[CarRender]) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(&mut self, cam: &Camera, time: f32, nitro: f32, speed: f32, dynamic: &Mesh, car_instances: &[CarRender], sprites: &[Sprite]) {
         if self.config.width == 0 || self.config.height == 0 {
             return;
         }
@@ -742,6 +842,50 @@ impl Renderer {
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
         self.upload_dynamic(dynamic);
+
+        // Per-frame post uniforms: bright/blur passes don't care about fx, composite does.
+        self.queue.write_buffer(
+            &self.post.comp_u,
+            0,
+            bytemuck::bytes_of(&PostU {
+                dir: self.post.comp_dir,
+                fx: [speed.clamp(0.0, 1.2), nitro_k, 0.0, 0.0],
+            }),
+        );
+
+        // Expand particle sprites into camera-facing quads (two triangles each).
+        self.sprite_scratch.clear();
+        for sp in sprites {
+            let rx = roll_right * sp.size;
+            let uy = up * sp.size;
+            let p = sp.pos;
+            let corners = [
+                (p - rx - uy, [0.0f32, 1.0f32]),
+                (p - rx + uy, [0.0, 0.0]),
+                (p + rx + uy, [1.0, 0.0]),
+                (p + rx - uy, [1.0, 1.0]),
+            ];
+            let vert = |(pos, uv): (Vec3, [f32; 2])| SpriteVertex {
+                pos: pos.to_array(),
+                uv,
+                color: sp.color,
+                seed: [sp.seed, sp.wisp],
+            };
+            let (a, b, c, d) = (corners[0], corners[1], corners[2], corners[3]);
+            self.sprite_scratch.extend_from_slice(&[vert(a), vert(b), vert(c), vert(a), vert(c), vert(d)]);
+        }
+        if !self.sprite_scratch.is_empty() {
+            if self.sprite_scratch.len() > self.sprite_cap_v {
+                self.sprite_cap_v = (self.sprite_scratch.len() * 2).next_power_of_two();
+                self.sprite_vb = make_buffer(
+                    &self.device,
+                    (self.sprite_cap_v * std::mem::size_of::<SpriteVertex>()) as u64,
+                    wgpu::BufferUsages::VERTEX,
+                );
+            }
+            self.queue
+                .write_buffer(&self.sprite_vb, 0, bytemuck::cast_slice(&self.sprite_scratch));
+        }
 
         // Pack per-part transforms (body + 4 wheels) into the dynamic uniform buffer.
         let mut xf_bytes = vec![0u8; XF_SLOTS * XF_STRIDE as usize];
@@ -870,6 +1014,11 @@ impl Renderer {
                     pass.draw_indexed(0..glass.count, 0, 0..1);
                 }
             }
+            if !self.sprite_scratch.is_empty() {
+                pass.set_pipeline(&self.sprite_pipe);
+                pass.set_vertex_buffer(0, self.sprite_vb.slice(..));
+                pass.draw(0..self.sprite_scratch.len() as u32, 0..1);
+            }
         }
         // ---- post-processing chain: bright -> blur H/V x2 -> composite
         let run_post = |enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup, globals_bg: &wgpu::BindGroup, clear: bool| {
@@ -967,7 +1116,7 @@ fn make_post_u(device: &wgpu::Device, queue: &wgpu::Queue, dir: [f32; 4]) -> wgp
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    queue.write_buffer(&buf, 0, bytemuck::bytes_of(&PostU { dir }));
+    queue.write_buffer(&buf, 0, bytemuck::bytes_of(&PostU { dir, fx: [0.0; 4] }));
     buf
 }
 
@@ -1010,14 +1159,15 @@ fn make_post_targets(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::
     let v1_u = make_post_u(device, queue, [0.0, ty * 1.5, 0.0, 0.0]);
     let h2_u = make_post_u(device, queue, [tx * 2.6, 0.0, 0.0, 0.0]);
     let v2_u = make_post_u(device, queue, [0.0, ty * 2.6, 0.0, 0.0]);
-    let comp_u = make_post_u(device, queue, [0.0, 0.52, 0.0, if encode_linear { 1.0 } else { 0.0 }]);
+    let comp_dir = [0.0, 0.52, 0.0, if encode_linear { 1.0 } else { 0.0 }];
+    let comp_u = make_post_u(device, queue, comp_dir);
     let bright_bg = make_post_bg(device, layout, &scene_view, &b, &sampler, &bright_u);
     let h1_bg = make_post_bg(device, layout, &a, &a, &sampler, &h1_u);
     let v1_bg = make_post_bg(device, layout, &b, &b, &sampler, &v1_u);
     let h2_bg = make_post_bg(device, layout, &c, &c, &sampler, &h2_u);
     let v2_bg = make_post_bg(device, layout, &b, &b, &sampler, &v2_u);
     let comp_bg = make_post_bg(device, layout, &scene_view, &a, &sampler, &comp_u);
-    PostTargets { scene_view, bloom_views: [a, b, c], bloom_tex_fmt: bloom_fmt, bright_bg, h1_bg, v1_bg, h2_bg, v2_bg, comp_bg, sampler }
+    PostTargets { scene_view, comp_u, comp_dir, bloom_views: [a, b, c], bloom_tex_fmt: bloom_fmt, bright_bg, h1_bg, v1_bg, h2_bg, v2_bg, comp_bg, sampler }
 }
 
 fn downsample_rgba(src: &[u8], w: u32, h: u32) -> Vec<u8> {

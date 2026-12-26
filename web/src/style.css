@@ -10,10 +10,43 @@
   --panel: rgba(12, 6, 28, 0.78);
   --line: rgba(255, 255, 255, 0.14);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --safe-t: env(safe-area-inset-top, 0px);
-  --safe-b: env(safe-area-inset-bottom, 0px);
-  --safe-l: env(safe-area-inset-left, 0px);
-  --safe-r: env(safe-area-inset-right, 0px);
+  /* physical viewport insets: device cutout (env / Telegram safeArea) + Telegram overlay controls */
+  --phys-t: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --phys-b: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --phys-l: max(env(safe-area-inset-left, 0px), calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)));
+  --phys-r: max(env(safe-area-inset-right, 0px), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)));
+  --safe-t: var(--phys-t);
+  --safe-b: var(--phys-b);
+  --safe-l: var(--phys-l);
+  --safe-r: var(--phys-r);
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* forced landscape fallback when the client cannot rotate the device:
+   rotate the logical landscape viewport 90deg clockwise inside the portrait viewport */
+body.force-land {
+  --safe-t: var(--phys-r);
+  --safe-r: var(--phys-b);
+  --safe-b: var(--phys-l);
+  --safe-l: var(--phys-t);
+}
+body.force-land #app {
+  inset: auto;
+  left: 0;
+  top: 0;
+  width: 100vh;
+  height: 100vw;
+  width: 100dvh;
+  height: 100dvw;
+  transform-origin: 0 0;
+  transform: translate(100vw, 0) rotate(90deg);
+  transform: translate(100dvw, 0) rotate(90deg);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -796,6 +829,29 @@ body.touch .hud-bottom { bottom: calc(150px + var(--safe-b)); }
 }
 .toast.on { opacity: 1; transform: translateX(-50%) translateY(-6px); }
 .toast.gold { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 26px rgba(255, 212, 77, 0.45); }
+.split {
+  position: absolute;
+  left: 50%;
+  top: calc(150px + var(--safe-t));
+  z-index: 6;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: rgba(10, 5, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%) translateY(-5px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.split.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.split b { font-weight: 900; letter-spacing: 0.02em; margin-left: 4px; }
+.split b.neg { color: #7dffb2; }
+.split b.pos { color: #ff7aa8; }
 .toast.pink { border-color: var(--pink); color: #ffd3ea; box-shadow: 0 0 26px rgba(255, 45, 149, 0.45); }
 .toast.red { border-color: #ff4d58; color: #ffb8bc; box-shadow: 0 0 26px rgba(255, 60, 80, 0.45); }
 
@@ -1002,8 +1058,8 @@ body.touch .hud-bottom { bottom: calc(150px + var(--safe-b)); }
   white-space: pre-wrap;
 }
 
-/* landscape / short screens */
-@media (max-height: 500px) {
+/* landscape / short screens (classes toggled by JS from logical viewport size) */
+body.land-short {
   .screen { padding-top: calc(10px + var(--safe-t)); padding-bottom: calc(10px + var(--safe-b)); }
   .logo-sub { margin-top: 4px; }
   .btn-primary { min-height: 48px; font-size: 20px; }
@@ -1017,6 +1073,7 @@ body.touch .hud-bottom { bottom: calc(150px + var(--safe-b)); }
   .hud-place .place-num { font-size: 30px; }
   .speed-num { font-size: 44px; }
   .hud-side { top: calc(58px + var(--safe-t)); }
+  .split { top: calc(146px + var(--safe-t)); font-size: 11px; padding: 4px 11px; }
   .panel { padding: 14px 20px; }
   .panel-title { font-size: 26px; margin-bottom: 8px; }
   .panel-actions { flex-direction: row; margin-top: 10px; }
@@ -1029,7 +1086,7 @@ body.touch .hud-bottom { bottom: calc(150px + var(--safe-b)); }
   body.touch .hud-bottom { right: 210px; }
   .steer-zone { top: 72px; }
 }
-@media (max-height: 500px) and (min-width: 640px) {
+body.land-short.land-wide {
   #menu {
     display: grid;
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);

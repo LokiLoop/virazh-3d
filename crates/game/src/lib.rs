@@ -1,9 +1,11 @@
 //! Game orchestration for ВИРАЖ 3D: scenes, camera, dynamic geometry, HUD.
 
+mod fx;
+use fx::Fx;
 use glam::{Mat4, Vec3};
 use virazh_render::mesh::{self, Mesh};
-use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer};
-use virazh_sim::{EventKind, Input, Phase, Race, Track};
+use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer, Sprite};
+use virazh_sim::{EventKind, Input, Phase, Race, Track, BASE_VMAX};
 
 const STEP: f32 = 1.0 / 120.0;
 const TAU: f32 = std::f32::consts::TAU;
@@ -44,6 +46,9 @@ pub struct Game {
     lineup: [u32; 4],
     spin: [f32; 4],
     car_draws: Vec<CarRender>,
+    fx: Fx,
+    sprites: Vec<Sprite>,
+    bursts: Vec<(EventKind, f32)>,
 }
 
 fn ramp_pitch(track: &Track, s: f32) -> f32 {
@@ -105,6 +110,9 @@ impl Game {
             lineup: [0, 2, 4, 6],
             spin: [0.0; 4],
             car_draws: Vec::new(),
+            fx: Fx::new(),
+            sprites: Vec::new(),
+            bursts: Vec::new(),
         }
     }
 
@@ -144,6 +152,9 @@ impl Game {
         self.shake = 0.0;
         self.last_ok = [false; 4];
         self.input = Input::default();
+        self.fx.clear();
+        self.sprites.clear();
+        self.bursts.clear();
     }
 
     pub fn to_menu(&mut self) {
@@ -155,6 +166,9 @@ impl Game {
         self.time = 0.0;
         self.attract_t = 0.0;
         self.events.clear();
+        self.fx.clear();
+        self.sprites.clear();
+        self.bursts.clear();
     }
 
     pub fn pause(&mut self) {
@@ -173,6 +187,7 @@ impl Game {
             EventKind::Go => ("go", 0.0),
             EventKind::Coin => ("coin", 0.05),
             EventKind::NearMiss => ("near_miss", 0.28),
+            EventKind::Sector => ("sector", 0.0),
             EventKind::NitroStart => ("nitro_start", 0.22),
             EventKind::NitroPerfect => ("nitro_perfect", 0.35),
             EventKind::NitroEnd => ("nitro_end", 0.0),
@@ -187,6 +202,16 @@ impl Game {
         }
         if shake > 0.0 {
             self.shake = (self.shake + shake).min(1.2);
+        }
+        match kind {
+            EventKind::Land
+            | EventKind::Crash
+            | EventKind::Coin
+            | EventKind::NearMiss
+            | EventKind::NitroStart
+            | EventKind::NitroPerfect
+            | EventKind::Respawn => self.bursts.push((kind, value)),
+            _ => {}
         }
         self.events.push((name, value));
     }
@@ -233,7 +258,24 @@ impl Game {
             }
         }
 
-        let visual_dt = if self.scene == Scene::Menu || !self.paused { dt } else { 0.0 };
+        let paused_now = self.scene == Scene::Race && self.paused;
+        let visual_dt = if paused_now { 0.0 } else { dt };
+        match self.scene {
+            Scene::Race => {
+                self.flush_bursts();
+                if !paused_now {
+                    self.emit_continuous(visual_dt);
+                }
+            }
+            Scene::Menu => {
+                if visual_dt > 0.0 {
+                    self.fx.ambient_motes(visual_dt, self.cam.target);
+                }
+            }
+        }
+        self.fx.update(visual_dt);
+        self.sprites.clear();
+        self.fx.sprites(&mut self.sprites);
         self.build_dynamic(visual_dt);
         let (nitro_k, tint) = match &self.race {
             Some(race) if self.scene == Scene::Race && race.nitro_active => {
@@ -242,7 +284,12 @@ impl Game {
             }
             _ => (0.0, 0.0),
         };
-        self.renderer.render(&self.cam, self.time, tint, &self.dyn_mesh, &self.car_draws);
+        let speed = match &self.race {
+            Some(race) if self.scene == Scene::Race => (race.player.v / BASE_VMAX).clamp(0.0, 1.2),
+            _ => 0.0,
+        };
+        self.renderer
+            .render(&self.cam, self.time, tint, speed, &self.dyn_mesh, &self.car_draws, &self.sprites);
         let _ = nitro_k;
     }
 
@@ -275,6 +322,69 @@ impl Game {
                         self.update_race_camera(dt);
                     }
                 }
+            }
+            self.fx.update(dt);
+        }
+        self.bursts.clear();
+    }
+
+    /// Car pose for particle emission: pos, fw, right, up.
+    fn player_basis(&self) -> Option<(Vec3, Vec3, Vec3, Vec3)> {
+        let race = self.race.as_ref()?;
+        let p = &race.player;
+        let f = self.track.frame(p.s);
+        let yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
+        let pitch = if race.airborne {
+            (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
+        } else {
+            ramp_pitch(&self.track, p.s)
+        };
+        let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
+        let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
+        let pos = self.track.point(p.s, p.d) + Vec3::Y * (self.track.ramp_height(p.s) + race.player_h);
+        Some((pos, fw, r, u))
+    }
+
+    fn emit_continuous(&mut self, dt: f32) {
+        let Some(race) = &self.race else { return };
+        if race.phase == Phase::Countdown || race.wreck_timer > 0.0 {
+            return;
+        }
+        let (v, vd, drift, nitro, perfect, airborne) = (
+            race.player.v,
+            race.player_vd,
+            race.drift,
+            race.nitro_active,
+            race.nitro_perfect,
+            race.airborne,
+        );
+        let Some((pos, fw, r, u)) = self.player_basis() else { return };
+        if drift {
+            self.fx.drift_emit(dt, pos, fw, r, u, vd);
+        } else if !airborne && !nitro {
+            self.fx.road_dust(dt, pos, fw, r, u, v);
+        }
+        if nitro {
+            self.fx.nitro_emit(dt, pos, fw, r, u, perfect);
+        }
+    }
+
+    fn flush_bursts(&mut self) {
+        if self.bursts.is_empty() {
+            return;
+        }
+        let bursts = std::mem::take(&mut self.bursts);
+        let Some((pos, fw, r, u)) = self.player_basis() else { return };
+        for (kind, value) in bursts {
+            match kind {
+                EventKind::Land => self.fx.burst_land(pos, fw, r, u, value),
+                EventKind::Crash => self.fx.burst_crash(pos, fw, r, u),
+                EventKind::Coin => self.fx.burst_coin(pos + fw * 2.0 + u * 1.1),
+                EventKind::NearMiss => self.fx.burst_near_miss(pos, fw, r, u, value),
+                EventKind::NitroStart => self.fx.burst_nitro(pos, fw, r, u, false),
+                EventKind::NitroPerfect => self.fx.burst_nitro(pos, fw, r, u, true),
+                EventKind::Respawn => self.fx.burst_respawn(pos, u),
+                _ => {}
             }
         }
     }

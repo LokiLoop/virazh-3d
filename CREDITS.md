@@ -35,3 +35,37 @@
 
 - Трасса, небо, город, пальмы, скалы, море, билборды, звук и интерфейс — процедурные, созданы для «ВИРАЖ 3D».
 - Бренды, названия баз и машин («Аврора», «Сириус», «Вега», «Антарес») вымышлены.
+
+## Вдохновение и адаптированный код: solstice-racing
+
+Часть механик и визуальных приёмов адаптирована из [SamG-Coder/solstice-racing](https://github.com/SamG-Coder/solstice-racing) (MIT License):
+
+- процедурные частицы-билборды: дым дрифта, дорожная пыль, эмиттеры нитро, всплески на событиях — переписаны как CPU-пул в `crates/game/src/fx.rs` и `crates/render/src/shaders.wgsl`;
+- секторные сплиты круга (контрольные точки 800 и 1600 м) — `crates/sim/src/race.rs`, HUD-тост и сохранение сплитов в рекорд;
+- радиальный speed/nitro-смаз в пост-шейдере (`PostU.fx`).
+
+Бинарные ассеты (модели, текстуры) из репозитория Solstice не заимствовались: все машины — Grab3D (CC0), окружение и эффекты процедурные.
+
+```
+MIT License
+
+Copyright (c) 2026 SamG-Coder
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

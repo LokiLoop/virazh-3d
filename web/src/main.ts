@@ -73,6 +73,7 @@ const el = {
   tagNitro: $('#tag-nitro'),
   countdown: $('#countdown'),
   toast: $('#toast'),
+  split: $('#hud-split'),
   wreck: $('#wreck'),
   finishPlace: $('#finish-place'),
   finishTime: $('#finish-time'),
@@ -112,10 +113,146 @@ const toggle = (node: Element, cls: string, on: boolean) => {
   if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
 };
 
+// ---------- telegram mini app: fullscreen + forced landscape ----------
+type TgInsets = { top: number; bottom: number; left: number; right: number };
+type TgWebApp = {
+  initData?: string;
+  version?: string;
+  isFullscreen?: boolean;
+  isActive?: boolean;
+  isOrientationLocked?: boolean;
+  safeAreaInset?: TgInsets;
+  contentSafeAreaInset?: TgInsets;
+  ready(): void;
+  expand(): void;
+  requestFullscreen?(): void;
+  lockOrientation?(): void;
+  disableVerticalSwipes?(): void;
+  setHeaderColor?(c: string): void;
+  setBackgroundColor?(c: string): void;
+  setBottomBarColor?(c: string): void;
+  isVersionAtLeast?(v: string): boolean;
+  onEvent?(e: string, cb: (p?: unknown) => void): void;
+  BackButton?: { show(): void; hide(): void; onClick(cb: () => void): void };
+};
+const tg = (window as unknown as { Telegram?: { WebApp?: TgWebApp } }).Telegram?.WebApp;
+const inTelegram = !!tg && !!tg.initData;
+
+// Logical orientation is always landscape: if the viewport itself is portrait, rotate #app 90deg.
+function syncView() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const rotated = vw < vh;
+  document.body.classList.toggle('force-land', rotated);
+  const lw = rotated ? vh : vw;
+  const lh = rotated ? vw : vh;
+  document.body.classList.toggle('land-short', lh < 500);
+  document.body.classList.toggle('land-wide', lh < 500 && lw >= 640);
+}
+
+function setupTelegram() {
+  if (!inTelegram || !tg) return;
+  const bg = '#07040f';
+  try {
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor?.(bg);
+    tg.setBackgroundColor?.(bg);
+    tg.setBottomBarColor?.(bg);
+    tg.disableVerticalSwipes?.();
+  } catch (e) {
+    console.warn('tg init:', e);
+  }
+
+  let fsUnsupported = !(tg.isVersionAtLeast?.('8.0') ?? false) || !tg.requestFullscreen;
+  let fsPending = false;
+  const tryFullscreen = () => {
+    if (fsUnsupported || !tg?.requestFullscreen || tg.isFullscreen || fsPending || document.hidden) return;
+    fsPending = true;
+    try {
+      tg.requestFullscreen();
+    } catch {
+      fsPending = false;
+    }
+    window.setTimeout(() => {
+      fsPending = false;
+    }, 700);
+  };
+  // Telegram can only lock the current mode; in portrait the CSS rotation keeps the game landscape.
+  const lockScreen = () => {
+    if (tg.isOrientationLocked) return;
+    try {
+      tg.lockOrientation?.();
+    } catch {
+      /* ignore */
+    }
+  };
+
+  tg.onEvent?.('fullscreenFailed', (p) => {
+    fsPending = false;
+    if ((p as { error?: string } | undefined)?.error === 'UNSUPPORTED') fsUnsupported = true;
+  });
+  tg.onEvent?.('fullscreenChanged', () => {
+    fsPending = false;
+    if (tg.isFullscreen) {
+      lockScreen();
+      applyResize();
+    } else if (!document.hidden && tg.isActive !== false) {
+      window.setTimeout(tryFullscreen, 120);
+    }
+  });
+  tg.onEvent?.('safeAreaChanged', () => applyResize());
+  tg.onEvent?.('contentSafeAreaChanged', () => applyResize());
+  tg.onEvent?.('viewportChanged', (p) => {
+    if ((p as { isStateStable?: boolean } | undefined)?.isStateStable) applyResize();
+  });
+  tg.onEvent?.('activated', () => {
+    tryFullscreen();
+    lockScreen();
+    applyResize();
+  });
+  tg.onEvent?.('deactivated', () => {
+    if (ui === 'race') pauseRace();
+    clearInputs();
+  });
+  tg.onEvent?.('themeChanged', () => {
+    try {
+      tg.setHeaderColor?.(bg);
+      tg.setBackgroundColor?.(bg);
+      tg.setBottomBarColor?.(bg);
+    } catch {
+      /* ignore */
+    }
+  });
+  tg.BackButton?.onClick(() => {
+    if (ui === 'race') pauseRace();
+    else if (ui === 'paused') resumeRace();
+    else if (ui === 'finish') toMenu();
+  });
+
+  tryFullscreen();
+  lockScreen();
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      tryFullscreen();
+      lockScreen();
+    },
+    { capture: true, once: true },
+  );
+  // Some iOS clients ignore requestFullscreen() without events — poll isFullscreen.
+  window.setInterval(() => {
+    if (document.hidden || tg.isActive === false || tg.isFullscreen) return;
+    tryFullscreen();
+  }, 2500);
+}
+
 // ---------- layout ----------
 function applyResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  syncView();
+  const rotated = document.body.classList.contains('force-land');
+  const w = rotated ? window.innerHeight : window.innerWidth;
+  const h = rotated ? window.innerWidth : window.innerHeight;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
   const maxPixels = 2_600_000;
   const px = w * dpr * h * dpr;
@@ -130,7 +267,7 @@ function applyResize() {
 }
 
 // ---------- best record ----------
-type Best = { time: number; place: number };
+type Best = { time: number; place: number; splits?: number[] };
 function readBest(): Best | null {
   try {
     const raw = localStorage.getItem('virazh3d.best');
@@ -622,6 +759,10 @@ function setUi(next: Ui) {
     if (next === 'paused') show(el.pause);
     if (next === 'finish') show(el.finish);
   }
+  if (inTelegram && tg?.BackButton) {
+    if (next === 'race' || next === 'paused' || next === 'finish') tg.BackButton.show();
+    else tg.BackButton.hide();
+  }
 }
 
 let countdownHideT = 0;
@@ -661,8 +802,16 @@ function flash(cls: 'go' | 'crash' | 'gold') {
   }, 620);
 }
 
+let splitTimes: number[] = [];
+let splitT = 0;
+
 function startRace() {
   clearTimeout(finishT);
+  clearTimeout(splitT);
+  splitTimes = [];
+  el.split.classList.add('hidden');
+  el.split.classList.remove('show');
+  el.split.textContent = '';
   clearInputs();
   hide(el.countdown);
   hide(el.wreck);
@@ -760,6 +909,9 @@ function handleEvent(ev: GameEvent, hud: Hud) {
     case 'near_miss':
       showToast('ПРОЛЁТ +НИТРО', 'pink', 900);
       break;
+    case 'sector':
+      showSplit(ev.v);
+      break;
     case 'nitro_start':
       showToast('НИТРО!', 'pink', 900);
       break;
@@ -779,6 +931,27 @@ function handleEvent(ev: GameEvent, hud: Hud) {
       onFinish(hud);
       break;
   }
+}
+
+function showSplit(t: number) {
+  const idx = splitTimes.length;
+  if (idx >= 2) return;
+  splitTimes.push(t);
+  const prev = readBest()?.splits?.[idx];
+  const delta = typeof prev === 'number' ? t - prev : null;
+  const deltaTxt =
+    delta === null
+      ? ''
+      : ` <b class="${delta <= 0 ? 'neg' : 'pos'}">${delta <= 0 ? '−' : '+'}${Math.abs(delta).toFixed(2)}</b>`;
+  el.split.innerHTML = `СЕКТОР ${idx + 1} · ${fmtTime(t)}${deltaTxt}`;
+  el.split.classList.remove('hidden', 'show');
+  void el.split.offsetWidth;
+  el.split.classList.add('show');
+  clearTimeout(splitT);
+  splitT = window.setTimeout(() => {
+    el.split.classList.remove('show');
+    el.split.classList.add('hidden');
+  }, 2300);
 }
 
 function onFinish(hud: Hud) {
@@ -804,7 +977,8 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   const isRecord = !best || data.time < best.time;
   if (isRecord) {
     try {
-      localStorage.setItem('virazh3d.best', JSON.stringify({ time: data.time, place: data.place }));
+      const splits = splitTimes.length ? [...splitTimes, data.time] : [];
+      localStorage.setItem('virazh3d.best', JSON.stringify({ time: data.time, place: data.place, splits }));
     } catch {
       /* ignore */
     }
@@ -882,6 +1056,11 @@ async function boot() {
   }
   const t3 = performance.now();
   window.addEventListener('resize', applyResize);
+  window.addEventListener('orientationchange', () => {
+    applyResize();
+    window.setTimeout(applyResize, 250);
+  });
+  window.visualViewport?.addEventListener('resize', applyResize);
   hide(el.loading);
   setUi('menu');
   (window as unknown as Record<string, unknown>).__virazh = {
@@ -906,6 +1085,17 @@ async function boot() {
     fastForward: (s: number) => wasmFastForward(s),
     stats: () => ({ fps, frames, ui, size: [canvas.width, canvas.height] }),
     best: readBest,
+    splits: () => splitTimes,
+    layout: () => ({
+      forceLand: document.body.classList.contains('force-land'),
+      landShort: document.body.classList.contains('land-short'),
+      landWide: document.body.classList.contains('land-wide'),
+      logical: document.body.classList.contains('force-land')
+        ? [window.innerHeight, window.innerWidth]
+        : [window.innerWidth, window.innerHeight],
+      fullscreen: !!tg?.isFullscreen,
+      orientationLocked: !!tg?.isOrientationLocked,
+    }),
   };
   requestAnimationFrame((t) => {
     last = t;
@@ -913,4 +1103,5 @@ async function boot() {
   });
 }
 
+setupTelegram();
 boot().catch(fatal);
