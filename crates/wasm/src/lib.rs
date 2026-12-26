@@ -1,0 +1,104 @@
+use std::cell::RefCell;
+use virazh_game::Game;
+use virazh_render::Renderer;
+use wasm_bindgen::prelude::*;
+use web_sys::HtmlCanvasElement;
+
+#[wasm_bindgen(start)]
+pub fn boot() {
+    console_error_panic_hook::set_once();
+}
+
+thread_local! {
+    static GAME: RefCell<Option<Game>> = const { RefCell::new(None) };
+}
+
+fn with_game<R>(f: impl FnOnce(&mut Game) -> R, fallback: R) -> R {
+    GAME.with(|g| match g.borrow_mut().as_mut() {
+        Some(game) => f(game),
+        None => fallback,
+    })
+}
+
+fn js_err(e: String) -> JsValue {
+    JsValue::from_str(&e)
+}
+
+#[wasm_bindgen]
+pub async fn init(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    boot();
+    let renderer = Renderer::new(canvas).await.map_err(js_err)?;
+    let game = Game::new(renderer);
+    GAME.with(|g| *g.borrow_mut() = Some(game));
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub fn frame(dt_ms: f32) {
+    with_game(|g| g.frame(dt_ms), ());
+}
+
+#[wasm_bindgen]
+pub fn fast_forward(seconds: f32) {
+    with_game(|g| g.fast_forward(seconds), ());
+}
+
+#[wasm_bindgen]
+pub fn resize(w: u32, h: u32) {
+    with_game(|g| g.resize(w, h), ());
+}
+
+#[wasm_bindgen]
+pub fn set_input(steer: f32, nitro: bool, drift: bool) {
+    with_game(|g| g.set_input(steer, nitro, drift), ());
+}
+
+#[wasm_bindgen]
+pub fn start_race() {
+    with_game(|g| g.start_race(), ());
+}
+
+#[wasm_bindgen]
+pub fn pause() {
+    with_game(|g| g.pause(), ());
+}
+
+#[wasm_bindgen]
+pub fn resume() {
+    with_game(|g| g.resume(), ());
+}
+
+#[wasm_bindgen]
+pub fn to_menu() {
+    with_game(|g| g.to_menu(), ());
+}
+
+#[wasm_bindgen]
+pub fn hud_json() -> String {
+    with_game(|g| g.hud_json(), "{\"scene\":\"menu\"}".to_string())
+}
+
+#[wasm_bindgen]
+pub fn events_json() -> String {
+    with_game(|g| g.events_json(), "[]".to_string())
+}
+
+#[wasm_bindgen]
+pub fn info() -> String {
+    with_game(|g| g.info(), String::new())
+}
+
+#[wasm_bindgen]
+pub fn dbg_json() -> String {
+    with_game(|g| g.dbg_json(), "{}".to_string())
+}
+
+#[wasm_bindgen]
+pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<(), JsValue> {
+    with_game(|g| g.load_car(id, vcar, rgba, w, h).map_err(js_err), Ok(()))
+}
+
+#[wasm_bindgen]
+pub fn set_lineup(a: u32, b: u32, c: u32, d: u32) {
+    with_game(|g| g.set_lineup([a, b, c, d]), ());
+}

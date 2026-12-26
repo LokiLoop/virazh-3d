@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["crates/sim", "crates/render", "crates/game", "crates/wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["webgl", "wgsl", "std"] }
+wasm-bindgen = "0.2.131"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.108"
+web-sys = "0.3.108"
+console_error_panic_hook = "0.1.7"
+log = "0.4"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+glam = { version = "0.34.4", features = ["bytemuck"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

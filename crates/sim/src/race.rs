@@ -1,0 +1,767 @@
+//! Arcade sprint race simulation: 120 Hz fixed step, track-space physics, AI rivals.
+
+use crate::track::{Ramp, Track};
+
+pub const AI_COUNT: usize = 3;
+pub const BASE_VMAX: f32 = 61.0; // 220 km/h
+pub const NITRO_VMAX: f32 = 83.0; // 299 km/h
+pub const PLAYER_START_NITRO: f32 = 0.2;
+pub const COIN_NITRO: f32 = 0.04;
+pub const NEAR_MISS_NITRO: f32 = 0.12;
+pub const LAND_NITRO: f32 = 0.10;
+pub const CRASH_LOCK: f32 = 1.2;
+pub const INVULN_TIME: f32 = 2.2;
+pub const GRAVITY: f32 = 23.0;
+pub const CAR_HALF_W: f32 = 1.0;
+pub const CAR_HALF_L: f32 = 2.1;
+pub const NITRO_MIN_START: f32 = 0.15;
+pub const PERFECT_ZONE: f32 = 0.70;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Countdown,
+    Racing,
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    Countdown,
+    Go,
+    Coin,
+    NearMiss,
+    NitroStart,
+    NitroPerfect,
+    NitroEnd,
+    Jump,
+    Land,
+    Crash,
+    Respawn,
+    Finish,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub kind: EventKind,
+    pub value: f32,
+}
+
+impl Event {
+    fn new(kind: EventKind, value: f32) -> Self {
+        Self { kind, value }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Input {
+    pub steer: f32,
+    pub nitro: bool,
+    pub drift: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Racer {
+    pub s: f32,
+    pub d: f32,
+    pub v: f32,
+    pub vmax: f32,
+    pub color: u8,
+    pub lane_phase: f32,
+    pub lane_freq: f32,
+    pub lane_amp: f32,
+    pub prev_s: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Coin {
+    pub s: f32,
+    pub d: f32,
+    pub taken: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Race {
+    pub track: Track,
+    pub phase: Phase,
+    pub time: f32,
+    pub countdown: f32,
+    last_count: i32,
+    pub player: Racer,
+    pub ai: Vec<Racer>,
+    pub coins: Vec<Coin>,
+    events: Vec<Event>,
+
+    // player-only state
+    pub player_vd: f32,
+    pub player_h: f32,
+    pub player_vy: f32,
+    pub airborne: bool,
+    pub air_time: f32,
+    pub air_trick: bool,
+    pub steer_cur: f32,
+    pub nitro: f32,
+    pub nitro_active: bool,
+    pub nitro_perfect: bool,
+    pub nitro_timer: f32,
+    nitro_prev: bool,
+    pub invuln: f32,
+    pub wreck_timer: f32,
+    pub drift: bool,
+    ground_slope: f32,
+    pub near_misses: u32,
+    pub coins_taken: u32,
+    pub finish_time: f32,
+    pub finish_place: u32,
+    pub best_combo_air: f32,
+}
+
+impl Race {
+    pub fn new(track: Track) -> Self {
+        let length = track.length;
+        let mut race = Self {
+            track,
+            phase: Phase::Countdown,
+            time: 0.0,
+            countdown: 3.0,
+            last_count: 3,
+            player: Racer {
+                s: 0.0,
+                d: -2.4,
+                v: 0.0,
+                vmax: BASE_VMAX,
+                color: 0,
+                lane_phase: 0.0,
+                lane_freq: 0.0,
+                lane_amp: 0.0,
+                prev_s: 0.0,
+            },
+            ai: Vec::new(),
+            coins: Vec::new(),
+            events: vec![Event::new(EventKind::Countdown, 3.0)],
+            player_vd: 0.0,
+            player_h: 0.0,
+            player_vy: 0.0,
+            airborne: false,
+            air_time: 0.0,
+            air_trick: false,
+            steer_cur: 0.0,
+            nitro: PLAYER_START_NITRO,
+            nitro_active: false,
+            nitro_perfect: false,
+            nitro_timer: 0.0,
+            nitro_prev: false,
+            invuln: 0.0,
+            wreck_timer: 0.0,
+            drift: false,
+            ground_slope: 0.0,
+            near_misses: 0,
+            coins_taken: 0,
+            finish_time: 0.0,
+            finish_place: 0,
+            best_combo_air: 0.0,
+        };
+        let _ = length;
+
+        let vmax = [57.5, 59.0, 60.2];
+        let start_s = [6.0, 12.0, 18.0];
+        let start_d = [2.4, -2.4, 2.4];
+        let amp = [2.6, 3.2, 2.2];
+        let freq = [0.0060, 0.0044, 0.0074];
+        let ph = [0.0, 2.1, 4.2];
+        for i in 0..AI_COUNT {
+            race.ai.push(Racer {
+                s: start_s[i],
+                d: start_d[i],
+                v: 0.0,
+                vmax: vmax[i],
+                color: (i + 1) as u8,
+                lane_phase: ph[i],
+                lane_freq: freq[i],
+                lane_amp: amp[i],
+                prev_s: start_s[i],
+            });
+        }
+        race.generate_coins();
+        race
+    }
+
+    fn generate_coins(&mut self) {
+        self.coins.clear();
+        let len = self.track.length;
+        let mut k = 0;
+        let mut s = 70.0;
+        while s < len - 30.0 {
+            let near_ramp = self.track.ramps.iter().any(|r: &Ramp| {
+                s > r.s0 - 12.0 && s < r.s1() + 30.0
+            });
+            if !near_ramp {
+                let d = ((k as f32) * 1.7).sin() * 4.6;
+                self.coins.push(Coin { s, d, taken: false });
+                k += 1;
+            }
+            s += 36.0;
+        }
+    }
+
+    pub fn max_d(&self) -> f32 {
+        self.track.half_width - CAR_HALF_W - 0.1
+    }
+
+    pub fn place(&self) -> u32 {
+        1 + self.ai.iter().filter(|a| a.s > self.player.s).count() as u32
+    }
+
+    pub fn progress(&self) -> f32 {
+        (self.player.s / self.track.length).clamp(0.0, 1.0)
+    }
+
+    pub fn speed_kmh(&self) -> f32 {
+        self.player.v * 3.6
+    }
+
+    pub fn drain_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn step(&mut self, dt: f32, input: Input) {
+        let dt = dt.clamp(0.0, 0.05);
+        if dt <= 0.0 {
+            return;
+        }
+        match self.phase {
+            Phase::Countdown => {
+                self.countdown -= dt;
+                if self.countdown <= 0.0 {
+                    self.countdown = 0.0;
+                    self.phase = Phase::Racing;
+                    self.events.push(Event::new(EventKind::Go, 0.0));
+                } else {
+                    let n = self.countdown.ceil() as i32;
+                    if n != self.last_count {
+                        self.last_count = n;
+                        self.events.push(Event::new(EventKind::Countdown, n as f32));
+                    }
+                }
+            }
+            Phase::Racing => {
+                self.time += dt;
+                self.update_ai(dt);
+                self.update_player(dt, input);
+                if self.phase == Phase::Racing && self.player.s >= self.track.length {
+                    self.finish();
+                }
+            }
+            Phase::Finished => {
+                self.update_ai(dt);
+                // player coasts to a stop
+                self.player.s += self.player.v * dt;
+                self.player.v = (self.player.v - 12.0 * dt).max(0.0);
+                self.player_vd *= (1.0 - 3.0 * dt).max(0.0);
+                self.player.d = (self.player.d + self.player_vd * dt).clamp(-self.max_d(), self.max_d());
+                if self.airborne {
+                    self.air_time += dt;
+                    self.player_vy -= GRAVITY * dt;
+                    self.player_h += self.player_vy * dt;
+                    if self.player_h <= 0.0 {
+                        self.player_h = 0.0;
+                        self.airborne = false;
+                    }
+                } else {
+                    self.player_h = self.track.ramp_height(self.player.s);
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self) {
+        self.phase = Phase::Finished;
+        self.finish_time = self.time;
+        self.finish_place = self.place();
+        self.nitro_active = false;
+        self.nitro_perfect = false;
+        self.drift = false;
+        self.events
+            .push(Event::new(EventKind::Finish, self.finish_place as f32));
+    }
+
+    fn update_ai(&mut self, dt: f32) {
+        let p_s = self.player.s;
+        let max_d = self.max_d();
+        let finished = self.phase == Phase::Finished;
+        for i in 0..self.ai.len() {
+            let ai = &mut self.ai[i];
+            if finished {
+                ai.v = (ai.v - 8.0 * dt).max(8.0);
+            } else {
+                let rubber = (1.0 + (p_s - ai.s) / 260.0).clamp(0.95, 1.08);
+                let target = ai.vmax * rubber;
+                if ai.v < target {
+                    let a = 12.0 * (1.0 - ai.v / target).max(0.0).powf(0.6) + 1.0;
+                    ai.v = (ai.v + a * dt).min(target);
+                } else {
+                    ai.v -= (ai.v - target) * (1.2 * dt).min(1.0);
+                }
+            }
+            ai.s += ai.v * dt;
+            let target_d = ((ai.s * ai.lane_freq + ai.lane_phase).sin() * ai.lane_amp).clamp(-max_d, max_d);
+            ai.d += (target_d - ai.d) * (1.1 * dt).min(1.0);
+            ai.prev_s = ai.s;
+        }
+    }
+
+    fn update_player(&mut self, dt: f32, input: Input) {
+        if self.wreck_timer > 0.0 {
+            self.wreck_timer -= dt;
+            self.player.v = 0.0;
+            self.player_vd = 0.0;
+            if self.wreck_timer <= 0.0 {
+                self.wreck_timer = 0.0;
+                self.player.v = 20.0;
+                self.invuln = INVULN_TIME;
+                self.events.push(Event::new(EventKind::Respawn, 0.0));
+            }
+            return;
+        }
+        if self.invuln > 0.0 {
+            self.invuln = (self.invuln - dt).max(0.0);
+        }
+
+        let steer_in = input.steer.clamp(-1.0, 1.0);
+        self.steer_cur += (steer_in - self.steer_cur) * (12.0 * dt).min(1.0);
+
+        // nitro trigger on button rising edge
+        let pressed = input.nitro && !self.nitro_prev;
+        self.nitro_prev = input.nitro;
+        if pressed && !self.nitro_active && self.nitro >= NITRO_MIN_START {
+            self.nitro_active = true;
+            self.nitro_perfect = self.nitro >= PERFECT_ZONE;
+            self.nitro_timer = if self.nitro_perfect { 2.5 } else { 3.2 };
+            let kind = if self.nitro_perfect { EventKind::NitroPerfect } else { EventKind::NitroStart };
+            self.events.push(Event::new(kind, self.nitro));
+        }
+
+        if self.nitro_active {
+            self.nitro -= dt * 0.31;
+            self.nitro_timer -= dt;
+            if self.nitro <= 0.0 || self.nitro_timer <= 0.0 {
+                self.nitro = self.nitro.max(0.0);
+                self.nitro_active = false;
+                self.nitro_perfect = false;
+                self.events.push(Event::new(EventKind::NitroEnd, 0.0));
+            }
+        }
+
+        // longitudinal
+        let vmax = if self.nitro_active {
+            NITRO_VMAX * if self.nitro_perfect { 1.02 } else { 1.0 }
+        } else {
+            BASE_VMAX
+        };
+        if self.player.v < vmax {
+            let ratio = (self.player.v / vmax).clamp(0.0, 1.0);
+            let mut a = 13.0 * (1.0 - ratio).powf(0.55) + 1.2;
+            if self.nitro_active {
+                a += if self.nitro_perfect { 11.0 } else { 8.0 };
+            }
+            self.player.v = (self.player.v + a * dt).min(vmax);
+        } else if self.player.v > vmax {
+            self.player.v = (self.player.v - 7.0 * dt).max(vmax);
+        }
+
+        // drift
+        let can_drift = input.drift && !self.airborne && self.player.v > 28.0 && self.steer_cur.abs() > 0.15;
+        self.drift = can_drift;
+        if self.drift {
+            self.player.v = (self.player.v - 0.9 * dt).max(0.0);
+            self.nitro = (self.nitro + 0.08 * dt).min(1.0);
+        }
+
+        // lateral
+        if !self.airborne {
+            let speed_k = (self.player.v / 30.0).clamp(0.0, 1.0);
+            let steer = if self.drift { self.steer_cur * 1.15 } else { self.steer_cur };
+            let drift_k = if self.drift { 1.28 } else { 1.0 };
+            let target_vd = steer
+                * (8.6 + 3.2 * (self.player.v / BASE_VMAX).min(1.2))
+                * drift_k
+                * speed_k;
+            let resp = if self.drift { 5.0 } else { 10.0 };
+            self.player_vd += (target_vd - self.player_vd) * (resp * dt).min(1.0);
+        } else {
+            let target_vd = self.steer_cur * 3.5;
+            self.player_vd += (target_vd - self.player_vd) * (2.5 * dt).min(1.0);
+        }
+        let max_d = self.max_d();
+        let new_d = self.player.d + self.player_vd * dt;
+        if new_d.abs() > max_d {
+            let sign = new_d.signum();
+            self.player.d = sign * max_d;
+            if self.player_vd.signum() == sign {
+                self.player_vd = 0.0;
+            }
+            self.player.v = (self.player.v - 2.2 * dt).max(0.0);
+        } else {
+            self.player.d = new_d;
+        }
+
+        // vertical + ramps
+        let prev_s = self.player.s;
+        let old_s = self.player.s;
+        let new_s = old_s + self.player.v * dt;
+        let ground_now = self.track.ramp_height(old_s);
+        let ground_new = self.track.ramp_height(new_s);
+        if !self.airborne {
+            if ground_new < ground_now - 0.05 && self.player.v > 12.0 {
+                self.airborne = true;
+                self.player_h = ground_now;
+                self.player_vy = (self.ground_slope * self.player.v).clamp(3.5, 16.0) + 1.4;
+                self.air_time = 0.0;
+                self.air_trick = false;
+                self.events.push(Event::new(EventKind::Jump, 0.0));
+            } else {
+                if new_s > old_s {
+                    self.ground_slope = (ground_new - ground_now).max(0.0) / (new_s - old_s);
+                }
+                self.player_h = ground_new;
+            }
+        } else {
+            self.air_time += dt;
+            if self.steer_cur.abs() > 0.3 {
+                self.air_trick = true;
+            }
+            self.player_vy -= GRAVITY * dt;
+            self.player_h += self.player_vy * dt;
+            if self.player_h <= ground_new && self.player_vy < 0.0 {
+                self.player_h = ground_new;
+                self.airborne = false;
+                let air = self.air_time;
+                let impact = (-self.player_vy).max(0.0);
+                let clean = air > 0.35;
+                self.events.push(Event::new(EventKind::Land, air));
+                if clean {
+                    let gain = LAND_NITRO * if self.air_trick { 1.5 } else { 1.0 };
+                    self.nitro = (self.nitro + gain).min(1.0);
+                    if air > self.best_combo_air {
+                        self.best_combo_air = air;
+                    }
+                }
+                if impact > 12.0 {
+                    self.player.v *= 0.88;
+                }
+                self.air_time = 0.0;
+                self.air_trick = false;
+                self.player_vy = 0.0;
+            }
+        }
+        self.player.s = new_s;
+
+        // coins
+        if !self.airborne {
+            let s = self.player.s;
+            let d = self.player.d;
+            let nitro = &mut self.nitro;
+            let count = &mut self.coins_taken;
+            let events = &mut self.events;
+            for c in &mut self.coins {
+                if !c.taken && (c.s - s).abs() < 2.2 && (c.d - d).abs() < 1.8 {
+                    c.taken = true;
+                    *count += 1;
+                    *nitro = (*nitro + COIN_NITRO).min(1.0);
+                    events.push(Event::new(EventKind::Coin, 0.0));
+                }
+            }
+        }
+
+        // collisions + near misses with rivals
+        let p_s = self.player.s;
+        let p_d = self.player.d;
+        let p_prev = prev_s;
+        let mut crash = false;
+        let mut near: Option<f32> = None;
+        for ai in &self.ai {
+            let ds = (ai.s - p_s).abs();
+            let dd = ai.d - p_d;
+            if ds < CAR_HALF_L + CAR_HALF_L + 0.1
+                && dd.abs() < CAR_HALF_W + CAR_HALF_W - 0.15
+                && self.invuln <= 0.0
+                && !(self.airborne && self.player_h > 1.3)
+            {
+                crash = true;
+                break;
+            }
+            if ai.prev_s > p_prev && ai.s <= p_s && dd.abs() < 2.8 {
+                near = Some(dd.signum());
+            }
+        }
+        if crash {
+            self.wreck_timer = CRASH_LOCK;
+            self.player.v = 0.0;
+            self.player_vd = 0.0;
+            self.player_vy = 0.0;
+            self.airborne = false;
+            self.player_h = self.track.ramp_height(self.player.s);
+            self.nitro_active = false;
+            self.drift = false;
+            self.events.push(Event::new(EventKind::Crash, 0.0));
+        } else if let Some(side) = near {
+            self.near_misses += 1;
+            self.nitro = (self.nitro + NEAR_MISS_NITRO).min(1.0);
+            self.events.push(Event::new(EventKind::NearMiss, side));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn race() -> Race {
+        Race::new(Track::coast())
+    }
+
+    fn run(r: &mut Race, seconds: f32, input: Input) {
+        let dt = 1.0 / 120.0;
+        let steps = (seconds / dt) as usize;
+        for _ in 0..steps {
+            r.step(dt, input);
+        }
+    }
+
+    #[test]
+    fn countdown_counts_three_two_one_go() {
+        let mut r = race();
+        let ev = r.drain_events();
+        assert_eq!(ev[0].kind, EventKind::Countdown);
+        assert_eq!(ev[0].value, 3.0);
+        run(&mut r, 1.1, Input::default());
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Countdown && e.value == 2.0));
+        run(&mut r, 1.0, Input::default());
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Countdown && e.value == 1.0));
+        assert_eq!(r.player.v, 0.0, "car must not move during countdown");
+        run(&mut r, 1.0, Input::default());
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Go));
+        assert_eq!(r.phase, Phase::Racing);
+    }
+
+    #[test]
+    fn accelerates_to_base_vmax() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        run(&mut r, 20.0, Input::default());
+        assert!((r.player.v - BASE_VMAX).abs() < 0.05, "v={}", r.player.v);
+        assert!(r.speed_kmh() > 215.0 && r.speed_kmh() < 225.0);
+    }
+
+    #[test]
+    fn nitro_boosts_and_perfect_is_stronger() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        run(&mut r, 12.0, Input::default());
+        r.nitro = 0.6;
+        run(&mut r, 0.1, Input { nitro: true, ..Default::default() });
+        assert!(r.nitro_active && !r.nitro_perfect);
+        run(&mut r, 1.5, Input::default());
+        let normal_v = r.player.v;
+        assert!(normal_v > BASE_VMAX + 5.0, "nitro should exceed base vmax: {normal_v}");
+
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        run(&mut r, 12.0, Input::default());
+        r.nitro = 0.95;
+        run(&mut r, 0.1, Input { nitro: true, ..Default::default() });
+        let ev = r.drain_events();
+        assert!(r.nitro_perfect);
+        assert!(ev.iter().any(|e| e.kind == EventKind::NitroPerfect));
+        run(&mut r, 1.5, Input::default());
+        assert!(
+            r.player.v > normal_v + 1.0,
+            "perfect nitro should be stronger: {} vs {}",
+            r.player.v,
+            normal_v
+        );
+    }
+
+    #[test]
+    fn nitro_denied_below_threshold() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        r.nitro = 0.1;
+        run(&mut r, 0.05, Input { nitro: true, ..Default::default() });
+        assert!(!r.nitro_active);
+    }
+
+    #[test]
+    fn steering_moves_car_and_road_limits_hold() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        run(&mut r, 3.0, Input { steer: 1.0, ..Default::default() });
+        assert!(r.player.d > 2.0, "d={}", r.player.d);
+        run(&mut r, 3.0, Input { steer: -1.0, ..Default::default() });
+        assert!(r.player.d < 2.0);
+        run(&mut r, 4.0, Input { steer: -1.0, ..Default::default() });
+        assert!(r.player.d >= -r.max_d() - 1e-4);
+        assert!(r.player.d <= r.max_d() + 1e-4);
+    }
+
+    #[test]
+    fn ramp_launches_and_lands_with_nitro() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let ramp = r.track.ramps[0];
+        // put the player right before the kicker at speed
+        r.player.s = ramp.s0 - 30.0;
+        r.player.v = BASE_VMAX;
+        let nitro_before = r.nitro;
+        let mut saw_jump = false;
+        let mut saw_land = false;
+        let mut max_h = 0.0f32;
+        for _ in 0..(4.0 / (1.0 / 120.0)) as usize {
+            r.step(1.0 / 120.0, Input::default());
+            if r.airborne {
+                saw_jump = true;
+                max_h = max_h.max(r.player_h);
+            }
+            for e in r.drain_events() {
+                if e.kind == EventKind::Land {
+                    saw_land = true;
+                    assert!(e.value > 0.35, "air time {}", e.value);
+                }
+            }
+            if saw_land {
+                break;
+            }
+        }
+        assert!(saw_jump, "should leave the ramp");
+        assert!(saw_land, "should land");
+        assert!(max_h > ramp.height, "max height {} vs ramp {}", max_h, ramp.height);
+        assert!(r.nitro > nitro_before, "clean landing gives nitro");
+        assert!(!r.airborne);
+    }
+
+    #[test]
+    fn collects_a_coin() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let coin = r.coins[0];
+        r.player.s = coin.s - 4.0;
+        r.player.d = coin.d;
+        r.player_vd = 0.0;
+        let before = r.nitro;
+        let mut got = false;
+        for _ in 0..(1.0 / (1.0 / 120.0)) as usize {
+            r.step(1.0 / 120.0, Input::default());
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Coin) {
+                got = true;
+                break;
+            }
+        }
+        assert!(got);
+        assert_eq!(r.coins_taken, 1);
+        assert!(r.nitro >= before + COIN_NITRO - 1e-4 || r.nitro == 1.0);
+    }
+
+    #[test]
+    fn drift_charges_nitro() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.player.v = 45.0;
+        r.player.s = 300.0;
+        r.player.d = 0.0;
+        r.ai.iter_mut().for_each(|a| a.s = 600.0);
+        let before = r.nitro;
+        run(&mut r, 0.8, Input { steer: 0.3, drift: true, ..Default::default() });
+        assert!(r.nitro > before + 0.04, "nitro {} -> {}", before, r.nitro);
+        assert!(r.drift);
+    }
+
+    #[test]
+    fn crash_and_respawn() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        // place the player right on the first rival
+        r.player.v = 50.0;
+        r.player.s = r.ai[0].s - 2.0;
+        r.player.d = r.ai[0].d;
+        r.invuln = 0.0;
+        let mut crashed = false;
+        let mut respawned = false;
+        let mut placed = false;
+        for _ in 0..(3.0 / (1.0 / 120.0)) as usize {
+            if !placed {
+                r.player.s = r.ai[0].s - 2.0;
+                r.player.d = r.ai[0].d;
+                placed = true;
+            }
+            r.step(1.0 / 120.0, Input::default());
+            for e in r.drain_events() {
+                if e.kind == EventKind::Crash {
+                    crashed = true;
+                }
+                if e.kind == EventKind::Respawn {
+                    respawned = true;
+                }
+            }
+        }
+        assert!(crashed, "collision with a rival must wreck the player");
+        assert!(respawned, "player must respawn after the lock");
+        assert!(r.player.v > 0.0);
+        assert!(r.invuln > 0.0);
+    }
+
+    #[test]
+    fn near_miss_gives_nitro() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let ai = r.ai[0].clone();
+        // player just behind and alongside, will pass this step
+        r.player.s = ai.s - 0.3;
+        r.player.d = ai.d + 2.4;
+        r.player.v = 80.0;
+        r.player_vd = 0.0;
+        r.invuln = 5.0;
+        let before = r.nitro;
+        r.step(1.0 / 120.0, Input::default());
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::NearMiss), "events: {:?}", ev);
+        assert_eq!(r.near_misses, 1);
+        assert!(r.nitro >= before + NEAR_MISS_NITRO - 1e-4 || r.nitro == 1.0);
+    }
+
+    #[test]
+    fn race_finishes_with_place() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        r.player.s = r.track.length - 5.0;
+        r.player.v = 60.0;
+        run(&mut r, 1.0, Input::default());
+        assert_eq!(r.phase, Phase::Finished);
+        assert!(r.finish_time > 0.0);
+        assert!((1..=4).contains(&r.finish_place));
+        assert_eq!(r.finish_place, 1, "player thrown to the very end leads the pack");
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Finish));
+        // coasting: no panic and no further finish events
+        run(&mut r, 2.0, Input::default());
+        assert!(!r.drain_events().iter().any(|e| e.kind == EventKind::Finish));
+    }
+
+    #[test]
+    fn ai_races_forward() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let before: Vec<f32> = r.ai.iter().map(|a| a.s).collect();
+        run(&mut r, 5.0, Input::default());
+        for (i, a) in r.ai.iter().enumerate() {
+            assert!(a.s > before[i] + 80.0, "ai {} moved {} m", i, a.s - before[i]);
+            assert!(a.v > 40.0);
+            assert!(a.d.abs() <= r.max_d() + 1e-4);
+        }
+    }
+}

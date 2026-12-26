@@ -1,0 +1,512 @@
+//! Game orchestration for ВИРАЖ 3D: scenes, camera, dynamic geometry, HUD.
+
+use glam::{Mat4, Vec3};
+use virazh_render::mesh::{self, Mesh};
+use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer};
+use virazh_sim::{EventKind, Input, Phase, Race, Track};
+
+const STEP: f32 = 1.0 / 120.0;
+const TAU: f32 = std::f32::consts::TAU;
+
+pub const CAR_COLORS: [[f32; 4]; 4] = [
+    [1.0, 0.46, 0.10, 1.0],  // player: sunset orange
+    [0.10, 0.76, 1.0, 1.0],  // cyan
+    [1.0, 0.22, 0.70, 1.0],  // magenta
+    [0.56, 0.95, 0.24, 1.0], // lime
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    Menu,
+    Race,
+}
+
+pub struct Game {
+    pub renderer: Renderer,
+    pub track: Track,
+    pub scene: Scene,
+    race: Option<Race>,
+    pub paused: bool,
+    input: Input,
+    acc: f32,
+    time: f32,
+    attract_t: f32,
+    cam: Camera,
+    cam_ready: bool,
+    shake: f32,
+    events: Vec<(&'static str, f32)>,
+    dyn_mesh: Mesh,
+    car_tpl: Mesh,
+    coin_tpl: Mesh,
+    flame_tpl: Mesh,
+    last_d: [f32; 4],
+    last_ok: [bool; 4],
+    lineup: [u32; 4],
+    spin: [f32; 4],
+    car_draws: Vec<CarRender>,
+}
+
+fn ramp_pitch(track: &Track, s: f32) -> f32 {
+    for r in &track.ramps {
+        if s >= r.s0 && s < r.s1() {
+            return r.slope().atan();
+        }
+    }
+    0.0
+}
+
+fn flame_template() -> Mesh {
+    let mut m = Mesh::new();
+    let outer = [0.20, 0.72, 1.0, 1.0];
+    let inner = [1.0, 0.92, 0.72, 1.0];
+    for (x, col, r, tip_z) in [(-0.38f32, outer, 0.16f32, -3.75f32), (0.38, outer, 0.16, -3.75), (-0.38, inner, 0.08, -3.15), (0.38, inner, 0.08, -3.15)] {
+        let base_z = -2.08;
+        let sides = 6;
+        let y = 0.52;
+        for i in 0..sides {
+            let a0 = i as f32 / sides as f32 * TAU;
+            let a1 = (i + 1) as f32 / sides as f32 * TAU;
+            let p0 = Vec3::new(x + a0.cos() * r, y + a0.sin() * r, base_z);
+            let p1 = Vec3::new(x + a1.cos() * r, y + a1.sin() * r, base_z);
+            let tip = Vec3::new(x, y, tip_z);
+            let n = Vec3::new(a0.cos() + a1.cos(), 0.2, 0.25);
+            m.tri(p0, p1, tip, n, col, 1.0, false);
+        }
+    }
+    m
+}
+
+impl Game {
+    pub fn new(renderer: Renderer) -> Self {
+        let track = Track::coast();
+        let world = mesh::build_world(&track);
+        let mut renderer = renderer;
+        renderer.set_world(&world);
+        Self {
+            renderer,
+            track,
+            scene: Scene::Menu,
+            race: None,
+            paused: false,
+            input: Input::default(),
+            acc: 0.0,
+            time: 0.0,
+            attract_t: 0.0,
+            cam: Camera::default(),
+            cam_ready: false,
+            shake: 0.0,
+            events: Vec::new(),
+            dyn_mesh: Mesh::new(),
+            car_tpl: mesh::car_template(),
+            coin_tpl: mesh::coin_template(),
+            flame_tpl: flame_template(),
+            last_d: [0.0; 4],
+            last_ok: [false; 4],
+            lineup: [0, 2, 4, 6],
+            spin: [0.0; 4],
+            car_draws: Vec::new(),
+        }
+    }
+
+    pub fn set_lineup(&mut self, ids: [u32; 4]) {
+        self.lineup = ids;
+    }
+
+    pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
+        self.renderer.load_car(id, vcar, rgba, w, h)
+    }
+
+    pub fn set_input(&mut self, steer: f32, nitro: bool, drift: bool) {
+        self.input = Input {
+            steer: steer.clamp(-1.0, 1.0),
+            nitro,
+            drift,
+        };
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        self.renderer.resize(w, h);
+        self.cam.aspect = w as f32 / h.max(1) as f32;
+    }
+
+    pub fn start_race(&mut self) {
+        let mut race = Race::new(self.track.clone());
+        self.events.clear();
+        for ev in race.drain_events() {
+            self.push_race_event(ev.kind, ev.value);
+        }
+        self.race = Some(race);
+        self.scene = Scene::Race;
+        self.paused = false;
+        self.acc = 0.0;
+        self.cam_ready = false;
+        self.shake = 0.0;
+        self.last_ok = [false; 4];
+        self.input = Input::default();
+    }
+
+    pub fn to_menu(&mut self) {
+        self.scene = Scene::Menu;
+        self.race = None;
+        self.paused = false;
+        self.cam_ready = false;
+        self.shake = 0.0;
+        self.time = 0.0;
+        self.attract_t = 0.0;
+        self.events.clear();
+    }
+
+    pub fn pause(&mut self) {
+        if self.scene == Scene::Race {
+            self.paused = true;
+        }
+    }
+
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    fn push_race_event(&mut self, kind: EventKind, value: f32) {
+        let (name, shake) = match kind {
+            EventKind::Countdown => ("countdown", 0.0),
+            EventKind::Go => ("go", 0.0),
+            EventKind::Coin => ("coin", 0.05),
+            EventKind::NearMiss => ("near_miss", 0.28),
+            EventKind::NitroStart => ("nitro_start", 0.22),
+            EventKind::NitroPerfect => ("nitro_perfect", 0.35),
+            EventKind::NitroEnd => ("nitro_end", 0.0),
+            EventKind::Jump => ("jump", 0.2),
+            EventKind::Land => ("land", 0.3 + (value * 0.15).min(0.3)),
+            EventKind::Crash => ("crash", 1.0),
+            EventKind::Respawn => ("respawn", 0.35),
+            EventKind::Finish => ("finish", 0.2),
+        };
+        if kind == EventKind::Respawn {
+            self.cam_ready = false;
+        }
+        if shake > 0.0 {
+            self.shake = (self.shake + shake).min(1.2);
+        }
+        self.events.push((name, value));
+    }
+
+    pub fn events_json(&mut self) -> String {
+        let mut out = String::from("[");
+        for (i, (k, v)) in self.events.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!("{{\"k\":\"{k}\",\"v\":{v:.2}}}"));
+        }
+        out.push(']');
+        self.events.clear();
+        out
+    }
+
+    pub fn frame(&mut self, dt_ms: f32) {
+        let dt = (dt_ms / 1000.0).clamp(0.0, 0.1);
+        let dt = if dt.is_finite() { dt } else { 0.0 };
+        self.time += dt;
+        self.shake = (self.shake - dt * 1.9).max(0.0);
+
+        match self.scene {
+            Scene::Menu => {
+                self.attract_t += dt;
+                self.update_attract_camera(dt);
+            }
+            Scene::Race => {
+                if !self.paused {
+                    self.acc = (self.acc + dt).min(0.25);
+                    if let Some(mut race) = self.race.take() {
+                        while self.acc >= STEP {
+                            race.step(STEP, self.input);
+                            self.acc -= STEP;
+                        }
+                        for ev in race.drain_events() {
+                            self.push_race_event(ev.kind, ev.value);
+                        }
+                        self.race = Some(race);
+                    }
+                    self.update_race_camera(dt);
+                }
+            }
+        }
+
+        let visual_dt = if self.scene == Scene::Menu || !self.paused { dt } else { 0.0 };
+        self.build_dynamic(visual_dt);
+        let (nitro_k, tint) = match &self.race {
+            Some(race) if self.scene == Scene::Race && race.nitro_active => {
+                let k = if race.nitro_perfect { 1.0 } else { 0.65 };
+                (k, k)
+            }
+            _ => (0.0, 0.0),
+        };
+        self.renderer.render(&self.cam, self.time, tint, &self.dyn_mesh, &self.car_draws);
+        let _ = nitro_k;
+    }
+
+    /// Advances simulation without rendering (used by automated checks).
+    pub fn fast_forward(&mut self, seconds: f32) {
+        let mut left = seconds.max(0.0);
+        while left > 0.0 {
+            let dt = left.min(1.0 / 60.0);
+            left -= dt;
+            self.time += dt;
+            self.shake = (self.shake - dt * 1.9).max(0.0);
+            match self.scene {
+                Scene::Menu => {
+                    self.attract_t += dt;
+                    self.update_attract_camera(dt);
+                }
+                Scene::Race => {
+                    if !self.paused {
+                        self.acc = (self.acc + dt).min(0.25);
+                        if let Some(mut race) = self.race.take() {
+                            while self.acc >= STEP {
+                                race.step(STEP, self.input);
+                                self.acc -= STEP;
+                            }
+                            for ev in race.drain_events() {
+                                self.push_race_event(ev.kind, ev.value);
+                            }
+                            self.race = Some(race);
+                        }
+                        self.update_race_camera(dt);
+                    }
+                }
+            }
+        }
+    }
+
+    fn attract_car(&self, i: usize) -> (f32, f32, f32) {
+        let t = self.attract_t;
+        let span = self.track.length - 160.0;
+        let base = (t * 27.0) % span + 80.0;
+        let s = base - (3 - i) as f32 * 11.0;
+        let lane = [2.2f32, -2.3, -0.6, 0.8][i];
+        let d = lane + (t * 0.55 + i as f32 * 1.7).sin() * 1.6;
+        let dd = (t * 0.55 + i as f32 * 1.7).cos() * 1.6 * 0.55;
+        let yaw = (dd / 27.0).atan();
+        (s, d, yaw)
+    }
+
+    fn update_attract_camera(&mut self, _dt: f32) {
+        let (s, d, _) = self.attract_car(0);
+        let f = self.track.frame(s);
+        let car_pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + 0.4);
+        let sweep = (self.attract_t * 0.22).sin() * 0.36;
+        let (ss, cs) = sweep.sin_cos();
+        let side = f.tangent * (ss * 0.6) + f.right * cs;
+        // Offset tuned so the eye stays over the road (clear of promenade lamps and palms).
+        let eye = car_pos - side * 10.0 + f.up * 3.9;
+        let portrait = self.renderer.aspect() < 0.8;
+        // Portrait: frame the hero car in the gap between the garage and START.
+        let (lead, look_up) = if portrait { (0.0, 3.2) } else { (9.0, 0.9) };
+        let look = car_pos + f.tangent * lead + f.up * look_up;
+        // Rig is analytic and already smooth: apply directly so the hero stays framed
+        // instead of trailing the moving car through exponential smoothing.
+        self.cam.eye = eye;
+        self.cam.target = look;
+        self.cam.fov_y = 58f32.to_radians();
+        self.cam.roll = f.bank * 0.35;
+        self.cam.aspect = self.renderer.aspect();
+        self.cam_ready = true;
+    }
+
+    fn update_race_camera(&mut self, dt: f32) {
+        let Some(race) = &self.race else { return };
+        let p = &race.player;
+        let f = self.track.frame(p.s);
+        let yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
+        let pitch = if race.airborne {
+            (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
+        } else {
+            ramp_pitch(&self.track, p.s)
+        };
+        let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
+        let (_r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
+        let pos = self.track.point(p.s, p.d) + Vec3::Y * (self.track.ramp_height(p.s) + race.player_h);
+
+        let norm = p.v / 61.0;
+        let nitro_k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.6 } } else { 0.0 };
+        let back = 9.2 - nitro_k * 0.9 + (1.0 - norm) * 0.7;
+        let eye = pos - fw * back + u * (3.35 + nitro_k * 0.15);
+        let look = pos + fw * 8.4 + u * 1.25;
+        let fov = 62f32.to_radians() + nitro_k * 9f32.to_radians() + norm * 4f32.to_radians();
+        let roll_des = race.steer_cur * 0.045 + f.bank * 0.45;
+
+        if !self.cam_ready {
+            self.cam.eye = eye;
+            self.cam.target = look;
+            self.cam.fov_y = fov;
+            self.cam.roll = roll_des;
+            self.cam.aspect = self.renderer.aspect();
+            self.cam_ready = true;
+        } else {
+            let k = 1.0 - (-dt * 9.0).exp();
+            let kf = 1.0 - (-dt * 6.0).exp();
+            self.cam.eye += (eye - self.cam.eye) * k;
+            self.cam.target += (look - self.cam.target) * kf;
+            self.cam.fov_y += (fov - self.cam.fov_y) * kf;
+            self.cam.roll += (roll_des - self.cam.roll) * k;
+        }
+        self.cam.aspect = self.renderer.aspect();
+
+        // camera shake
+        if self.shake > 0.001 {
+            let t = self.time;
+            let a = self.shake * self.shake;
+            let off = Vec3::new(
+                (t * 47.0).sin() * 0.22,
+                (t * 53.0 + 1.3).sin() * 0.18,
+                (t * 41.0 + 2.1).sin() * 0.12,
+            ) * a;
+            // apply only for this frame's render; undo next frame by recomputing from smooth state
+            self.cam.eye += off;
+            self.cam.roll += (t * 43.0).sin() * 0.025 * a;
+        }
+    }
+
+    fn append_car(&mut self, s: f32, d: f32, lift: f32, yaw: f32, pitch: f32, roll: f32, slot: usize, flame: f32, speed: f32, dt: f32, steer: f32) {
+        let f = self.track.frame(s);
+        let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
+        let pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + lift);
+        let model = basis_matrix(pos, r, u, fw);
+        let slot = slot.min(3);
+        let car_id = self.lineup[slot];
+        self.dyn_mesh.blob_shadow(&model);
+        if self.renderer.has_car(car_id) {
+            self.spin[slot] = (self.spin[slot] + speed * dt) % 100000.0;
+            self.car_draws.push(CarRender { car_id, model, steer, spin: self.spin[slot] });
+        } else {
+            let col = CAR_COLORS[slot];
+            self.dyn_mesh.append(&self.car_tpl, &model, Some(col));
+        }
+        if flame > 0.02 {
+            let flick = 0.85 + 0.15 * (self.time * 43.0 + slot as f32).sin();
+            let scaled = model * Mat4::from_scale(Vec3::new(1.0, 1.0, (flame * flick).clamp(0.0, 1.6)));
+            self.dyn_mesh.append(&self.flame_tpl, &scaled, None);
+        }
+    }
+
+    fn build_dynamic(&mut self, dt: f32) {
+        self.dyn_mesh.verts.clear();
+        self.dyn_mesh.idx.clear();
+        self.car_draws.clear();
+        match self.scene {
+            Scene::Menu => {
+                for i in 0..4 {
+                    let (s, d, yaw) = self.attract_car(i);
+                    let pitch = ramp_pitch(&self.track, s);
+                    let roll = (self.attract_t * 0.9 + i as f32).sin() * 0.03;
+                    self.append_car(s, d, 0.0, yaw, pitch, roll, i, 0.0, 27.0, dt, 0.0);
+                }
+            }
+            Scene::Race => {
+                if let Some(race) = self.race.take() {
+                    // coins
+                    let ps = race.player.s;
+                    for c in &race.coins {
+                        if c.taken || c.s < ps - 20.0 || c.s > ps + 200.0 {
+                            continue;
+                        }
+                        let f = self.track.frame(c.s);
+                        let bob = (self.time * 2.4 + c.s * 0.11).sin() * 0.12;
+                        let pos = self.track.point(c.s, c.d) + Vec3::Y * (self.track.ramp_height(c.s) + 1.15 + bob);
+                        let ang = self.time * 3.2 + c.s * 0.05;
+                        let model = Mat4::from_translation(pos) * Mat4::from_rotation_y(ang) * Mat4::from_rotation_x(f.bank * 0.0);
+                        self.dyn_mesh.append(&self.coin_tpl, &model, None);
+                    }
+                    // AI cars
+                    let dt = 1.0 / 60.0;
+                    for (i, a) in race.ai.iter().enumerate() {
+                        let idx = i + 1;
+                        let dd = if self.last_ok[idx] { (a.d - self.last_d[idx]).clamp(-2.0, 2.0) } else { 0.0 };
+                        let yaw = (dd / dt / a.v.max(8.0)).atan().clamp(-0.55, 0.55);
+                        let pitch = ramp_pitch(&self.track, a.s);
+                        self.append_car(a.s, a.d, 0.0, yaw, pitch, 0.0, a.color as usize, 0.0, a.v, dt, (yaw * 1.8).clamp(-1.0, 1.0));
+                        self.last_d[idx] = a.d;
+                        self.last_ok[idx] = true;
+                    }
+                    // player
+                    let p = race.player.clone();
+                    let pd = if self.last_ok[0] { (p.d - self.last_d[0]).clamp(-2.5, 2.5) } else { 0.0 };
+                    let mut yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
+                    if p.v < 2.0 && race.phase == Phase::Countdown {
+                        yaw = (pd / dt / 8.0).atan().clamp(-0.4, 0.4);
+                    }
+                    let pitch = if race.airborne {
+                        (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
+                    } else {
+                        ramp_pitch(&self.track, p.s)
+                    };
+                    let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
+                    if race.wreck_timer <= 0.0 {
+                        let blink = race.invuln > 0.0 && ((self.time * 12.0) as i32) % 2 == 0 && race.phase != Phase::Countdown;
+                        if !blink {
+                            let flame = if race.nitro_active {
+                                if race.nitro_perfect { 1.25 } else { 0.85 }
+                            } else {
+                                0.0
+                            };
+                            let lift = race.player_h;
+                            self.append_car(p.s, p.d, lift, yaw, pitch, roll, 0, flame, p.v, dt, race.steer_cur);
+                        }
+                    }
+                    self.last_d[0] = p.d;
+                    self.last_ok[0] = true;
+                    self.race = Some(race);
+                }
+            }
+        }
+    }
+
+    pub fn hud_json(&self) -> String {
+        match (self.scene, &self.race) {
+            (Scene::Race, Some(race)) => {
+                let phase = match race.phase {
+                    Phase::Countdown => "countdown",
+                    Phase::Racing => "racing",
+                    Phase::Finished => "finished",
+                };
+                format!(
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2}}}",
+                    self.paused,
+                    phase,
+                    race.speed_kmh(),
+                    race.nitro,
+                    race.nitro_active,
+                    race.nitro_perfect,
+                    race.drift,
+                    race.airborne,
+                    race.place(),
+                    race.progress(),
+                    race.time,
+                    race.coins_taken,
+                    if race.phase == Phase::Countdown { race.countdown.ceil() as i32 } else { 0 },
+                    race.finish_place,
+                    race.finish_time,
+                    race.wreck_timer > 0.0,
+                    race.near_misses,
+                    race.best_combo_air,
+                    race.invuln,
+                )
+            }
+            _ => "{\"scene\":\"menu\"}".to_string(),
+        }
+    }
+
+    pub fn dbg_json(&self) -> String {
+        match &self.race {
+            Some(race) => format!(
+                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputDrift\":{},\"phase\":\"{:?}\"}}",
+                race.player.s, race.player.d, race.player.v, race.steer_cur, self.input.steer, self.input.nitro, self.input.drift, race.phase
+            ),
+            None => "{}".to_string(),
+        }
+    }
+
+    pub fn info(&self) -> String {
+        format!("{} | screen {}x{} | aspect {:.3}", self.renderer.info, self.renderer.width(), self.renderer.height(), self.renderer.aspect())
+    }
+}

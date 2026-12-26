@@ -1,0 +1,16 @@
+[package]
+name = "virazh-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+virazh-sim = { path = "../sim" }
+wgpu.workspace = true
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+
+[dependencies.web-sys]
+workspace = true
+features = ["HtmlCanvasElement"]

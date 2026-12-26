@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#07040f" />
+  <link rel="icon" href="data:," />
+  <title>Back to the Future: Трассы Цереры</title>
+</head>
+<body>
+  <canvas id="view" aria-label="Гонка Back to the Future: Трассы Цереры"></canvas>
+
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="tint" aria-hidden="true"></div>
+  <div id="flash" aria-hidden="true"></div>
+
+  <div id="loading" role="status">
+    <div class="loading-logo" aria-label="Back to the Future">
+      <span class="ll-top">BACK <i>TO THE</i></span>
+      <b>FUTURE</b>
+    </div>
+    <div class="loading-bar"><i></i></div>
+    <div class="loading-text">Загрузка движка…</div>
+  </div>
+
+  <!-- MAIN MENU -->
+  <section id="menu" class="screen hidden" aria-label="Главное меню">
+    <div class="menu-top">
+      <div class="logo">
+        <span class="logo-kicker">АРКАДНАЯ ГОНКА</span>
+        <h1 class="logo-title" aria-label="Back to the Future: Трассы Цереры">
+          <span class="logo-line logo-back" data-text="BACK" aria-hidden="true">BACK</span>
+          <span class="logo-line logo-to" data-text="TO THE" aria-hidden="true">TO THE</span>
+          <span class="logo-line logo-future" data-text="FUTURE" aria-hidden="true">FUTURE</span>
+          <svg class="logo-swoosh" viewBox="0 0 320 44" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="swooshGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#fff07a"/>
+                <stop offset=".5" stop-color="#ff8a1f"/>
+                <stop offset="1" stop-color="#d81f2a"/>
+              </linearGradient>
+            </defs>
+            <path d="M8 24 C 80 40, 198 36, 262 15 L 250 4 L 310 13 L 264 36 L 265 24 C 198 47, 84 49, 8 31 Z" fill="url(#swooshGrad)" stroke="#17328f" stroke-width="3.2" stroke-linejoin="round"/>
+          </svg>
+        </h1>
+        <span class="logo-sub">Трассы Цереры</span>
+        <span class="logo-tag">СПРИНТ · 2400 М · 4 УЧАСТНИКА</span>
+      </div>
+    </div>
+    <div id="garage" class="garage hidden" aria-label="Гараж">
+      <div class="garage-bases" id="garage-bases" role="tablist" aria-label="Базы машин"></div>
+      <div class="garage-models" id="garage-models" role="group" aria-label="Модели базы"></div>
+      <div class="garage-info" id="garage-info" aria-live="polite">
+        <div class="garage-line">
+          <b id="garage-name"></b>
+          <span class="garage-class" id="garage-class"></span>
+          <span class="garage-price" id="garage-price"></span>
+        </div>
+        <div class="garage-stats" id="garage-stats"></div>
+        <p class="garage-blurb" id="garage-blurb"></p>
+      </div>
+    </div>
+    <div class="menu-bottom">
+      <div id="menu-best" class="best-card hidden"></div>
+      <div class="menu-actions">
+        <button id="btn-start" class="btn btn-primary" type="button">СТАРТ</button>
+        <div class="menu-hint">
+          <span><kbd>←</kbd><kbd>→</kbd> руль</span>
+          <span><kbd>Shift</kbd> дрифт</span>
+          <span><kbd>Space</kbd> нитро</span>
+          <span><kbd>Esc</kbd> пауза</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- IN-RACE HUD -->
+  <section id="hud" class="hidden" aria-label="Показатели заезда">
+    <div class="hud-top">
+      <div class="hud-place" id="hud-place-box">
+        <span class="place-num" id="hud-place">1</span><span class="place-total">/4</span>
+        <span class="place-label">МЕСТО</span>
+      </div>
+      <div class="hud-progress" aria-hidden="true">
+        <div class="progress-track">
+          <div class="progress-fill" id="hud-progress-fill"></div>
+          <div class="progress-dot" id="hud-progress-dot"></div>
+          <i class="ramp-mark" style="left: 21.7%"></i>
+          <i class="ramp-mark" style="left: 49.2%"></i>
+          <i class="ramp-mark" style="left: 77.5%"></i>
+        </div>
+        <div class="progress-labels"><span>СТАРТ</span><span>ФИНИШ</span></div>
+      </div>
+      <button id="btn-pause" class="icon-btn" type="button" aria-label="Пауза">❚❚</button>
+    </div>
+
+    <div class="hud-side">
+      <div class="hud-chip hud-time" id="hud-time">0:00.00</div>
+      <div class="hud-chip hud-coins" id="hud-coins-box">
+        <i class="coin" aria-hidden="true"></i><span id="hud-coins">0</span>
+      </div>
+    </div>
+
+    <div class="hud-tags">
+      <span id="tag-drift" class="tag tag-drift">ДРИФТ</span>
+      <span id="tag-air" class="tag tag-air">ПРЫЖОК</span>
+      <span id="tag-nitro" class="tag tag-nitro">НИТРО</span>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="speedo">
+        <span class="speed-num" id="hud-speed">0</span>
+        <span class="speed-unit">КМ/Ч</span>
+      </div>
+      <div class="nitro-wrap" id="nitro-wrap">
+        <div class="nitro-head"><span>НИТРО</span><span id="nitro-hint" class="nitro-hint">НАКОПИ 70%+</span></div>
+        <div class="nitro-bar" role="meter" aria-label="Нитро" aria-valuemin="0" aria-valuemax="100" id="nitro-meter">
+          <div class="nitro-fill" id="hud-nitro-fill"></div>
+          <div class="nitro-zone" aria-hidden="true"></div>
+          <div class="nitro-ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="countdown" class="countdown hidden" aria-live="assertive"></div>
+    <div id="toast" class="toast hidden" aria-live="polite"></div>
+    <div id="wreck" class="wreck hidden">АВАРИЯ</div>
+  </section>
+
+  <!-- TOUCH CONTROLS -->
+  <div id="touch" class="hidden" aria-hidden="true">
+    <div class="steer-zone steer-left" id="steer-left"><span>‹</span></div>
+    <div class="steer-zone steer-right" id="steer-right"><span>›</span></div>
+    <button id="btn-drift" class="tbtn tbtn-drift" type="button">ДРИФТ</button>
+    <button id="btn-nitro" class="tbtn tbtn-nitro" type="button">НИТРО</button>
+  </div>
+
+  <!-- PAUSE -->
+  <section id="pause" class="screen hidden" aria-label="Пауза">
+    <div class="panel">
+      <h2 class="panel-title">ПАУЗА</h2>
+      <div class="panel-actions">
+        <button id="btn-resume" class="btn btn-primary" type="button">ПРОДОЛЖИТЬ</button>
+        <button id="btn-restart" class="btn btn-ghost" type="button">ЗАНОВО</button>
+        <button id="btn-to-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- FINISH -->
+  <section id="finish" class="screen hidden" aria-label="Финиш">
+    <div class="panel panel-finish">
+      <div class="finish-kicker">ФИНИШ</div>
+      <div class="finish-place"><span id="finish-place">1</span><small>МЕСТО</small></div>
+      <div class="finish-stats">
+        <div><small>ВРЕМЯ</small><b id="finish-time">0:00.00</b></div>
+        <div><small>МОНЕТЫ</small><b id="finish-coins">0</b></div>
+        <div><small>БЛИЗКИЙ ПРОЛЁТ</small><b id="finish-miss">0</b></div>
+      </div>
+      <div id="finish-record" class="finish-record hidden">НОВЫЙ РЕКОРД!</div>
+      <div class="panel-actions">
+        <button id="btn-again" class="btn btn-primary" type="button">ЕЩЁ ЗАЕЗД</button>
+        <button id="btn-finish-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="fatal" class="fatal hidden" role="alert"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

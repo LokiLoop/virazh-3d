@@ -1,0 +1,890 @@
+import init, {
+  init as startGame,
+  frame as wasmFrame,
+  fast_forward as wasmFastForward,
+  resize as wasmResize,
+  set_input as wasmSetInput,
+  start_race as wasmStartRace,
+  pause as wasmPause,
+  resume as wasmResume,
+  to_menu as wasmToMenu,
+  hud_json as wasmHudJson,
+  events_json as wasmEventsJson,
+  info as wasmInfo,
+  dbg_json as wasmDbgJson,
+  load_car as wasmLoadCar,
+  set_lineup as wasmSetLineup,
+} from './wasm/virazh.js';
+import './style.css';
+
+type Hud = {
+  scene: 'menu' | 'race';
+  paused?: boolean;
+  phase?: 'countdown' | 'racing' | 'finished';
+  speed?: number;
+  nitro?: number;
+  nitroActive?: boolean;
+  nitroPerfect?: boolean;
+  drift?: boolean;
+  airborne?: boolean;
+  place?: number;
+  total?: number;
+  progress?: number;
+  time?: number;
+  coins?: number;
+  countdown?: number;
+  finishPlace?: number;
+  finishTime?: number;
+  wreck?: boolean;
+  nearMisses?: number;
+  bestAir?: number;
+  invuln?: number;
+};
+
+type GameEvent = { k: string; v: number };
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const canvas = $<HTMLCanvasElement>('#view');
+const el = {
+  loading: $('#loading'),
+  fatal: $('#fatal'),
+  menu: $('#menu'),
+  menuBest: $('#menu-best'),
+  hud: $('#hud'),
+  touch: $('#touch'),
+  pause: $('#pause'),
+  finish: $('#finish'),
+  tint: $('#tint'),
+  flash: $('#flash'),
+  placeBox: $('#hud-place-box'),
+  place: $('#hud-place'),
+  progressFill: $('#hud-progress-fill'),
+  progressDot: $('#hud-progress-dot'),
+  time: $('#hud-time'),
+  coins: $('#hud-coins'),
+  coinsBox: $('#hud-coins-box'),
+  speed: $('#hud-speed'),
+  nitroWrap: $('#nitro-wrap'),
+  nitroBar: $('#nitro-meter'),
+  nitroFill: $('#hud-nitro-fill'),
+  nitroHint: $('#nitro-hint'),
+  tagDrift: $('#tag-drift'),
+  tagAir: $('#tag-air'),
+  tagNitro: $('#tag-nitro'),
+  countdown: $('#countdown'),
+  toast: $('#toast'),
+  wreck: $('#wreck'),
+  finishPlace: $('#finish-place'),
+  finishTime: $('#finish-time'),
+  finishCoins: $('#finish-coins'),
+  finishMiss: $('#finish-miss'),
+  finishRecord: $('#finish-record'),
+  steerLeft: $('#steer-left'),
+  steerRight: $('#steer-right'),
+  btnNitro: $('#btn-nitro'),
+  btnDrift: $('#btn-drift'),
+  garage: $('#garage'),
+  garageBases: $('#garage-bases'),
+  garageModels: $('#garage-models'),
+  garageName: $('#garage-name'),
+  garageClass: $('#garage-class'),
+  garagePrice: $('#garage-price'),
+  garageStats: $('#garage-stats'),
+  garageBlurb: $('#garage-blurb'),
+};
+
+type Ui = 'loading' | 'menu' | 'race' | 'paused' | 'finish';
+let ui: Ui = 'loading';
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (isTouch) document.body.classList.add('touch');
+
+// ---------- formatting ----------
+const fmtTime = (t: number) => {
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  const cs = Math.floor((t * 100) % 100);
+  return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+};
+const setText = (node: HTMLElement, text: string) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+const toggle = (node: Element, cls: string, on: boolean) => {
+  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
+};
+
+// ---------- layout ----------
+function applyResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxPixels = 2_600_000;
+  const px = w * dpr * h * dpr;
+  if (px > maxPixels) dpr *= Math.sqrt(maxPixels / px);
+  const cw = Math.max(1, Math.round(w * dpr));
+  const ch = Math.max(1, Math.round(h * dpr));
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+    if (ui !== 'loading') wasmResize(cw, ch);
+  }
+}
+
+// ---------- best record ----------
+type Best = { time: number; place: number };
+function readBest(): Best | null {
+  try {
+    const raw = localStorage.getItem('virazh3d.best');
+    if (!raw) return null;
+    const b = JSON.parse(raw) as Best;
+    return typeof b.time === 'number' && b.time > 0 ? b : null;
+  } catch {
+    return null;
+  }
+}
+function renderBest() {
+  const b = readBest();
+  if (!b) {
+    el.menuBest.classList.add('hidden');
+    return;
+  }
+  el.menuBest.classList.remove('hidden');
+  el.menuBest.innerHTML = `<span>РЕКОРД <b>${fmtTime(b.time)}</b></span><span>МЕСТО <b>${b.place}</b></span><span>МОНЕТЫ <b>${readCoins()}</b></span>`;
+}
+function readCoins(): number {
+  try {
+    return Number(localStorage.getItem('virazh3d.coins') || 0) | 0;
+  } catch {
+    return 0;
+  }
+}
+function addCoins(n: number) {
+  try {
+    localStorage.setItem('virazh3d.coins', String(readCoins() + n));
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------- garage ----------
+type CarStats = { speed: number; accel: number; handling: number; nitro: number };
+type CarInfo = {
+  id: string;
+  key: number;
+  name: string;
+  class: string;
+  price: number;
+  stats: CarStats;
+  blurb: string;
+  model: string;
+  tex: string;
+};
+type BaseInfo = { id: string; name: string; tagline: string; accent: string; cars: CarInfo[] };
+type CarManifest = { bases: BaseInfo[] };
+
+let manifest: CarManifest | null = null;
+const carByKey = new Map<number, CarInfo>();
+const baseByKey = new Map<number, BaseInfo>();
+const carLoaded = new Set<number>();
+const carLoading = new Set<number>();
+const carJobs = new Map<number, Promise<void>>();
+const prefetchingBases = new Set<string>();
+const chipByBase = new Map<string, HTMLButtonElement>();
+const modelBtnByKey = new Map<number, HTMLButtonElement>();
+let selectedKey = 0;
+let activeBaseId = '';
+let modelsBaseId = '';
+
+const STAT_LABELS: [keyof CarStats, string][] = [
+  ['speed', 'СКОРОСТЬ'],
+  ['accel', 'РАЗГОН'],
+  ['handling', 'УПРАВЛ.'],
+  ['nitro', 'НИТРО'],
+];
+
+const fmtPrice = (p: number) => (p <= 0 ? 'СТАРТ' : `${p.toLocaleString('ru-RU')} МОНЕТ`);
+
+async function loadCarAsset(car: CarInfo): Promise<void> {
+  if (carLoaded.has(car.key)) return;
+  let job = carJobs.get(car.key);
+  if (!job) {
+    carLoading.add(car.key);
+    updateGarage();
+    job = (async () => {
+      const root = new URL('./assets/cars/', document.baseURI).href;
+      const [mv, tx] = await Promise.all([fetch(root + car.model), fetch(root + car.tex)]);
+      if (!mv.ok) throw new Error(`model ${car.model}: HTTP ${mv.status}`);
+      if (!tx.ok) throw new Error(`texture ${car.tex}: HTTP ${tx.status}`);
+      const [vcar, blob] = await Promise.all([mv.arrayBuffer(), tx.blob()]);
+      const bmp = await createImageBitmap(blob);
+      const w = bmp.width;
+      const h = bmp.height;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('canvas 2d unavailable');
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      const rgba = new Uint8Array(ctx.getImageData(0, 0, w, h).data);
+      wasmLoadCar(car.key, new Uint8Array(vcar), rgba, w, h);
+      carLoaded.add(car.key);
+    })();
+    carJobs.set(car.key, job);
+    job.then(
+      () => {
+        carLoading.delete(car.key);
+        carJobs.delete(car.key);
+        updateGarage();
+        applyLineup();
+      },
+      (e) => {
+        carLoading.delete(car.key);
+        carJobs.delete(car.key);
+        console.warn('car load failed:', car.id, e);
+        updateGarage();
+      },
+    );
+  }
+  await job;
+}
+
+function applyLineup() {
+  if (!manifest || !carLoaded.has(selectedKey)) return;
+  const others: number[] = [];
+  for (const b of manifest.bases) {
+    if (b.cars.some((c) => c.key === selectedKey)) continue;
+    others.push(b.cars[0].key);
+  }
+  if (others.length !== 3) return;
+  wasmSetLineup(selectedKey, others[0], others[1], others[2]);
+}
+
+function renderModels() {
+  const base = manifest?.bases.find((b) => b.id === activeBaseId);
+  if (!base) return;
+  modelsBaseId = base.id;
+  el.garageModels.textContent = '';
+  modelBtnByKey.clear();
+  for (const car of base.cars) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'model-btn';
+    btn.dataset.key = String(car.key);
+    btn.setAttribute('aria-pressed', 'false');
+    const nm = document.createElement('span');
+    nm.className = 'model-name';
+    nm.textContent = car.name;
+    const badge = document.createElement('span');
+    badge.className = 'model-badge';
+    badge.textContent = car.class;
+    btn.append(nm, badge);
+    btn.addEventListener('click', () => selectCar(car.key));
+    el.garageModels.append(btn);
+    modelBtnByKey.set(car.key, btn);
+  }
+}
+
+function updateGarage() {
+  if (!manifest) {
+    hide(el.garage);
+    return;
+  }
+  show(el.garage);
+  const base = manifest.bases.find((b) => b.id === activeBaseId) ?? manifest.bases[0];
+  for (const b of manifest.bases) {
+    const chip = chipByBase.get(b.id);
+    if (!chip) continue;
+    const on = b.id === base.id;
+    chip.classList.toggle('on', on);
+    chip.setAttribute('aria-selected', String(on));
+  }
+  el.garage.style.setProperty('--accent', base.accent);
+  if (modelsBaseId !== base.id) renderModels();
+  for (const [key, btn] of modelBtnByKey) {
+    const on = key === selectedKey;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    const busy = carLoading.has(key) && !carLoaded.has(key);
+    btn.classList.toggle('loading', busy);
+    const badge = btn.querySelector<HTMLElement>('.model-badge');
+    if (badge) badge.textContent = busy ? '…' : (carByKey.get(key)?.class ?? '');
+  }
+  const sel = carByKey.get(selectedKey);
+  if (!sel) return;
+  setText(el.garageName, sel.name);
+  setText(el.garageClass, sel.class);
+  setText(el.garagePrice, fmtPrice(sel.price));
+  el.garagePrice.classList.toggle('free', sel.price <= 0);
+  setText(el.garageBlurb, sel.blurb);
+  if (el.garageStats.dataset.for !== String(sel.key)) {
+    el.garageStats.dataset.for = String(sel.key);
+    el.garageStats.innerHTML = STAT_LABELS.map(([k, label]) => {
+      const v = Math.max(0, Math.min(5, sel.stats[k]));
+      const segs = Array.from({ length: 5 }, (_, i) => `<i${i < v ? ' class="on"' : ''}></i>`).join('');
+      return `<span class="stat" role="img" aria-label="${label} ${v} из 5"><small>${label}</small><span class="seg">${segs}</span></span>`;
+    }).join('');
+  }
+}
+
+function prefetchBase(baseId: string) {
+  if (!manifest || prefetchingBases.has(baseId)) return;
+  const base = manifest.bases.find((b) => b.id === baseId);
+  if (!base) return;
+  prefetchingBases.add(baseId);
+  void (async () => {
+    for (const c of base.cars) {
+      if (activeBaseId !== baseId) {
+        prefetchingBases.delete(baseId);
+        return;
+      }
+      if (!carLoaded.has(c.key)) await loadCarAsset(c).catch(() => {});
+    }
+  })();
+}
+
+function selectCar(key: number) {
+  const car = carByKey.get(key);
+  if (!car) return;
+  selectedKey = key;
+  const b = baseByKey.get(key);
+  if (b) activeBaseId = b.id;
+  try {
+    localStorage.setItem('virazh3d.car', String(key));
+  } catch {
+    /* ignore */
+  }
+  updateGarage();
+  if (carLoaded.has(key)) {
+    applyLineup();
+  } else {
+    loadCarAsset(car)
+      .then(() => {
+        if (selectedKey === key) applyLineup();
+      })
+      .catch(() => {});
+  }
+  if (b) prefetchBase(b.id);
+}
+
+function buildGarage() {
+  if (!manifest) return;
+  el.garageBases.textContent = '';
+  chipByBase.clear();
+  for (const b of manifest.bases) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'base-chip';
+    chip.setAttribute('role', 'tab');
+    chip.setAttribute('aria-selected', 'false');
+    chip.style.setProperty('--chip', b.accent);
+    chip.title = b.tagline;
+    const dot = document.createElement('i');
+    dot.setAttribute('aria-hidden', 'true');
+    const nm = document.createElement('span');
+    nm.textContent = b.name;
+    chip.append(dot, nm);
+    chip.addEventListener('click', () => {
+      const hero = b.cars[0];
+      if (hero && (b.id !== activeBaseId || selectedKey !== hero.key)) selectCar(hero.key);
+    });
+    el.garageBases.append(chip);
+    chipByBase.set(b.id, chip);
+  }
+}
+
+async function loadCars(): Promise<number> {
+  const t0 = performance.now();
+  const res = await fetch(new URL('./assets/cars/manifest.json', document.baseURI));
+  if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
+  manifest = (await res.json()) as CarManifest;
+  for (const b of manifest.bases) {
+    for (const c of b.cars) {
+      carByKey.set(c.key, c);
+      baseByKey.set(c.key, b);
+    }
+  }
+  let saved = NaN;
+  try {
+    saved = Number(localStorage.getItem('virazh3d.car'));
+  } catch {
+    /* ignore */
+  }
+  selectedKey = carByKey.has(saved) ? saved : manifest.bases[0].cars[0].key;
+  activeBaseId = baseByKey.get(selectedKey)?.id ?? manifest.bases[0].id;
+  buildGarage();
+  updateGarage();
+  const need = new Map<number, CarInfo>();
+  for (const b of manifest.bases) need.set(b.cars[0].key, b.cars[0]);
+  const sel = carByKey.get(selectedKey);
+  if (sel) need.set(sel.key, sel);
+  await Promise.all(
+    [...need.values()].map((c) => loadCarAsset(c).catch((e) => console.warn('car failed:', c.id, e))),
+  );
+  applyLineup();
+  prefetchBase(activeBaseId);
+  return performance.now() - t0;
+}
+
+// ---------- input ----------
+const keys = { left: false, right: false, nitro: false, drift: false };
+let steerTouch = 0;
+let touchNitro = false;
+let touchDrift = false;
+const zonePointers = { left: new Set<number>(), right: new Set<number>() };
+const nitroPointers = new Set<number>();
+const driftPointers = new Set<number>();
+let lastSent = '';
+
+function computeInput() {
+  let steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  steer += steerTouch;
+  steer = Math.max(-1, Math.min(1, steer));
+  const nitro = keys.nitro || touchNitro;
+  const drift = keys.drift || touchDrift;
+  const sig = `${steer}|${nitro}|${drift}`;
+  if (sig !== lastSent) {
+    lastSent = sig;
+    wasmSetInput(steer, nitro, drift);
+  }
+  return { nitro, drift, steer };
+}
+
+function clearInputs() {
+  keys.left = keys.right = keys.nitro = keys.drift = false;
+  zonePointers.left.clear();
+  zonePointers.right.clear();
+  nitroPointers.clear();
+  driftPointers.clear();
+  steerTouch = 0;
+  touchNitro = touchDrift = false;
+  el.steerLeft.classList.remove('down');
+  el.steerRight.classList.remove('down');
+  el.btnNitro.classList.remove('down');
+  el.btnDrift.classList.remove('down');
+  lastSent = '';
+  wasmSetInput(0, false, false);
+}
+
+const refreshSteerTouch = () => {
+  steerTouch = (zonePointers.right.size > 0 ? 1 : 0) - (zonePointers.left.size > 0 ? 1 : 0);
+  steerView();
+};
+const steerView = () => {
+  el.steerLeft.classList.toggle('down', zonePointers.left.size > 0);
+  el.steerRight.classList.toggle('down', zonePointers.right.size > 0);
+};
+
+function bindZone(node: HTMLElement, set: Set<number>) {
+  node.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    node.setPointerCapture(e.pointerId);
+    set.add(e.pointerId);
+    refreshSteerTouch();
+  });
+  const up = (e: PointerEvent) => {
+    set.delete(e.pointerId);
+    refreshSteerTouch();
+  };
+  node.addEventListener('pointerup', up);
+  node.addEventListener('pointercancel', up);
+  node.addEventListener('lostpointercapture', up);
+}
+bindZone(el.steerLeft, zonePointers.left);
+bindZone(el.steerRight, zonePointers.right);
+
+function bindHold(node: HTMLElement, set: Set<number>, onChange: () => void) {
+  node.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    node.setPointerCapture(e.pointerId);
+    set.add(e.pointerId);
+    onChange();
+  });
+  const up = (e: PointerEvent) => {
+    set.delete(e.pointerId);
+    onChange();
+  };
+  node.addEventListener('pointerup', up);
+  node.addEventListener('pointercancel', up);
+  node.addEventListener('lostpointercapture', up);
+}
+bindHold(el.btnNitro, nitroPointers, () => {
+  touchNitro = nitroPointers.size > 0;
+  el.btnNitro.classList.toggle('down', touchNitro);
+});
+bindHold(el.btnDrift, driftPointers, () => {
+  touchDrift = driftPointers.size > 0;
+  el.btnDrift.classList.toggle('down', touchDrift);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') {
+    if (ui === 'race') pauseRace();
+    else if (ui === 'paused') resumeRace();
+    return;
+  }
+  if (ui !== 'race') return;
+  switch (e.code) {
+    case 'ArrowLeft':
+    case 'KeyA':
+      keys.left = true;
+      e.preventDefault();
+      break;
+    case 'ArrowRight':
+    case 'KeyD':
+      keys.right = true;
+      e.preventDefault();
+      break;
+    case 'Space':
+    case 'ShiftLeft':
+    case 'ShiftRight':
+    case 'ControlLeft':
+    case 'ControlRight':
+    case 'ArrowUp':
+    case 'ArrowDown':
+      e.preventDefault();
+      break;
+  }
+  if (e.code === 'Space') keys.nitro = true;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.drift = true;
+});
+window.addEventListener('keyup', (e) => {
+  switch (e.code) {
+    case 'ArrowLeft':
+    case 'KeyA':
+      keys.left = false;
+      break;
+    case 'ArrowRight':
+    case 'KeyD':
+      keys.right = false;
+      break;
+    case 'Space':
+      keys.nitro = false;
+      break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      keys.drift = false;
+      break;
+  }
+});
+window.addEventListener('blur', () => {
+  clearInputs();
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------- screens ----------
+function show(node: HTMLElement) {
+  node.classList.remove('hidden');
+}
+function hide(node: HTMLElement) {
+  node.classList.add('hidden');
+}
+
+function setUi(next: Ui) {
+  ui = next;
+  hide(el.menu);
+  hide(el.pause);
+  hide(el.finish);
+  hide(el.hud);
+  hide(el.touch);
+  el.tint.style.opacity = '0';
+  if (next === 'menu') {
+    renderBest();
+    show(el.menu);
+  } else if (next === 'race' || next === 'paused' || next === 'finish') {
+    show(el.hud);
+    if (next === 'race' && isTouch) show(el.touch);
+    if (next === 'paused') show(el.pause);
+    if (next === 'finish') show(el.finish);
+  }
+}
+
+let countdownHideT = 0;
+let toastT = 0;
+let finishT = 0;
+let goFlashT = 0;
+
+function showCountdown(text: string, go = false) {
+  const c = el.countdown;
+  c.textContent = text;
+  c.classList.remove('hidden');
+  c.classList.toggle('go', go);
+  c.classList.remove('pop');
+  void c.offsetWidth;
+  c.classList.add('pop');
+  clearTimeout(countdownHideT);
+  countdownHideT = window.setTimeout(() => hide(c), go ? 750 : 920);
+}
+
+function showToast(text: string, cls = '', ms = 1100) {
+  const t = el.toast;
+  t.textContent = text;
+  t.className = 'toast on ' + cls;
+  clearTimeout(toastT);
+  toastT = window.setTimeout(() => {
+    t.classList.remove('on');
+  }, ms);
+}
+
+function flash(cls: 'go' | 'crash' | 'gold') {
+  el.flash.className = '';
+  void el.flash.offsetWidth;
+  el.flash.className = cls;
+  clearTimeout(goFlashT);
+  goFlashT = window.setTimeout(() => {
+    el.flash.className = '';
+  }, 620);
+}
+
+function startRace() {
+  clearTimeout(finishT);
+  clearInputs();
+  hide(el.countdown);
+  hide(el.wreck);
+  el.toast.classList.remove('on');
+  el.flash.className = '';
+  el.finishRecord.classList.add('hidden');
+  setUi('race');
+  wasmStartRace();
+}
+
+function toMenu() {
+  clearTimeout(finishT);
+  clearInputs();
+  wasmToMenu();
+  setUi('menu');
+}
+
+function pauseRace() {
+  if (ui !== 'race') return;
+  wasmPause();
+  clearInputs();
+  setUi('paused');
+}
+
+function resumeRace() {
+  if (ui !== 'paused') return;
+  wasmResume();
+  setUi('race');
+}
+
+$('#btn-start').addEventListener('click', startRace);
+$('#btn-pause').addEventListener('click', pauseRace);
+$('#btn-resume').addEventListener('click', resumeRace);
+$('#btn-restart').addEventListener('click', startRace);
+$('#btn-to-menu').addEventListener('click', toMenu);
+$('#btn-again').addEventListener('click', startRace);
+$('#btn-finish-menu').addEventListener('click', toMenu);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && ui === 'race') pauseRace();
+});
+
+// ---------- HUD ----------
+let lastCoins = 0;
+function updateHud(hud: Hud) {
+  if (hud.scene !== 'race' || ui === 'menu') return;
+  setText(el.speed, String(Math.round(hud.speed ?? 0)));
+  const nitro = hud.nitro ?? 0;
+  const active = !!hud.nitroActive;
+  const perfect = !!hud.nitroPerfect;
+  el.nitroFill.style.width = `${(nitro * 100).toFixed(1)}%`;
+  toggle(el.nitroBar, 'ready', nitro >= 0.7 && !active);
+  toggle(el.nitroBar, 'active', active);
+  toggle(el.nitroBar, 'perfect', active && perfect);
+  toggle(el.nitroWrap, 'active', active);
+  setText(el.nitroHint, active ? (perfect ? 'ИДЕАЛЬНО' : 'АКТИВНО') : nitro >= 0.7 ? 'ГОТОВ К СТАРТУ' : 'НАКОПИ 70%+');
+  el.nitroBar.setAttribute('aria-valuenow', String(Math.round(nitro * 100)));
+
+  const place = hud.place ?? 1;
+  setText(el.place, String(place));
+  toggle(el.placeBox, 'first', place === 1);
+  const prog = Math.max(0, Math.min(1, hud.progress ?? 0));
+  el.progressFill.style.width = `${(prog * 100).toFixed(2)}%`;
+  el.progressDot.style.left = `${(prog * 100).toFixed(2)}%`;
+  setText(el.time, fmtTime(hud.time ?? 0));
+  const coins = hud.coins ?? 0;
+  setText(el.coins, String(coins));
+  if (coins > lastCoins) {
+    el.coinsBox.classList.remove('bump');
+    void el.coinsBox.offsetWidth;
+    el.coinsBox.classList.add('bump');
+  }
+  lastCoins = coins;
+
+  toggle(el.tagDrift, 'on', !!hud.drift);
+  toggle(el.tagAir, 'on', !!hud.airborne);
+  toggle(el.tagNitro, 'on', active);
+  toggle(el.tagNitro, 'perfect', active && perfect);
+  setText(el.tagNitro, active ? (perfect ? 'ИДЕАЛЬНЫЙ НИТРО' : 'НИТРО') : 'НИТРО');
+  el.tint.style.opacity = active ? (perfect ? '1' : '0.55') : '0';
+  toggle(el.wreck, 'hidden', !hud.wreck);
+}
+
+function handleEvent(ev: GameEvent, hud: Hud) {
+  switch (ev.k) {
+    case 'countdown':
+      showCountdown(String(Math.round(ev.v)));
+      break;
+    case 'go':
+      showCountdown('GO!', true);
+      flash('go');
+      break;
+    case 'coin':
+      break;
+    case 'near_miss':
+      showToast('ПРОЛЁТ +НИТРО', 'pink', 900);
+      break;
+    case 'nitro_start':
+      showToast('НИТРО!', 'pink', 900);
+      break;
+    case 'nitro_perfect':
+      showToast('ИДЕАЛЬНЫЙ НИТРО!', 'gold', 1300);
+      flash('gold');
+      break;
+    case 'jump':
+      break;
+    case 'land':
+      if (ev.v >= 0.75) showToast('ЧИСТОЕ ПРИЗЕМЛЕНИЕ +НИТРО', 'gold', 1200);
+      break;
+    case 'crash':
+      flash('crash');
+      break;
+    case 'finish':
+      onFinish(hud);
+      break;
+  }
+}
+
+function onFinish(hud: Hud) {
+  const data = {
+    place: hud.finishPlace || hud.place || 1,
+    time: hud.finishTime || hud.time || 0,
+    coins: hud.coins ?? 0,
+    miss: hud.nearMisses ?? 0,
+  };
+  clearTimeout(finishT);
+  finishT = window.setTimeout(() => {
+    if (ui !== 'race') return;
+    showFinish(data);
+  }, 1100);
+}
+
+function showFinish(data: { place: number; time: number; coins: number; miss: number }) {
+  setText(el.finishPlace, String(data.place));
+  setText(el.finishTime, fmtTime(data.time));
+  setText(el.finishCoins, String(data.coins));
+  setText(el.finishMiss, String(data.miss));
+  const best = readBest();
+  const isRecord = !best || data.time < best.time;
+  if (isRecord) {
+    try {
+      localStorage.setItem('virazh3d.best', JSON.stringify({ time: data.time, place: data.place }));
+    } catch {
+      /* ignore */
+    }
+  }
+  toggle(el.finishRecord, 'hidden', !isRecord);
+  addCoins(data.coins);
+  clearInputs();
+  setUi('finish');
+}
+
+// ---------- main loop ----------
+let last = 0;
+let frames = 0;
+let fps = 0;
+let fpsAcc = 0;
+let fpsFrames = 0;
+let lastHud: Hud = { scene: 'menu' };
+
+function loop(now: number) {
+  const dt = last ? now - last : 16.67;
+  last = now;
+  frames++;
+  if (dt > 0 && dt < 500) {
+    fpsAcc += dt;
+    fpsFrames++;
+    if (fpsAcc >= 500) {
+      fps = (fpsFrames * 1000) / fpsAcc;
+      fpsAcc = 0;
+      fpsFrames = 0;
+    }
+  }
+  try {
+    if (ui === 'race') {
+      computeInput();
+      wasmFrame(dt);
+      const hud = JSON.parse(wasmHudJson()) as Hud;
+      lastHud = hud;
+      updateHud(hud);
+      const evs = JSON.parse(wasmEventsJson()) as GameEvent[];
+      for (const ev of evs) handleEvent(ev, hud);
+    } else {
+      wasmFrame(dt);
+      if (ui === 'paused') {
+        // keep HUD frozen; nothing to do
+      }
+    }
+  } catch (e) {
+    fatal(e);
+    return;
+  }
+  requestAnimationFrame(loop);
+}
+
+function fatal(e: unknown) {
+  console.error(e);
+  hide(el.loading);
+  show(el.fatal);
+  el.fatal.textContent = 'Ошибка: ' + (e instanceof Error ? e.message : String(e));
+}
+
+async function boot() {
+  applyResize();
+  const t0 = performance.now();
+  await init({ module_or_path: new URL('./wasm/virazh_bg.wasm', import.meta.url) });
+  const t1 = performance.now();
+  await startGame(canvas);
+  const t2 = performance.now();
+  const loadText = document.querySelector<HTMLElement>('.loading-text');
+  if (loadText) loadText.textContent = 'Загрузка машин…';
+  let carsMs = 0;
+  try {
+    carsMs = await loadCars();
+  } catch (e) {
+    console.warn('cars unavailable:', e);
+  }
+  const t3 = performance.now();
+  window.addEventListener('resize', applyResize);
+  hide(el.loading);
+  setUi('menu');
+  (window as unknown as Record<string, unknown>).__virazh = {
+    ready: true,
+    wasmMs: t1 - t0,
+    gpuMs: t2 - t1,
+    carsMs: t3 - t2,
+    cars: () => manifest,
+    selectedCar: () => selectedKey,
+    carLoaded: (k: number) => carLoaded.has(k),
+    selectCar,
+    info: () => wasmInfo(),
+    hud: () => JSON.parse(wasmHudJson()),
+    events: () => JSON.parse(wasmEventsJson()),
+    dbg: () => JSON.parse(wasmDbgJson()),
+    start: startRace,
+    toMenu,
+    pause: pauseRace,
+    resume: resumeRace,
+    setInput: (steer: number, nitro: boolean, drift: boolean) => wasmSetInput(steer, nitro, drift),
+    frame: (dt: number) => wasmFrame(dt),
+    fastForward: (s: number) => wasmFastForward(s),
+    stats: () => ({ fps, frames, ui, size: [canvas.width, canvas.height] }),
+    best: readBest,
+  };
+  requestAnimationFrame((t) => {
+    last = t;
+    requestAnimationFrame(loop);
+  });
+}
+
+boot().catch(fatal);

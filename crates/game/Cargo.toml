@@ -1,0 +1,9 @@
+[package]
+name = "virazh-game"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+virazh-sim = { path = "../sim" }
+virazh-render = { path = "../render" }
+glam.workspace = true
