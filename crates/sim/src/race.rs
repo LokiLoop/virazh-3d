@@ -76,6 +76,8 @@ pub struct Racer {
     pub lane_phase: f32,
     pub lane_freq: f32,
     pub lane_amp: f32,
+    /// Centre of the lane this car follows (metres from track centre).
+    pub lane_base: f32,
     pub prev_s: f32,
 }
 
@@ -134,13 +136,14 @@ impl Race {
             last_count: 3,
             player: Racer {
                 s: 0.0,
-                d: -2.4,
+                d: 0.0,
                 v: 0.0,
                 vmax: BASE_VMAX,
                 color: 0,
                 lane_phase: 0.0,
                 lane_freq: 0.0,
                 lane_amp: 0.0,
+                lane_base: 0.0,
                 prev_s: 0.0,
             },
             ai: Vec::new(),
@@ -171,22 +174,26 @@ impl Race {
         };
         let _ = length;
 
+        // Three painted lanes share the full road width: boundaries at ±half/3,
+        // so traffic and the starting grid sit in the middle of each lane.
+        let h = race.track.half_width;
+        let lanes = [-2.0 / 3.0 * h, 2.0 / 3.0 * h, 0.0];
         let vmax = [57.5, 59.0, 60.2];
         let start_s = [6.0, 12.0, 18.0];
-        let start_d = [2.4, -2.4, 2.4];
-        let amp = [2.6, 3.2, 2.2];
+        let amp = [0.42, 0.38, 0.30];
         let freq = [0.0060, 0.0044, 0.0074];
         let ph = [0.0, 2.1, 4.2];
         for i in 0..AI_COUNT {
             race.ai.push(Racer {
                 s: start_s[i],
-                d: start_d[i],
+                d: lanes[i],
                 v: 0.0,
                 vmax: vmax[i],
                 color: (i + 1) as u8,
                 lane_phase: ph[i],
                 lane_freq: freq[i],
                 lane_amp: amp[i],
+                lane_base: lanes[i],
                 prev_s: start_s[i],
             });
         }
@@ -204,7 +211,9 @@ impl Race {
                 s > r.s0 - 12.0 && s < r.s1() + 30.0
             });
             if !near_ramp {
-                let d = ((k as f32) * 1.7).sin() * 4.6;
+                let h = self.track.half_width;
+                let lane = [-2.0 / 3.0 * h, 0.0, 2.0 / 3.0 * h][(k as usize) % 3];
+                let d = lane + ((k as f32) * 1.7).sin() * 0.4;
                 self.coins.push(Coin { s, d, taken: false });
                 k += 1;
             }
@@ -320,7 +329,8 @@ impl Race {
                 }
             }
             ai.s += ai.v * dt;
-            let target_d = ((ai.s * ai.lane_freq + ai.lane_phase).sin() * ai.lane_amp).clamp(-max_d, max_d);
+            let target_d = (ai.lane_base + (ai.s * ai.lane_freq + ai.lane_phase).sin() * ai.lane_amp)
+                .clamp(-max_d, max_d);
             ai.d += (target_d - ai.d) * (1.1 * dt).min(1.0);
             ai.prev_s = ai.s;
         }

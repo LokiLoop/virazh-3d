@@ -426,9 +426,10 @@ impl Game {
         let span = self.track.length - 160.0;
         let base = (t * 27.0) % span + 80.0;
         let s = base - (3 - i) as f32 * 11.0;
-        let lane = [2.2f32, -2.3, -0.6, 0.8][i];
-        let d = lane + (t * 0.55 + i as f32 * 1.7).sin() * 1.6;
-        let dd = (t * 0.55 + i as f32 * 1.7).cos() * 1.6 * 0.55;
+        let h = self.track.half_width;
+        let lane = [-2.0 / 3.0 * h, 2.0 / 3.0 * h, 0.0, -2.0 / 3.0 * h][i];
+        let d = lane + (t * 0.55 + i as f32 * 1.7).sin() * 0.42;
+        let dd = (t * 0.55 + i as f32 * 1.7).cos() * 0.42 * 0.55;
         let yaw = (dd / 27.0).atan();
         (s, d, yaw)
     }

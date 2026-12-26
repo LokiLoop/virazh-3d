@@ -1199,12 +1199,12 @@ fn make_post_targets(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::
     });
     let tx = 1.0 / bw as f32;
     let ty = 1.0 / bh as f32;
-    let bright_u = make_post_u(device, queue, [0.0, 0.0, 0.80, 0.0]);
+    let bright_u = make_post_u(device, queue, [0.0, 0.0, 0.90, 0.0]);
     let h1_u = make_post_u(device, queue, [tx * 1.5, 0.0, 0.0, 0.0]);
     let v1_u = make_post_u(device, queue, [0.0, ty * 1.5, 0.0, 0.0]);
     let h2_u = make_post_u(device, queue, [tx * 2.6, 0.0, 0.0, 0.0]);
     let v2_u = make_post_u(device, queue, [0.0, ty * 2.6, 0.0, 0.0]);
-    let comp_dir = [0.0, 0.52, 0.0, if encode_linear { 1.0 } else { 0.0 }];
+    let comp_dir = [0.0, 0.42, 0.0, if encode_linear { 1.0 } else { 0.0 }];
     let comp_u = make_post_u(device, queue, comp_dir);
     let bright_bg = make_post_bg(device, layout, &scene_view, &b, &sampler, &bright_u);
     let h1_bg = make_post_bg(device, layout, &a, &a, &sampler, &h1_u);
