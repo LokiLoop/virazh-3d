@@ -1,0 +1,96 @@
+# Холмский домик — Sculta-Pipe, Z-up, метры. Крыльцо смотрит в +Y.
+def tint(m) = m | mat("tint_facade", color=(0.74, 0.66, 0.54), metallic=0.0, roughness=0.72)
+def stone(m) = m | mat("stone_base", color=(0.40, 0.39, 0.37), metallic=0.0, roughness=0.9)
+def tiles(m) = m | mat("roof_tiles", color=(0.36, 0.16, 0.10), metallic=0.04, roughness=0.72)
+def ridged(m) = m | mat("roof_ridge", color=(0.20, 0.10, 0.07), metallic=0.05, roughness=0.7)
+def white(m) = m | mat("trim_white", color=(0.86, 0.85, 0.80), metallic=0.02, roughness=0.6)
+def wood(m) = m | mat("door_wood", color=(0.27, 0.15, 0.08), metallic=0.03, roughness=0.62)
+def woodd(m) = m | mat("wood_dark", color=(0.10, 0.07, 0.05), metallic=0.05, roughness=0.65)
+def shutter(m) = m | mat("shutter_green", color=(0.08, 0.22, 0.18), metallic=0.05, roughness=0.6)
+def glass(m) = m | mat("glass_win", color=(0.10, 0.15, 0.22), metallic=0.0, roughness=0.07, transmission=0.6)
+def w_warm(m) = m | mat("win_warm", color=(1.0, 0.78, 0.42), metallic=0.0, roughness=0.4, emissive=(1.0, 0.74, 0.38))
+def dark(m) = m | mat("steel_dark", color=(0.05, 0.053, 0.06), metallic=0.65, roughness=0.45)
+def brass(m) = m | mat("brass", color=(0.78, 0.60, 0.25), metallic=0.9, roughness=0.28)
+
+# ---- фундамент, стены, фронтоны
+walls = ([
+    box(9.3, 6.8, 0.56, z0=0.0) | bevel(sharp, 0.06) | stone(),
+    box(9.0, 6.5, 2.95, z0=0.50) | bevel(vertical, 0.10) | tint(),
+    extrude2d([(-3.25, 3.42), (3.25, 3.42), (0.0, 5.86)], -4.48, 4.48, plane="yz") | tint(),
+] + [box(0.22, 0.22, 2.95, z0=0.50) | white() | move(sx * 4.42, sy * 3.17, 0) for sx in [-1, 1] for sy in [-1, 1]]) | group("walls")
+
+# ---- двускатная кровля
+roof = ([
+    box(10.2, 4.95, 0.24) | bevel(sharp, 0.04) | tiles() | rot(-33.2, 0, 0) | move(0, 2.02, 4.62),
+    box(10.2, 4.95, 0.24) | bevel(sharp, 0.04) | tiles() | rot(33.2, 0, 0) | move(0, -2.02, 4.62),
+    box(10.3, 0.42, 0.22) | bevel(sharp, 0.05) | ridged() | move(0, 0, 6.03),
+    box(10.25, 0.10, 0.28) | white() | move(0, 4.09, 3.30),
+    box(10.25, 0.10, 0.28) | white() | move(0, -4.09, 3.30),
+]) | group("roof")
+
+# ---- труба
+chimney = [
+    box(0.85, 0.85, 2.9, z0=4.3) | bevel(sharp, 0.05) | stone() | move(2.7, 1.1, 0),
+    box(1.06, 1.06, 0.16) | bevel(sharp, 0.03) | stone() | move(2.7, 1.1, 7.28),
+    cyl(0.13, 0.36, segs=12, z0=7.36) | dark() | move(2.7, 1.1, 0),
+] | group("chimney")
+
+# ---- крыльцо: настил, ступени, столбы, навес
+porch = ([
+    box(4.6, 2.0, 0.22) | bevel(sharp, 0.04) | woodd() | move(0, 4.25, 0.43),
+    box(2.0, 0.55, 0.24) | bevel(sharp, 0.03) | woodd() | move(0, 5.45, 0.12),
+    box(2.0, 0.50, 0.24) | bevel(sharp, 0.03) | woodd() | move(0, 5.08, 0.32),
+    box(4.9, 2.35, 0.16) | bevel(sharp, 0.03) | tiles() | rot(-15.3, 0, 0) | move(0, 4.35, 3.14),
+] + [cyl(0.09, 2.30, segs=10, z0=0.54) | white() | move(sx * 2.08, 5.18, 0) for sx in [-1, 1]]
+  + [box(0.14, 0.14, 0.5) | white() | rot(45, 0, 0) | move(sx * 2.08, 4.95, 2.72) for sx in [-1, 1]]
+  + [box(0.08, 0.08, 2.3) | white() | move(x, 5.26, 1.5) for x in [-1.05, -0.35, 0.35, 1.05]]
+  + [box(4.2, 0.06, 0.06) | white() | move(0, 5.26, 1.52)]) | group("porch")
+
+# ---- дверь с рамой
+door = [
+    box(1.36, 0.16, 0.16) | white() | move(0, 3.29, 2.72),
+    box(0.16, 0.16, 2.20) | white() | move(-0.60, 3.29, 1.62),
+    box(0.16, 0.16, 2.20) | white() | move(0.60, 3.29, 1.62),
+    box(1.04, 0.14, 2.08, z0=0.56) | bevel(sharp, 0.03) | wood() | move(0, 3.30, 0),
+    box(0.40, 0.06, 0.48) | glass() | move(0, 3.38, 2.02),
+    sphere(0.07, segs=12, rings=8) | brass() | move(0.38, 3.40, 1.55),
+] | group("door")
+
+# ---- окна: рама, стекло, переплёт, ставни, ящик для цветов
+def win_front_g(x) = ([
+    box(1.38, 0.14, 1.38) | white() | move(0, 0.04, 0),
+    box(1.10, 0.07, 1.10) | glass() | move(0, 0.10, 0),
+    box(0.055, 0.06, 1.10) | white() | move(0, 0.125, 0),
+    box(1.10, 0.06, 0.055) | white() | move(0, 0.125, 0),
+] + [box(0.30, 0.08, 1.22) | bevel(sharp, 0.02) | shutter() | move(sx * 0.88, 0.06, 0) for sx in [-1, 1]]
+  + [box(1.30, 0.30, 0.24) | bevel(sharp, 0.03) | woodd() | move(0, 0.22, -0.82)]) | group("win_f_win_front_g_" + x) | move(x, 3.25, 1.98)
+def win_front_w(x) = ([
+    box(1.38, 0.14, 1.38) | white() | move(0, 0.04, 0),
+    box(1.10, 0.07, 1.10) | w_warm() | move(0, 0.10, 0),
+    box(0.055, 0.06, 1.10) | white() | move(0, 0.125, 0),
+    box(1.10, 0.06, 0.055) | white() | move(0, 0.125, 0),
+] + [box(0.30, 0.08, 1.22) | bevel(sharp, 0.02) | shutter() | move(sx * 0.88, 0.06, 0) for sx in [-1, 1]]
+  + [box(1.30, 0.30, 0.24) | bevel(sharp, 0.03) | woodd() | move(0, 0.22, -0.82)]) | group("win_f_win_front_w_" + x) | move(x, 3.25, 1.98)
+def win_side_g(sx) = ([
+    box(0.14, 1.38, 1.38) | white() | move(sx * 0.04, 0, 0),
+    box(0.07, 1.10, 1.10) | glass() | move(sx * 0.10, 0, 0),
+    box(0.06, 0.055, 1.10) | white() | move(sx * 0.125, 0, 0),
+    box(0.06, 1.10, 0.055) | white() | move(sx * 0.125, 0, 0),
+] + [box(0.08, 0.30, 1.22) | bevel(sharp, 0.02) | shutter() | move(sx * 0.06, sy * 0.88, 0) for sy in [-1, 1]]) | group("win_s_win_side_g_" + sx) | move(sx * 4.50, -0.6, 1.98)
+def win_side_w(sx) = ([
+    box(0.14, 1.38, 1.38) | white() | move(sx * 0.04, 0, 0),
+    box(0.07, 1.10, 1.10) | w_warm() | move(sx * 0.10, 0, 0),
+    box(0.06, 0.055, 1.10) | white() | move(sx * 0.125, 0, 0),
+    box(0.06, 1.10, 0.055) | white() | move(sx * 0.125, 0, 0),
+] + [box(0.08, 0.30, 1.22) | bevel(sharp, 0.02) | shutter() | move(sx * 0.06, sy * 0.88, 0) for sy in [-1, 1]]) | group("win_s_win_side_w_" + sx) | move(sx * 4.50, -0.6, 1.98)
+win_back = ([
+    box(1.38, 0.14, 1.38) | white() | move(0, 0.04, 0),
+    box(1.10, 0.07, 1.10) | glass() | move(0, 0.10, 0),
+    box(0.055, 0.06, 1.10) | white() | move(0, 0.125, 0),
+    box(1.10, 0.06, 0.055) | white() | move(0, 0.125, 0),
+] + [box(0.30, 0.08, 1.22) | bevel(sharp, 0.02) | shutter() | move(sx * 0.88, 0.06, 0) for sx in [-1, 1]]) | group("win_back") | rot(0, 0, 180) | move(0, -3.25, 1.98)
+
+wf_l = win_front_g(-2.75)
+wf_r = win_front_w(2.75)
+ws_l = win_side_w(-1)
+ws_r = win_side_g(1)

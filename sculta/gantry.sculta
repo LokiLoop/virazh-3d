@@ -1,0 +1,65 @@
+# Стартовая/финишная ферма «ВИРАЖ» — Sculta-Pipe, Z-up, метры.
+# X — поперёк трассы, Y — вдоль трассы, Z — вверх. Опора на z=0.
+PX = 9.15
+BEAM_Z = 8.55
+LAMP_Z = 7.05
+BLUE = (0.10, 0.14, 0.25)
+DARK = (0.045, 0.047, 0.055)
+
+def steel_blue(m) = m | mat("steel_blue", color=(0.10, 0.14, 0.25), metallic=0.55, roughness=0.36)
+def steel_dark(m) = m | mat("steel_dark", color=(0.045, 0.047, 0.055), metallic=0.65, roughness=0.42)
+def neon_cyan(m) = m | mat("neon_cyan", color=(0.10, 0.80, 1.0), metallic=0.0, roughness=0.4, emissive=(0.12, 0.82, 1.0))
+def neon_magenta(m) = m | mat("neon_magenta", color=(1.0, 0.20, 0.62), metallic=0.0, roughness=0.4, emissive=(1.0, 0.18, 0.60))
+def neon_warm(m) = m | mat("neon_warm", color=(1.0, 0.72, 0.30), metallic=0.0, roughness=0.4, emissive=(1.0, 0.70, 0.26))
+def lamp_red(m) = m | mat("lamp_red", color=(0.9, 0.10, 0.06), metallic=0.0, roughness=0.3, emissive=(1.0, 0.10, 0.05))
+
+# ---- опоры: бетонный плинтус, стальная колонна, рёбра жёсткости, болты
+def pillar(sx) = ([
+    box(1.75, 1.75, 0.55, z0=0.0) | bevel(sharp, 0.07) | mat("concrete", color=(0.36, 0.35, 0.33), metallic=0.0, roughness=0.88),
+    box(1.30, 1.30, 0.10, z0=0.55) | bevel(sharp, 0.02) | steel_dark(),
+    box(0.70, 0.70, 6.75, z0=0.65) | bevel(vertical, 0.07) | steel_blue(),
+    box(0.02, 0.14, 4.70) | steel_dark() | move(-0.36, 0, 4.40),
+    box(0.03, 0.30, 4.30) | bevel(sharp, 0.01) | neon_cyan() | move(-0.385, 0, 4.40),
+] + [box(0.06, 0.86, 0.12) | steel_dark() | move(sx0 * 0.385, 0, 1.45 + k * 1.32) for sx0 in [-1, 1] for k in range(4)]
+  + [box(0.70, 0.06, 0.12) | steel_dark() | move(0, sy0 * 0.385, 1.45 + k * 1.32) for sy0 in [-1, 1] for k in range(4)]
+  + [cyl(0.05, 0.06, segs=8, z0=0.65) | steel_dark() | move(bx, by, 0.0) for bx in [-0.52, 0.52] for by in [-0.52, 0.52]])
+  | group("pillar_" + ("l" if sx < 0 else "r")) | move(sx, 0, 0)
+
+pillar_l = pillar(-PX)
+pillar_r = pillar(PX)
+
+# ---- пролётная балка: коробчатый кронштейн с неоновыми рёбрами
+beam = [
+    box(20.6, 1.00, 1.70, z0=BEAM_Z - 0.85) | bevel(sharp, 0.09) | steel_blue(),
+    box(21.2, 0.06, 0.12) | neon_cyan() | move(0, 0.53, BEAM_Z + 0.74),
+    box(21.2, 0.06, 0.12) | neon_cyan() | move(0, -0.53, BEAM_Z + 0.74),
+    box(21.2, 0.06, 0.14) | neon_magenta() | move(0, 0.53, BEAM_Z - 0.74),
+    box(21.2, 0.06, 0.14) | neon_magenta() | move(0, -0.53, BEAM_Z - 0.74),
+    box(0.46, 1.06, 2.25) | bevel(sharp, 0.06) | steel_dark() | move(-10.53, 0, BEAM_Z),
+    box(0.46, 1.06, 2.25) | bevel(sharp, 0.06) | steel_dark() | move(10.53, 0, BEAM_Z),
+    box(0.06, 0.5, 1.5) | neon_warm() | move(-10.79, 0, BEAM_Z),
+    box(0.06, 0.5, 1.5) | neon_warm() | move(10.79, 0, BEAM_Z),
+] | group("beam")
+
+# ---- баннеры с клетчатой стартовой разметкой (спереди и сзади)
+def banner(side) = ([
+    box(16.6, 0.06, 1.42) | mat("banner_dark", color=(0.035, 0.04, 0.06), metallic=0.2, roughness=0.5) | move(0, side * 0.53, BEAM_Z),
+] + [box(0.70, 0.05, 0.60) | mat("tile_white", color=(0.88, 0.88, 0.86), metallic=0.05, roughness=0.45) | move(-7.85 + c * 0.72 + (0.36 if r == 1 else 0.0), side * 0.585, BEAM_Z + 0.33 - r * 0.65)
+        for r in range(2) for c in range(22) if (r + c) % 2 == 0 and (-7.85 + c * 0.72 + (0.36 if r == 1 else 0.0)) < 7.7]
+  + [box(0.70, 0.05, 0.60) | mat("tile_black", color=(0.025, 0.025, 0.03), metallic=0.05, roughness=0.5) | move(-7.85 + c * 0.72 + (0.36 if r == 1 else 0.0), side * 0.585, BEAM_Z + 0.33 - r * 0.65)
+        for r in range(2) for c in range(22) if (r + c) % 2 == 1 and (-7.85 + c * 0.72 + (0.36 if r == 1 else 0.0)) < 7.7])
+  | group("banner_f" if side > 0 else "banner_b")
+
+banner_f = banner(1)
+banner_b = banner(-1)
+
+# ---- стартовый светофор под балкой: 5 секций
+lights = ([
+    box(3.3, 0.46, 0.78) | bevel(sharp, 0.07) | steel_dark() | move(0, 0, LAMP_Z),
+    box(3.42, 0.06, 0.10) | neon_cyan() | move(0, 0.26, LAMP_Z + 0.30),
+    cyl(0.17, 0.10, segs=20, axis=y) | bevel(outer_rim, 0.03) | neon_warm() | move(0.0, 0.28, LAMP_Z),
+    box(0.16, 0.16, 0.26) | steel_dark() | move(-1.2, 0, LAMP_Z + 0.52),
+    box(0.16, 0.16, 0.26) | steel_dark() | move(1.2, 0, LAMP_Z + 0.52),
+] + [cyl(0.17, 0.10, segs=20, axis=y) | bevel(outer_rim, 0.03) | lamp_red() | move(x, 0.28, LAMP_Z) for x in [-1.15, -0.575, 0.575, 1.15]]
+  + [cyl(0.17, 0.10, segs=20, axis=y) | steel_dark() | move(x, -0.28, LAMP_Z) for x in [-1.15, -0.575, 0.0, 0.575, 1.15]])
+  | group("start_lights")

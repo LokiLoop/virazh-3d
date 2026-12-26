@@ -1,0 +1,69 @@
+# Маяк — Sculta-Pipe, Z-up, метры. Вход смотрит в +Y.
+def white(m) = m | mat("tow_white", color=(0.88, 0.88, 0.86), metallic=0.05, roughness=0.55)
+def red(m) = m | mat("tow_red", color=(0.72, 0.10, 0.08), metallic=0.08, roughness=0.52)
+def stone(m) = m | mat("stone", color=(0.42, 0.41, 0.39), metallic=0.0, roughness=0.9)
+def iron(m) = m | mat("iron_dark", color=(0.055, 0.06, 0.07), metallic=0.75, roughness=0.42)
+def glass_pane(m) = m | mat("glass_pane", color=(0.12, 0.2, 0.26), metallic=0.0, roughness=0.08, transmission=0.7)
+def glow(m) = m | mat("lantern_glow", color=(1.0, 0.82, 0.45), metallic=0.0, roughness=0.3, emissive=(1.0, 0.80, 0.42))
+
+# ---- основание и ступени
+base = cyl(3.05, 0.85, segs=40, z0=0.0) | bevel(top_rim, 0.10) | stone() | group("base")
+steps = [box(2.2, 0.75, 0.28) | bevel(sharp, 0.04) | stone() | move(0, 3.46, 0.14),
+         box(1.9, 0.62, 0.28) | bevel(sharp, 0.04) | stone() | move(0, 3.24, 0.42),
+         box(1.6, 0.50, 0.28) | bevel(sharp, 0.04) | stone() | move(0, 3.02, 0.70)] | group("steps")
+
+# ---- башня: 4 кольцевых пояса с линейным сужением
+def tr(z) = 2.15 - 0.6 * (z - 0.85) / 14.0
+b1 = revolve([(0, 0.85), (tr(0.85), 0.85), (tr(4.35), 4.35), (0, 4.35)], segs=40) | smooth(40) | white() | group("band_1")
+b2 = revolve([(0, 4.35), (tr(4.35), 4.35), (tr(7.85), 7.85), (0, 7.85)], segs=40) | smooth(40) | red() | group("band_2")
+b3 = revolve([(0, 7.85), (tr(7.85), 7.85), (tr(11.35), 11.35), (0, 11.35)], segs=40) | smooth(40) | white() | group("band_3")
+b4 = revolve([(0, 11.35), (tr(11.35), 11.35), (tr(14.85), 14.85), (0, 14.85)], segs=40) | smooth(40) | red() | group("band_4")
+
+# ---- окна башни (рамы + стекло)
+def win(z, ang) = ([
+    box(0.62, 0.22, 1.20) | bevel(sharp, 0.04) | iron(),
+    box(0.46, 0.10, 1.00) | glass_pane() | move(0, 0.10, 0),
+    box(0.07, 0.12, 1.02) | iron() | move(0, 0.095, 0),
+    box(0.48, 0.12, 0.07) | iron() | move(0, 0.095, 0.12),
+] | rot(0, 0, ang) | move(-(tr(z) - 0.04) * sin(ang * pi / 180), (tr(z) - 0.04) * cos(ang * pi / 180), z)) | group("window_" + z)
+w1 = win(2.8, 180)
+w2 = win(6.1, 95)
+w3 = win(9.6, -90)
+w4 = win(13.1, 0)
+
+# ---- арочная дверь в +Y
+_frame = extrude2d(fillet2d([(-0.80, 0.85, 0.08), (0.80, 0.85, 0.08), (0.80, 2.86, 0.1), (0.0, 3.62, 0.62), (-0.80, 2.86, 0.1)], segs=6), 1.96, 2.16, plane="xz") | iron()
+_door = extrude2d(fillet2d([(-0.62, 0.85, 0.06), (0.62, 0.85, 0.06), (0.62, 2.74, 0.1), (0.0, 3.38, 0.56), (-0.62, 2.74, 0.1)], segs=6), 2.16, 2.30, plane="xz") | mat("door_wood", color=(0.16, 0.10, 0.06), metallic=0.05, roughness=0.65)
+dframe = _frame | group("door_frame")
+door = _door | group("door")
+knob = sphere(0.09, segs=12, rings=8) | mat("brass", color=(0.78, 0.60, 0.25), metallic=0.9, roughness=0.28) | move(0.36, 2.34, 2.25) | group("knob")
+
+# ---- галерея и ограждение
+gallery = [
+    cone(2.42, 1.62, 0.34, segs=40) | iron() | move(0, 0, 14.84),
+    cyl(2.55, 0.24, segs=40, z0=15.15) | bevel(top_rim, 0.05) | iron(),
+] | group("gallery")
+rail_posts = [cyl(0.045, 0.98, segs=8, z0=15.39) | iron() | move(2.40 * cos(a * pi / 180), 2.40 * sin(a * pi / 180), 0) for a in [0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5]]
+railing = (rail_posts + [
+    torus(2.40, 0.055, segs=48, rings=10) | iron() | move(0, 0, 16.37),
+    torus(2.40, 0.035, segs=48, rings=8) | iron() | move(0, 0, 15.92),
+]) | group("railing")
+
+# ---- фонарная
+lantern_floor = cyl(1.45, 0.28, segs=32, z0=15.39) | bevel(top_rim, 0.04) | iron() | group("lantern_floor")
+lantern_glass = cyl(1.18, 2.35, segs=36, z0=15.67) | smooth(50) | mat("lantern_glass", color=(0.55, 0.78, 0.88), metallic=0.0, roughness=0.06, transmission=0.85, alpha=0.45) | group("lantern_glass")
+mullions = [box(0.075, 0.075, 2.35, z0=15.67) | iron() | move(1.20 * cos(a * pi / 180), 1.20 * sin(a * pi / 180), 0) for a in [0, 45, 90, 135, 180, 225, 270, 315]] | group("mullions")
+lamp = [
+    sphere(0.52, segs=24, rings=14) | glow() | move(0, 0, 16.75),
+    cyl(0.30, 0.65, segs=20, z0=15.67) | iron(),
+    torus(0.60, 0.04, segs=24, rings=8) | iron() | move(0, 0, 16.75),
+] | group("lamp")
+
+# ---- крыша-купол, шпиль
+roof = revolve([(0, 17.98), (1.62, 17.98), (1.62, 18.20), (1.30, 18.42), (0.72, 18.86), (0.34, 19.36), (0.20, 19.78), (0, 19.78)], segs=36) | smooth(40) | mat("roof_copper", color=(0.16, 0.34, 0.30), metallic=0.55, roughness=0.48) | group("roof")
+roof_ring = torus(1.62, 0.06, segs=36, rings=8) | iron() | move(0, 0, 18.10) | group("roof_ring")
+finial = [
+    sphere(0.24, segs=16, rings=10) | mat("brass", color=(0.78, 0.60, 0.25), metallic=0.9, roughness=0.28) | move(0, 0, 19.98),
+    cyl(0.035, 1.1, segs=8, z0=20.10) | iron(),
+    sphere(0.09, segs=10, rings=6) | glow() | move(0, 0, 21.22),
+] | group("finial")

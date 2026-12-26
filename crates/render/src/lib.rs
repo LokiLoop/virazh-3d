@@ -2,6 +2,7 @@
 
 pub mod car;
 pub mod mesh;
+pub mod props;
 
 use car::parse_vcar;
 use glam::{Mat4, Vec3, Vec4};

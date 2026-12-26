@@ -100,6 +100,13 @@ pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8]
 }
 
 #[wasm_bindgen]
+pub fn load_props(data: &[u8]) -> Result<u32, JsValue> {
+    virazh_render::props::set_props(data)
+        .map(|n| n as u32)
+        .map_err(js_err)
+}
+
+#[wasm_bindgen]
 pub fn select_map(id: u32) {
     with_game(|g| g.select_track(id as usize), ());
 }

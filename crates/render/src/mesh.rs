@@ -1,6 +1,7 @@
 //! Procedural low-poly geometry. Everything is built on the CPU; the static
 //! world becomes one vertex/index buffer, moving objects are merged each frame.
 
+use crate::props;
 use glam::{Mat4, Vec3};
 use virazh_sim::theme::{Biome, Theme};
 use virazh_sim::track::ROAD_HALF;
@@ -31,6 +32,9 @@ pub const BILLBOARD_KIND: f32 = -5.0;
 pub const TERRAIN_KIND: f32 = -6.0;
 pub const ROCK_KIND: f32 = -7.0;
 pub const FOLIAGE_KIND: f32 = -8.0;
+pub const PROP_KIND: f32 = -9.0;
+pub const GLASS_KIND: f32 = -10.0;
+pub const EMIT_KIND: f32 = -11.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct Mesh {
@@ -274,6 +278,33 @@ impl Mesh {
             });
         }
         self.idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// Append a Sculta prop model with a rigid+uniform-scale transform.
+    /// Vertices flagged tintable (colour alpha < 0.5) take `tint`, or neutral grey without it.
+    pub fn append_prop(&mut self, src: &props::PropModel, model: &Mat4, tint: Option<[f32; 4]>) {
+        let base = self.verts.len() as u32;
+        for v in &src.verts {
+            let p = model.transform_point3(Vec3::from_array(v.pos));
+            let n = model.transform_vector3(Vec3::from_array(v.normal)).normalize_or_zero();
+            let mut color = v.color;
+            if color[3] < 0.5 {
+                color = match tint {
+                    Some(c) => [c[0], c[1], c[2], 1.0],
+                    None => [0.48, 0.48, 0.5, 1.0],
+                };
+            } else {
+                color[3] = 1.0;
+            }
+            self.verts.push(Vertex {
+                pos: p.to_array(),
+                normal: n.to_array(),
+                color,
+                uv: v.uv,
+                kind: v.kind,
+            });
+        }
+        self.idx.extend(src.idx.iter().map(|i| i + base));
     }
 
     pub fn append_raw(&mut self, other: &Mesh) {
@@ -943,6 +974,52 @@ fn arch(mesh: &mut Mesh, frame: &virazh_sim::Frame, th: &Theme) {
         local.box_at(Vec3::new(x, 7.75, -0.58), Vec3::new(span / cells as f32 * 0.38, 0.22, 0.03), col, 1.0, false);
     }
     mesh.append(&local, &model, None);
+}
+
+/// Places a Sculta model if the prop library is loaded. Returns false to request the procedural fallback.
+fn gantry_prop(m: &mut Mesh, f: &virazh_sim::Frame) -> bool {
+    let model = frame_mat(f);
+    props::with_model("gantry", |p| m.append_prop(p, &model, None)).is_some()
+}
+
+/// Matrix placing a prop at `center` with its local +Z facing `face` (horizontal).
+fn face_mat(center: Vec3, face: Vec3, scale: f32) -> Mat4 {
+    let z = face.normalize_or_zero();
+    let x = Vec3::Y.cross(z);
+    Mat4::from_cols(x.extend(0.0), Vec3::Y.extend(0.0), z.extend(0.0), center.extend(1.0)) * Mat4::from_scale(Vec3::splat(scale))
+}
+
+/// Sculta prefab (tower / warehouse / cabin) scaled to target height `h`.
+fn building_prop(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, h: f32, col: [f32; 4], look: Look) -> bool {
+    let r = hright(f);
+    let c = Vec3::new(f.pos.x, 0.0, f.pos.z) + r * d + Vec3::Y * base_y;
+    let to_road = -r * d.signum();
+    let tint = Some([col[0], col[1], col[2], 1.0]);
+    let (name, front_plus_z, scale) = match look {
+        Look::Harbor | Look::Storm => ("warehouse", true, (h / 11.2).clamp(0.55, 1.35)),
+        Look::Hills | Look::Forest => ("cabin", false, (h / 6.0).clamp(0.62, 1.15)),
+        _ => ("tower", false, (h / 61.0).clamp(0.34, 1.25)),
+    };
+    let face = if front_plus_z { to_road } else { -to_road };
+    let mat = face_mat(c, face, scale);
+    props::with_model(name, |p| m.append_prop(p, &mat, tint)).is_some()
+}
+
+fn turbine_prop(m: &mut Mesh, base: Vec3, hub_h: f32, spin: f32) -> bool {
+    let mat = Mat4::from_translation(base) * Mat4::from_rotation_y(spin) * Mat4::from_scale(Vec3::splat(hub_h / 30.1));
+    props::with_model("turbine", |p| m.append_prop(p, &mat, None)).is_some()
+}
+
+fn lighthouse_prop(m: &mut Mesh, base: Vec3, target_h: f32) -> bool {
+    let mat = Mat4::from_translation(base) * Mat4::from_scale(Vec3::splat(target_h / 21.3));
+    props::with_model("lighthouse", |p| m.append_prop(p, &mat, None)).is_some()
+}
+
+fn crane_prop(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32) -> bool {
+    let mat = frame_mat(f)
+        * Mat4::from_translation(Vec3::new(d, base_y, 0.0))
+        * Mat4::from_rotation_y(std::f32::consts::PI);
+    props::with_model("crane", |p| m.append_prop(p, &mat, None)).is_some()
 }
 
 fn pine(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme, snow: bool) {
@@ -1740,7 +1817,9 @@ pub fn build_world(track: &Track) -> Mesh {
                 } else {
                     f.pos.y + 0.26
                 };
-                building(&mut m, &f, d, base_y, w, dep, h, col, seed, th);
+                if !building_prop(&mut m, &f, d, base_y, h, col, look) {
+                    building(&mut m, &f, d, base_y, w, dep, h, col, seed, th);
+                }
                 if matches!(look, Look::Coast | Look::City | Look::Harbor) && hash(i * 23 + 5 + idx) > 0.45 {
                     let mut d2 = side * (half + base_off + spread + 10.0 + hash(i * 29 + 2 + idx) * 12.0);
                     if d2.abs() > half + 53.0 {
@@ -1758,7 +1837,9 @@ pub fn build_world(track: &Track) -> Mesh {
                     let s2 = (s + step * 0.35 + hash(i * 43 + 1 + idx) * step * 0.25).min(track.length - 24.0);
                     let f2 = track.frame(s2);
                     let col2 = palette[((hash(i * 47 + 2 + idx) * 5.99) as usize) % 6];
-                    building(&mut m, &f2, d2, f2.pos.y + 0.26, w2, dep2, h2, col2, seed + 5, th);
+                    if !building_prop(&mut m, &f2, d2, f2.pos.y + 0.26, h2, col2, look) {
+                        building(&mut m, &f2, d2, f2.pos.y + 0.26, w2, dep2, h2, col2, seed + 5, th);
+                    }
                 }
             }
         }
@@ -1794,7 +1875,10 @@ pub fn build_world(track: &Track) -> Mesh {
             if s > track.length - 60.0 {
                 break;
             }
-            crane(&mut m, &track.frame(s), -(half + 21.0), 0.4, 24.0 + hash(i * 3 + 1) * 8.0, th);
+            let f = track.frame(s);
+            if !crane_prop(&mut m, &f, -(half + 21.0), 0.4) {
+                crane(&mut m, &f, -(half + 21.0), 0.4, 24.0 + hash(i * 3 + 1) * 8.0, th);
+            }
         }
     }
 
@@ -1807,7 +1891,9 @@ pub fn build_world(track: &Track) -> Mesh {
             let base = Vec3::new(p.x, -6.0, p.z);
             cliff(&mut m, base, 9.0, 15.0, 31 + i as u32 * 7, th, snowy);
             let top = Vec3::new(p.x, -6.0 + 15.0 * 0.92, p.z);
-            lighthouse(&mut m, top, 15.0, th);
+            if !lighthouse_prop(&mut m, top, 19.0) {
+                lighthouse(&mut m, top, 19.0, th);
+            }
         }
     }
 
@@ -1824,7 +1910,11 @@ pub fn build_world(track: &Track) -> Mesh {
             let d = side * (half + extra);
             let p = f.pos + f.right * d;
             let gy = f.pos.y + shelf_height(look, extra, s) - 0.15;
-            turbine(&mut m, Vec3::new(p.x, gy, p.z), 26.0 + hash(i * 5 + 4) * 8.0, hash(i * 3 + 1) * TAU_2, th);
+            let hub = 26.0 + hash(i * 5 + 4) * 8.0;
+            let base = Vec3::new(p.x, gy, p.z);
+            if !turbine_prop(&mut m, base, hub, hash(i * 3 + 1) * TAU_2) {
+                turbine(&mut m, base, hub, hash(i * 3 + 1) * TAU_2, th);
+            }
         }
     }
 
@@ -1911,8 +2001,13 @@ pub fn build_world(track: &Track) -> Mesh {
     }
 
     // ---- start / finish arches
-    arch(&mut m, &track.frame(0.0), th);
-    arch(&mut m, &track.frame(track.length), th);
+    // start gantry frames the grid (cars start at s = 6..18), finish gantry closes the lap
+    for s in [8.0, track.length] {
+        let f = track.frame(s);
+        if !gantry_prop(&mut m, &f) {
+            arch(&mut m, &f, th);
+        }
+    }
 
     m
 }

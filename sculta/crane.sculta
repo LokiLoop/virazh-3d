@@ -1,0 +1,148 @@
+# Портовый кран (STS) — Sculta-Pipe, Z-up, метры. Стрела смотрит в +X.
+def orange(m) = m | mat("crane_orange", color=(0.80, 0.27, 0.07), metallic=0.35, roughness=0.44)
+def dark(m) = m | mat("steel_dark", color=(0.05, 0.053, 0.06), metallic=0.72, roughness=0.42)
+def white(m) = m | mat("mach_white", color=(0.78, 0.79, 0.77), metallic=0.15, roughness=0.5)
+def glass(m) = m | mat("cabin_glass", color=(0.10, 0.16, 0.22), metallic=0.0, roughness=0.06, transmission=0.8)
+def flood(m) = m | mat("flood_warm", color=(1.0, 0.86, 0.62), metallic=0.0, roughness=0.3, emissive=(1.0, 0.84, 0.58))
+def beacon(m) = m | mat("beacon_red", color=(1.0, 0.1, 0.06), metallic=0.0, roughness=0.3, emissive=(1.0, 0.10, 0.05))
+def hazard_y(m) = m | mat("hazard_yellow", color=(0.85, 0.66, 0.08), metallic=0.15, roughness=0.55)
+def conc(m) = m | mat("concrete", color=(0.36, 0.35, 0.33), metallic=0.0, roughness=0.9)
+
+# ---- рельсы и ходовые тележки
+rails = [
+    box(0.42, 16.5, 0.34) | dark() | move(-4.6, 0, 0.17),
+    box(0.42, 16.5, 0.34) | dark() | move(4.6, 0, 0.17),
+] | group("rails")
+_bogie = [
+    box(1.05, 3.6, 0.95) | bevel(sharp, 0.08) | dark() | move(0, 0, 0.90),
+    box(1.25, 3.9, 0.14) | bevel(sharp, 0.03) | hazard_y() | move(0, 0, 1.42),
+]
+_wheels = [cyl(0.42, 0.28, segs=24, axis=x) | dark() | move(sx * 0.68, sy, 0.42) for sx in [-1, 1] for sy in [-1.25, 1.25]]
+def bogie(name, x, y) = (_bogie + _wheels) | group(name) | move(x, y, 0)
+bg1 = bogie("bogie_1", -4.6, -6.3)
+bg2 = bogie("bogie_2", -4.6, 6.3)
+bg3 = bogie("bogie_3", 4.6, -6.3)
+bg4 = bogie("bogie_4", 4.6, 6.3)
+
+# ---- портал: 4 ноги, поперечины, раскосы, полосы безопасности
+_leg = [
+    box(0.74, 0.74, 18.9, z0=1.42) | bevel(vertical, 0.07) | orange(),
+    box(0.92, 0.92, 0.16) | dark() | move(0, 0, 19.0),
+]
+def leg(name, x, y) = (_leg + [box(0.84, 0.84, 0.42) | hazard_y() | move(0, 0, 1.85 + k * 0.84) for k in range(4)] + [box(0.84, 0.84, 0.42) | dark() | move(0, 0, 2.27 + k * 0.84) for k in range(3)]) | group(name) | move(x, y, 0)
+lg1 = leg("leg_1", -4.6, -6.5)
+lg2 = leg("leg_2", -4.6, 6.5)
+lg3 = leg("leg_3", 4.6, -6.5)
+lg4 = leg("leg_4", 4.6, 6.5)
+
+_frame = ([
+    box(9.95, 0.62, 0.72) | orange() | move(0, -6.5, 1.80),
+    box(9.95, 0.62, 0.72) | orange() | move(0, 6.5, 1.80),
+    box(0.50, 13.6, 0.62) | orange() | move(-4.6, 0, 7.2),
+    box(0.50, 13.6, 0.62) | orange() | move(4.6, 0, 7.2),
+    box(0.50, 13.6, 0.62) | orange() | move(-4.6, 0, 14.2),
+    box(0.50, 13.6, 0.62) | orange() | move(4.6, 0, 14.2),
+    # диагональные связи в боковых рамах (плоскость YZ)
+    box(0.26, 9.2, 0.26) | orange() | rot(42, 0, 0) | move(-4.6, 0, 10.7),
+    box(0.26, 9.2, 0.26) | orange() | rot(-42, 0, 0) | move(4.6, 0, 10.7),
+]) | group("portal_frame")
+
+# ---- верхняя рама (кольцо) на z=20.5
+deck = [
+    box(0.85, 14.0, 1.30) | bevel(sharp, 0.06) | orange() | move(-4.6, 0, 20.5),
+    box(0.85, 14.0, 1.30) | bevel(sharp, 0.06) | orange() | move(4.6, 0, 20.5),
+    box(10.05, 0.85, 1.30) | bevel(sharp, 0.06) | orange() | move(0, -6.5, 20.5),
+    box(10.05, 0.85, 1.30) | bevel(sharp, 0.06) | orange() | move(0, 6.5, 20.5),
+    box(8.8, 12.6, 0.16) | mat("deck_plate", color=(0.20, 0.21, 0.23), metallic=0.5, roughness=0.6) | move(0, 0, 21.16),
+] | group("deck")
+
+# ---- стрела: решётчатая ферма по X от -10 до +22
+BX0 = -10.0
+BX1 = 22.0
+def xcenters(n, step, x0) = [x0 + step * (i + 0.5) for i in range(n)]
+boom = ([
+    box(BX1 - BX0, 0.34, 0.34) | orange() | move((BX0 + BX1) / 2, -1.25, 20.95),
+    box(BX1 - BX0, 0.34, 0.34) | orange() | move((BX0 + BX1) / 2, 1.25, 20.95),
+    box(BX1 - BX0, 0.30, 0.30) | orange() | move((BX0 + BX1) / 2, -1.25, 23.35),
+    box(BX1 - BX0, 0.30, 0.30) | orange() | move((BX0 + BX1) / 2, 1.25, 23.35),
+] + [box(0.20, 0.20, 2.40) | orange() | move(BX0 + i * 2.65, sy, 22.15) for i in range(13) for sy in [-1.25, 1.25]]
+  + [box(3.55, 0.18, 0.18) | orange() | rot(0, 48 * (1 if i % 2 == 0 else -1), 0) | move(BX0 + (i + 0.5) * 2.65, sy, 22.15) for i in range(12) for sy in [-1.25, 1.25]]
+  + [box(0.22, 2.50, 0.22) | orange() | move(BX0 + 1.0 + i * 5.3, 0, 23.35) for i in range(7) if BX0 + 1.0 + i * 5.3 < BX1 - 0.4]
+  + [box(0.18, 2.9, 0.18) | orange() | rot(55 if i % 2 == 0 else -55, 0, 0) | move(BX0 + 3.6 + i * 5.3, 0, 22.15) for i in range(6) if BX0 + 3.6 + i * 5.3 < BX1 - 1.0]
+  + [
+    # буферные упоры на конце стрелы
+    box(0.4, 2.9, 0.5) | dark() | move(BX1 - 0.1, 0, 21.0),
+    box(0.35, 0.5, 0.7) | hazard_y() | move(BX1 + 0.12, 0, 21.0),
+]) | group("boom")
+
+# ---- A-образная пилонная рама и оттяжки
+stays = ([
+    tube([(0.8, -3.6, 21.1), (-2.8, 0.0, 29.4)], r=0.20) | orange(),
+    tube([(0.8, 3.6, 21.1), (-2.8, 0.0, 29.4)], r=0.20) | orange(),
+    tube([(0.8, -1.3, 21.1), (-2.8, 0.0, 29.4)], r=0.17) | orange(),
+    tube([(0.8, 1.3, 21.1), (-2.8, 0.0, 29.4)], r=0.17) | orange(),
+    box(0.30, 7.4, 0.30) | orange() | move(0.8, 0, 21.35),
+    tube([(-2.8, 0.0, 29.4), (-9.8, -1.25, 23.5)], r=0.085) | dark(),
+    tube([(-2.8, 0.0, 29.4), (-9.8, 1.25, 23.5)], r=0.085) | dark(),
+    tube([(-2.8, 0.0, 29.4), (7.0, -1.25, 23.5)], r=0.09) | dark(),
+    tube([(-2.8, 0.0, 29.4), (7.0, 1.25, 23.5)], r=0.09) | dark(),
+    tube([(-2.8, 0.0, 29.4), (16.0, -1.25, 23.5)], r=0.085) | dark(),
+    tube([(-2.8, 0.0, 29.4), (16.0, 1.25, 23.5)], r=0.085) | dark(),
+    box(1.1, 1.0, 0.5) | bevel(sharp, 0.06) | dark() | move(-2.8, 0, 29.5),
+    sphere(0.12, segs=12, rings=8) | beacon() | move(-2.8, 0, 29.82),
+]) | group("stays")
+
+# ---- машинное отделение сзади
+_mach_side = fillet2d([(-9.6, 21.2, 0.12), (-9.6, 24.9, 0.25), (-8.9, 25.6, 0.25), (-4.2, 25.6, 0.25), (-3.5, 24.9, 0.25), (-3.5, 21.2, 0.12)], segs=5)
+machinery = ([
+    extrude2d(_mach_side, -2.2, 2.2, plane="xz") | bevel(sharp, 0.08) | white(),
+    box(2.4, 2.4, 0.35) | bevel(sharp, 0.05) | dark() | move(-6.4, 0, 25.72),
+    box(0.9, 0.18, 2.1) | bevel(sharp, 0.03) | dark() | move(-7.6, -2.22, 22.3),
+    box(0.9, 0.18, 2.1) | bevel(sharp, 0.03) | dark() | move(-6.3, 2.22, 22.3),
+] + [box(0.07, 0.07, 1.0) | dark() | move(x, yy, 26.1) for x in [-9.2, -6.5, -3.9] for yy in [-2.0, 2.0]]
+  + [box(5.5, 0.06, 0.06) | dark() | move(-6.55, yy, 26.6) for yy in [-2.0, 2.0]]) | group("machinery")
+
+# ---- кабина оператора (подвешена справа по борту)
+cabin = ([
+    box(2.3, 1.7, 2.2) | bevel(sharp, 0.12) | white() | move(2.6, 2.9, 18.7),
+    box(2.36, 1.76, 0.26) | bevel(sharp, 0.05) | orange() | move(2.6, 2.9, 19.85),
+    box(2.34, 1.74, 0.22) | dark() | move(2.6, 2.9, 17.62),
+    # стёкла: переднее (x+), боковые (y±), нижняя панорама
+    box(0.10, 1.38, 1.10) | glass() | move(3.76, 2.9, 18.98),
+    box(1.75, 0.10, 1.00) | glass() | move(2.75, 3.76, 19.0),
+    box(1.75, 0.10, 1.00) | glass() | move(2.75, 2.04, 19.0),
+    box(1.5, 1.3, 0.08) | glass() | move(3.02, 2.9, 18.76) | rot(0, 0, 0),
+    # кронштейны к балке
+    box(0.22, 0.22, 1.6) | dark() | move(1.8, 2.9, 20.75),
+    box(0.22, 0.22, 1.6) | dark() | move(3.4, 2.9, 20.75),
+    box(0.18, 0.18, 1.9) | dark() | rot(35, 0, 0) | move(2.6, 2.2, 20.2),
+]) | group("cabin")
+
+# ---- тележка, канаты, спредер и контейнер
+TROLLEY_X = 8.5
+trolley = ([
+    box(2.6, 3.1, 0.55) | bevel(sharp, 0.08) | dark() | move(TROLLEY_X, 0, 20.55),
+    box(2.3, 2.0, 0.5) | dark() | move(TROLLEY_X, 0, 19.95),
+] + [cyl(0.34, 0.22, segs=20, axis=y) | white() | move(TROLLEY_X + dx, dy, 20.25) for dx in [-0.85, 0.85] for dy in [-1.15, 1.15]]
+  + [tube([(TROLLEY_X + dx, dy, 19.95), (TROLLEY_X + dx * 0.45, dy * 3.0, 8.62)], r=0.035) | dark() for dx in [-0.9, 0.9] for dy in [-0.9, 0.9]]) | group("trolley")
+
+CNT_Z = 6.95
+spreader = ([
+    box(1.5, 6.7, 0.34) | bevel(sharp, 0.06) | hazard_y() | move(TROLLEY_X, 0, 8.5),
+    box(1.5, 6.7, 0.16) | dark() | move(TROLLEY_X, 0, 8.28),
+] + [box(0.22, 0.34, 0.42) | dark() | move(TROLLEY_X + sx * 0.5, sy * 3.1, 8.26) for sx in [-1, 1] for sy in [-1, 1]]) | group("spreader")
+
+container = ([
+    box(2.9, 6.4, 2.66) | bevel(sharp, 0.07) | mat("cont_red", color=(0.52, 0.10, 0.07), metallic=0.25, roughness=0.55) | move(TROLLEY_X, 0, CNT_Z),
+] + [box(0.08, 0.12, 2.44) | mat("cont_red", color=(0.52, 0.10, 0.07), metallic=0.25, roughness=0.55) | move(TROLLEY_X + sx * 1.47, -2.9 + k * 0.58, CNT_Z) for sx in [-1, 1] for k in range(11)]
+  + [box(0.10, 0.09, 2.46) | dark() | move(TROLLEY_X + sx * 0.5, sy * 3.22, CNT_Z) for sx in [-1, 1] for sy in [-1, 1]]
+  + [box(2.94, 0.12, 0.16) | dark() | move(TROLLEY_X, sy * 3.16, CNT_Z + sz * 1.15) for sy in [-1, 1] for sz in [-1, 1]]
+  + [box(0.12, 6.44, 0.16) | dark() | move(TROLLEY_X + sx * 1.42, 0, CNT_Z + sz * 1.15) for sx in [-1, 1] for sz in [-1, 1]]) | group("container")
+
+# ---- прожекторы и заградительные огни
+floods = ([
+    box(0.42, 0.30, 0.20) | bevel(sharp, 0.03) | flood() | move(x, sy * 1.25, 20.66) for x in [4.0, 11.0, 18.0] for sy in [-1, 1]
+] + [
+    sphere(0.11, segs=10, rings=6) | beacon() | move(21.8, 0, 23.6),
+    sphere(0.11, segs=10, rings=6) | beacon() | move(-9.8, 0, 23.6),
+]) | group("floods")

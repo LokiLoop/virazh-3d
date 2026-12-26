@@ -576,89 +576,74 @@ fn foliage_shade(in: VOut, sun: vec3<f32>) -> vec3<f32> {
     return col;
 }
 
-@fragment
-fn fs_world(in: VOut) -> @location(0) vec4<f32> {
-    let time = g.params.x;
-    let fog_start = g.params.y;
-    let fog_end = g.params.z;
+// Sculta props: PBR (kind -9), glass (kind -10), emissive (kind -11).
+fn prop_pbr(in: VOut) -> vec3<f32> {
+    let base = in.color.rgb;
+    let metal = clamp(in.uv.x, 0.0, 1.0);
+    let rough = clamp(in.uv.y, 0.04, 1.0);
     let sun = normalize(g.sun_dir.xyz);
     let l = normalize(sun + vec3<f32>(0.0, 0.22, 0.0));
     let v = normalize(g.cam_pos.xyz - in.world);
     let n = normalize(in.normal);
-
-    // soft blob shadow under cars (kind -4)
-    if (in.kind < -3.5 && in.kind > -4.5) {
-        let d = length(in.uv);
-        let a = in.color.a * (1.0 - smoothstep(0.35, 1.0, d));
-        return vec4<f32>(0.012, 0.006, 0.03, a);
-    }
-
-    var lit = in.color.rgb;
-    var special = true;
-
-    if (in.kind > -0.5) {
-        special = false;
-    } else if (in.kind > -1.5) {
-        lit = road_shade(in, time, sun);
-    } else if (in.kind > -2.5) {
-        lit = sea_shade(in, time, sun);
-    } else if (in.kind > -3.5) {
-        lit = building_shade(in, sun);
-    } else if (in.kind > -5.5) {
-        lit = billboard_shade(in, time);
-    } else if (in.kind > -6.5) {
-        lit = terrain_shade(in, sun);
-    } else if (in.kind > -7.5) {
-        lit = rock_shade(in, sun);
-    } else {
-        lit = foliage_shade(in, sun);
-    }
-
-    if (!special) {
-        let emissive = clamp(in.kind, 0.0, 1.0);
-        let base = in.color.rgb;
-        let ndl = max(dot(n, l), 0.0);
-        let hemi = hemi_light_for(n);
-        let nv = clamp(dot(n, v), 0.0, 1.0);
-        let sun_col = sun_direct();
-        lit = base * (hemi + sun_col * ndl);
-        // soft neutral sky rim instead of the old neon-pink halo
-        let rim = pow(1.0 - nv, 4.0) * 0.10 * max(n.y + 0.4, 0.0);
-        lit += base * mix(g.sky_hor.rgb, g.sky_hi.rgb, 0.45) * rim;
-        let h = normalize(l + v);
-        let spec = pow(max(dot(n, h), 0.0), 28.0) * (0.05 + ndl * 0.22);
-        lit += sun_col * spec * 0.42;
-        lit += sky_gradient(reflect(-v, n)) * pow(1.0 - nv, 4.0) * 0.10;
-        lit = min(lit, vec3<f32>(1.5));
-        lit = mix(lit, base * 1.85, emissive);
-        // lightning brightens the scene briefly
-        lit += base * vec3<f32>(0.65, 0.74, 0.95) * g.neon_a.w * 0.55;
-    }
-
-    let dist = length(in.world - g.cam_pos.xyz);
-    let fog = clamp((dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
-    let fog_t = fog * fog * (3.0 - 2.0 * fog);
-    let to_sun = pow(max(dot(-v, sun), 0.0), 2.0);
-    var fog_col = mix(g.fog_color.rgb, sun_glow(), to_sun * 0.35);
-    fog_col += vec3<f32>(0.45, 0.52, 0.68) * g.neon_a.w * 0.35;
-    var col = mix(lit, fog_col, fog_t);
-    col += g.tint.rgb * g.tint.a * 0.25;
-    return vec4<f32>(col, 1.0);
+    let ndl = max(dot(n, l), 0.0);
+    let ndv = max(dot(n, v), 1e-3);
+    let h = normalize(l + v);
+    let ndh = max(dot(n, h), 0.0);
+    let vdh = max(dot(v, h), 0.0);
+    let sun_col = g.sun_col.rgb * 2.1 * (0.32 + 0.68 * sun_pow());
+    let hemi = hemi_light_for(n);
+    let f0 = mix(vec3<f32>(0.04), base, metal);
+    let diffuse = base * (1.0 - metal);
+    var col = diffuse * (hemi + sun_col * ndl * 0.46);
+    let a = max(rough * rough, 0.0025);
+    let D = d_ggx(ndh, a);
+    let G = g_schlick(ndv, ndl, rough);
+    let F = f_schlick(vdh, f0);
+    col += F * D * G / (4.0 * ndv + 1e-3) * sun_col * ndl * 0.85;
+    let r = reflect(-v, n);
+    let env = env_sky(r);
+    let f_env = f_schlick(ndv, f0);
+    let amb = g.sky_hi.rgb * 0.9 + g.sky_lo.rgb * 0.45 + vec3<f32>(0.02);
+    let env_rough = mix(env, amb, clamp(rough * rough, 0.0, 1.0) * 0.8);
+    let env_occ = mix(1.0, 0.42, clamp(n.y * -0.5 + 0.5, 0.0, 1.0));
+    col += env_rough * f_env * env_occ * mix(1.05, 0.42, rough);
+    // grazing sky sheen (subtle, keeps flat walls readable)
+    let rim = pow(1.0 - ndv, 3.5);
+    col += mix(g.sky_hi.rgb, g.sky_lo.rgb, 0.4) * rim * 0.12 * (0.35 + 0.65 * max(n.y, 0.0)) * (0.4 + 0.6 * metal);
+    // lightning flash brightens props briefly
+    col += diffuse * vec3<f32>(0.65, 0.74, 0.95) * g.neon_a.w * 0.55;
+    return min(col, vec3<f32>(6.0));
 }
 
-// ============================================================================
-// Cars: PBR-ish shading with normal + roughness/metal detail maps, clearcoat.
-// ============================================================================
+fn prop_glass(in: VOut) -> vec3<f32> {
+    let base = in.color.rgb;
+    let sun = normalize(g.sun_dir.xyz);
+    let l = normalize(sun + vec3<f32>(0.0, 0.22, 0.0));
+    let v = normalize(g.cam_pos.xyz - in.world);
+    let n = normalize(in.normal);
+    let ndv = clamp(dot(n, v), 0.0, 1.0);
+    let fres = pow(1.0 - ndv, 3.0);
+    let r = reflect(-v, n);
+    let env = env_sky(r);
+    let h = normalize(l + v);
+    let spec = pow(max(dot(n, h), 0.0), 120.0);
+    let ndl = max(dot(n, l), 0.0);
+    var col = base * (hemi_light_for(n) * 0.45 + sun_direct() * ndl * 0.35);
+    col += env * (0.24 + 0.82 * fres);
+    col += mix(g.sun_col.rgb, vec3<f32>(1.0, 0.85, 0.7), 0.4) * spec * 1.5 * (0.35 + 0.65 * sun_pow());
+    return min(col, vec3<f32>(6.0));
+}
 
-@group(1) @binding(0) var car_tex: texture_2d<f32>;
-@group(1) @binding(1) var car_detail: texture_2d<f32>;
-@group(1) @binding(2) var car_samp: sampler;
-
-struct Transform {
-    model: mat4x4<f32>,
-    extra: vec4<f32>,
-};
-@group(2) @binding(0) var<uniform> xf: Transform;
+fn prop_emit(in: VOut) -> vec3<f32> {
+    let base = in.color.rgb;
+    let v = normalize(g.cam_pos.xyz - in.world);
+    let n = normalize(in.normal);
+    let ndv = clamp(dot(n, v), 0.0, 1.0);
+    let pulse = 1.0 + 0.05 * sin(g.params.x * 2.3 + in.world.x * 0.7 + in.world.z * 0.5);
+    var col = base * 2.2 * pulse;
+    col += base * pow(1.0 - ndv, 2.0) * 0.35;
+    return min(col, vec3<f32>(8.0));
+}
 
 // Sunset environment for paint / glass reflections: gradient, sun hotspot,
 // neon city band on the horizon.
@@ -712,6 +697,96 @@ fn g_schlick(ndv: f32, ndl: f32, rough: f32) -> f32 {
 fn f_schlick(cos_t: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - cos_t, 5.0);
 }
+
+@fragment
+fn fs_world(in: VOut) -> @location(0) vec4<f32> {
+    let time = g.params.x;
+    let fog_start = g.params.y;
+    let fog_end = g.params.z;
+    let sun = normalize(g.sun_dir.xyz);
+    let l = normalize(sun + vec3<f32>(0.0, 0.22, 0.0));
+    let v = normalize(g.cam_pos.xyz - in.world);
+    let n = normalize(in.normal);
+
+    // soft blob shadow under cars (kind -4)
+    if (in.kind < -3.5 && in.kind > -4.5) {
+        let d = length(in.uv);
+        let a = in.color.a * (1.0 - smoothstep(0.35, 1.0, d));
+        return vec4<f32>(0.012, 0.006, 0.03, a);
+    }
+
+    var lit = in.color.rgb;
+    var special = true;
+
+    if (in.kind > -0.5) {
+        special = false;
+    } else if (in.kind > -1.5) {
+        lit = road_shade(in, time, sun);
+    } else if (in.kind > -2.5) {
+        lit = sea_shade(in, time, sun);
+    } else if (in.kind > -3.5) {
+        lit = building_shade(in, sun);
+    } else if (in.kind > -5.5) {
+        lit = billboard_shade(in, time);
+    } else if (in.kind > -6.5) {
+        lit = terrain_shade(in, sun);
+    } else if (in.kind > -7.5) {
+        lit = rock_shade(in, sun);
+    } else if (in.kind > -8.5) {
+        lit = foliage_shade(in, sun);
+    } else if (in.kind > -9.5) {
+        lit = prop_pbr(in);
+    } else if (in.kind > -10.5) {
+        lit = prop_glass(in);
+    } else {
+        lit = prop_emit(in);
+    }
+
+    if (!special) {
+        let emissive = clamp(in.kind, 0.0, 1.0);
+        let base = in.color.rgb;
+        let ndl = max(dot(n, l), 0.0);
+        let hemi = hemi_light_for(n);
+        let nv = clamp(dot(n, v), 0.0, 1.0);
+        let sun_col = sun_direct();
+        lit = base * (hemi + sun_col * ndl);
+        // soft neutral sky rim instead of the old neon-pink halo
+        let rim = pow(1.0 - nv, 4.0) * 0.10 * max(n.y + 0.4, 0.0);
+        lit += base * mix(g.sky_hor.rgb, g.sky_hi.rgb, 0.45) * rim;
+        let h = normalize(l + v);
+        let spec = pow(max(dot(n, h), 0.0), 28.0) * (0.05 + ndl * 0.22);
+        lit += sun_col * spec * 0.42;
+        lit += sky_gradient(reflect(-v, n)) * pow(1.0 - nv, 4.0) * 0.10;
+        lit = min(lit, vec3<f32>(1.5));
+        lit = mix(lit, base * 1.85, emissive);
+        // lightning brightens the scene briefly
+        lit += base * vec3<f32>(0.65, 0.74, 0.95) * g.neon_a.w * 0.55;
+    }
+
+    let dist = length(in.world - g.cam_pos.xyz);
+    let fog = clamp((dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
+    let fog_t = fog * fog * (3.0 - 2.0 * fog);
+    let to_sun = pow(max(dot(-v, sun), 0.0), 2.0);
+    var fog_col = mix(g.fog_color.rgb, sun_glow(), to_sun * 0.35);
+    fog_col += vec3<f32>(0.45, 0.52, 0.68) * g.neon_a.w * 0.35;
+    var col = mix(lit, fog_col, fog_t);
+    col += g.tint.rgb * g.tint.a * 0.25;
+    return vec4<f32>(col, 1.0);
+}
+
+// ============================================================================
+// Cars: PBR-ish shading with normal + roughness/metal detail maps, clearcoat.
+// ============================================================================
+
+@group(1) @binding(0) var car_tex: texture_2d<f32>;
+@group(1) @binding(1) var car_detail: texture_2d<f32>;
+@group(1) @binding(2) var car_samp: sampler;
+
+struct Transform {
+    model: mat4x4<f32>,
+    extra: vec4<f32>,
+};
+@group(2) @binding(0) var<uniform> xf: Transform;
 
 struct MOut {
     @builtin(position) clip: vec4<f32>,

@@ -13,6 +13,7 @@ import init, {
   info as wasmInfo,
   dbg_json as wasmDbgJson,
   load_car as wasmLoadCar,
+  load_props as wasmLoadProps,
   set_lineup as wasmSetLineup,
   select_map as wasmSelectMap,
   maps_json as wasmMapsJson,
@@ -1221,8 +1222,18 @@ function fatal(e: unknown) {
 async function boot() {
   applyResize();
   const t0 = performance.now();
+  const propsP = fetch(new URL('./assets/sculta/props.bin', document.baseURI))
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
   await init({ module_or_path: new URL('./wasm/virazh_bg.wasm', import.meta.url) });
   const t1 = performance.now();
+  let propsModels = 0;
+  try {
+    const pb = await propsP;
+    if (pb) propsModels = wasmLoadProps(new Uint8Array(pb));
+  } catch (e) {
+    console.warn('sculta props unavailable:', e);
+  }
   await startGame(canvas);
   const t2 = performance.now();
   const loadText = document.querySelector<HTMLElement>('.loading-text');
@@ -1262,6 +1273,7 @@ async function boot() {
     wasmMs: t1 - t0,
     gpuMs: t2 - t1,
     carsMs: t3 - t2,
+    propsModels,
     cars: () => manifest,
     selectedCar: () => selectedKey,
     carLoaded: (k: number) => carLoaded.has(k),
