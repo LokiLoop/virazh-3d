@@ -66,7 +66,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
 
 ## Гараж, карты, плеер
 
-- Гараж `#garage.garage-screen` — оверлей (z-index 28): `.garage-wrap` → `.garage-head`, `.garage-bases` (8 чипов, горизонтальный скролл), `.garage-body` (`.garage-models` + `.garage-info` с `#garage-name/#garage-class/#garage-stats/#garage-blurb` и `.garage-buy` `#garage-action`). Покупки за монеты сейчас выключены константой `CAR_PURCHASES = false` в `web/src/menu.ts`: все машины считаются открытыми, цены/кнопка покупки не показываются (включить обратно — `true`). При включённых покупках владение — `localStorage['virazh3d.garage']` (массив ключей машин); бесплатные (цена 0) и ранее выбранная машина считаются купленными; клик по купленной — выбор, по некупленной — превью с кнопкой «КУПИТЬ ЗА N» (`spendCoins`, при нехватке `.is-poor` и `uiCue('deny')`). Выбор сохраняется в `virazh3d.car`, `applyLineup()` передаёт `wasmSetLineup(selected, 3 соперника)`.
+- Гараж `#garage.garage-screen` — оверлей (z-index 28) поверх скрытого `#menu.garage-behind`: `.garage-wrap` → `.garage-head` (`#garage-kicker/#garage-title`), `.garage-bases` (8 чипов), `.garage-body` (`.garage-models` + прозрачный центр 3D-шоурума + `.garage-info` с `#garage-name/#garage-class/#garage-pr/#garage-pr-delta/#garage-stats/#garage-blurb`, вкладками `#garage-tabs` и панелями `#garage-panes`). Вкладки: Performance (speed/accel/handling), Nitro, Tuning (brake), Paint/Rims/Body Kits — заглушки «СКОРО». Апгрейды — `upgrades.ts`: 5 осей × 5 уровней, цены `BASE_COST * 1.55^lv`, книга в `localStorage['virazh3d.upgrades']`; `tunedCar()` отдаёт `CarTuning` (0.6..1.6) в `wasmSetTuning`, `tunedStats()` и `performanceRating()` питают UI. Шоурум: `wasmSetShowroom(preview)` при открытии/смене превью, `-1` при закрытии. Покупки за монеты выключены (`CAR_PURCHASES = false`): все машины открыты. Выбор сохраняется в `virazh3d.car`, `applyLineup()` передаёт `wasmSetLineup(selected, 3 соперника)`.
 - Карты `#maps` — 23 карточки, выбор сохраняется в `virazh3d.map`, рекорд по карте — `bestKey(id)`.
 - Плеер `#player.player` внизу меню: `#pl-prev`, `#pl-toggle`, `#pl-next`, `.pl-info` (`#pl-title/#pl-artist`), `#pl-seek` (0..1000), `#pl-time` (`min-width: 9.5ch`), `#pl-mute`. Плейлист — `audio.ts`, один `HTMLAudioElement`, загрузка по одному треку, `playerState()` для отладки.
 - Вёрстка `#menu`, `#garage`, `.maps-overlay` — `container-type: size`, размеры через `cqh/cqw` + `clamp()`, `@container` для компактных экранов (640×360, 784×360, 844×390, portrait `force-land`). Внутри `#app` нельзя использовать `vw/vh`/media orientation: при `force-land` `#app` повёрнут на 90°.
@@ -89,7 +89,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
 
 | Модуль | Ответственность |
 | --- | --- |
-| `api.ts` | Типизированные обёртки 23 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…). |
+| `api.ts` | Типизированные обёртки 26 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…), включая `wasmSetTuning`/`wasmSetShowroom`. |
 | `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
 | `dom.ts` | `$`, `canvas`, `el` (меню, гараж, карты, плеер, пауза), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
 | `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
@@ -97,12 +97,13 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
 | `audio.ts` | WebAudio SFX/движок + плейлист на `HTMLAudioElement`: `audioBoot`, `flushAudio`, `uiCue`, `unlockAudio`, `playerToggle/Next/Prev/Seek`, `syncSoundUi`, `toggleSound/setMuted/setVolume`, `playerState`, `audioDebug`. |
 | `input.ts` | Клавиатура (←/→, A/D — руль; Shift/↓/S — тормоз и дрифт в повороте; Space — нитро ×3 стадии; Esc/P — пауза), тач-руление, кнопки `#btn-brake`/`#btn-nitro`; `computeInput`, `clearInputs`, `initInput`. |
 | `minimap.ts` | Загрузка формы трассы, отрисовка миникарты на canvas, размеры. |
-| `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, покупка, выбор, `prefetchBase`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
+| `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, выбор, `prefetchBase`, вкладки и апгрейды, `applySelectedTuning`, `syncShowroom`, PR, `updateGarage`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
+| `upgrades.ts` | Прокачка в духе A8: `UPGRADE_KEYS`, цены `upgradeCost`, книга `readBook`/`buyUpgrade` (`virazh3d.upgrades`), `tuningFor`/`tunedCar` → `CarTuning`, `tunedStats`, `performanceRating`. |
 | `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
 | `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
 
-`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, player, playerToggle, playerNext, playerPrev, playerSeek`.
+`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, upgrades, upgrade, tuning, player, playerToggle, playerNext, playerPrev, playerSeek`.
 
 ## Проверка
 

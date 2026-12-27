@@ -519,10 +519,11 @@ impl Game {
         let (s, d, _) = self.attract_car(0);
         let f = self.track.frame(s);
         let car_pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + 0.4);
-        let sweep = (self.attract_t * 0.22).sin() * 0.36;
+        let sweep = (self.attract_t * 0.22).sin() * 0.28;
         let (ss, cs) = sweep.sin_cos();
-        let side = f.tangent * (ss * 0.6) + f.right * cs;
-        // Offset tuned so the eye stays over the road (clear of promenade lamps and palms).
+        // Mostly behind the car with a slight lateral sweep so the eye stays over the road,
+        // clear of promenade lamps and palms.
+        let side = f.tangent * cs + f.right * (ss * 0.45);
         let eye = car_pos - side * 10.0 + f.up * 3.9;
         let portrait = self.renderer.aspect() < 0.8;
         // Portrait: frame the hero car in the gap between the garage and START.
@@ -625,13 +626,11 @@ impl Game {
         if self.screens.menu() {
             if self.showroom {
                 let s = showroom_s(&self.track);
-                let f = self.track.frame(s);
                 let base = self.track.point(s, 0.0);
                 self.lineup[0] = self.showroom_id;
                 let podium = Mat4::from_translation(Vec3::new(base.x, base.y + 0.02, base.z));
                 self.dyn_mesh.append(&self.podium_tpl, &podium, None);
                 self.append_car(s, 0.0, 0.06, self.showroom_t * 0.42, 0.0, 0.0, 0, 0.0, 0.0, dt, 0.0);
-                let _ = f;
             } else {
                 for i in 0..4 {
                     let (s, d, yaw) = self.attract_car(i);
