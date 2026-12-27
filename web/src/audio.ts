@@ -2,7 +2,7 @@
 // synthesized engine voice. Per-frame data comes from WASM `audio_json()`.
 
 import { wasmAudioCue, wasmAudioJson, wasmSetSettings } from './api';
-import { el } from './dom';
+import { el, setText } from './dom';
 import { readAudioSettings, saveAudioSettings, type AudioSettings } from './storage';
 
 type Cue = { id: string; gain: number; pitch: number };
@@ -27,8 +27,8 @@ const lastCues: string[] = [];
 
 function applyVolumes() {
   if (master) master.gain.value = settings.muted ? 0 : 1;
-  if (sfxBus) sfxBus.gain.value = settings.sfx ? 0.9 : 0;
-  if (musicEl) musicEl.volume = settings.music && !settings.muted ? 0.42 : 0;
+  if (sfxBus) sfxBus.gain.value = settings.sfx ? (settings.sfx_vol / 100) * 0.9 : 0;
+  if (musicEl) musicEl.volume = settings.music && !settings.muted ? 0.42 * (settings.music_vol / 100) : 0;
 }
 
 function syncSoundUi() {
@@ -38,6 +38,16 @@ function syncSoundUi() {
     btn.setAttribute('aria-pressed', String(!settings.muted));
     btn.title = settings.muted ? 'Включить звук' : 'Выключить звук';
     btn.classList.toggle('off', settings.muted);
+  }
+  if (el.volMusic) {
+    const mv = String(settings.music_vol);
+    if (el.volMusic.value !== mv) el.volMusic.value = mv;
+    setText(el.volMusicVal, mv);
+  }
+  if (el.volSfx) {
+    const sv = String(settings.sfx_vol);
+    if (el.volSfx.value !== sv) el.volSfx.value = sv;
+    setText(el.volSfxVal, sv);
   }
 }
 
@@ -82,6 +92,11 @@ export function toggleSound() {
 
 export function setMuted(muted: boolean) {
   setSettings({ muted });
+}
+
+export function setVolume(kind: 'music' | 'sfx', value: number) {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  setSettings(kind === 'music' ? { music_vol: v } : { sfx_vol: v });
 }
 
 export function unlockAudio() {
@@ -171,7 +186,7 @@ function playCue(c: Cue) {
   lastCues.push(c.id);
   if (lastCues.length > 24) lastCues.shift();
   cueTotal++;
-  if (!ctx || !sfxBus || !settings.sfx || settings.muted) return;
+  if (!ctx || !sfxBus || !settings.sfx || settings.muted || settings.sfx_vol <= 0) return;
   const buf = buffers.get(c.id);
   if (!buf) return;
   const src = ctx.createBufferSource();
@@ -247,3 +262,5 @@ window.addEventListener('pointerdown', () => unlockAudio(), { capture: true });
 window.addEventListener('keydown', () => unlockAudio(), { capture: true });
 el.btnSound?.addEventListener('click', () => toggleSound());
 el.btnSoundPause?.addEventListener('click', () => toggleSound());
+el.volMusic?.addEventListener('input', () => setVolume('music', Number(el.volMusic.value)));
+el.volSfx?.addEventListener('input', () => setVolume('sfx', Number(el.volSfx.value)));

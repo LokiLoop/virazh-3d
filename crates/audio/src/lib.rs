@@ -47,7 +47,7 @@ impl Mixer {
     }
 
     pub fn sfx_enabled(&self) -> bool {
-        self.settings.sfx && !self.settings.muted
+        self.settings.sfx && !self.settings.muted && self.settings.sfx_vol > 0
     }
 
     fn push(&mut self, id: &'static str, gain: f32, pitch: f32) {

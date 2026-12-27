@@ -60,6 +60,10 @@ export const el = {
   progressTrack: $('.progress-track'),
   btnSound: $('#btn-sound'),
   btnSoundPause: $('#btn-sound-pause'),
+  volMusic: $<HTMLInputElement>('#vol-music'),
+  volSfx: $<HTMLInputElement>('#vol-sfx'),
+  volMusicVal: $('#vol-music-val'),
+  volSfxVal: $('#vol-sfx-val'),
 };
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;

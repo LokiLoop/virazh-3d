@@ -104,14 +104,12 @@ struct PostTargets {
     comp_u: wgpu::Buffer,
     comp_dir: [f32; 4],
     bloom_views: [wgpu::TextureView; BLOOM_LEVELS],
-    bloom_tex_fmt: wgpu::TextureFormat,
     bright_bg: wgpu::BindGroup,
     h1_bg: wgpu::BindGroup,
     v1_bg: wgpu::BindGroup,
     h2_bg: wgpu::BindGroup,
     v2_bg: wgpu::BindGroup,
     comp_bg: wgpu::BindGroup,
-    sampler: wgpu::Sampler,
 }
 
 pub struct Camera {
@@ -136,7 +134,6 @@ impl Default for Camera {
 
 struct Depth {
     view: wgpu::TextureView,
-    size: (u32, u32),
 }
 
 pub struct Renderer {
@@ -199,7 +196,6 @@ fn make_depth(device: &wgpu::Device, w: u32, h: u32) -> Depth {
     });
     Depth {
         view: tex.create_view(&wgpu::TextureViewDescriptor::default()),
-        size: (w.max(1), h.max(1)),
     }
 }
 
@@ -1212,7 +1208,7 @@ fn make_post_targets(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::
     let h2_bg = make_post_bg(device, layout, &c, &c, &sampler, &h2_u);
     let v2_bg = make_post_bg(device, layout, &b, &b, &sampler, &v2_u);
     let comp_bg = make_post_bg(device, layout, &scene_view, &a, &sampler, &comp_u);
-    PostTargets { scene_view, comp_u, comp_dir, bloom_views: [a, b, c], bloom_tex_fmt: bloom_fmt, bright_bg, h1_bg, v1_bg, h2_bg, v2_bg, comp_bg, sampler }
+    PostTargets { scene_view, comp_u, comp_dir, bloom_views: [a, b, c], bright_bg, h1_bg, v1_bg, h2_bg, v2_bg, comp_bg }
 }
 
 fn downsample_rgba(src: &[u8], w: u32, h: u32) -> Vec<u8> {
