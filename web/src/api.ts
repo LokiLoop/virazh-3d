@@ -63,6 +63,7 @@ export type Hud = {
   nitro?: number;
   nitroActive?: boolean;
   nitroPerfect?: boolean;
+  nitroStage?: number;
   drift?: boolean;
   airborne?: boolean;
   place?: number;

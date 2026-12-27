@@ -1,16 +1,17 @@
-// Input: keyboard (arrows/AD, Space nitro, Shift drift) and multi-touch zones.
+// Input: keyboard (arrows/AD steer, Shift/Down brake, Space nitro) and multi-touch zones.
+// Asphalt-style: hold brake while steering at speed to drift; nitro stacks up to 3 stages.
 
 import { wasmSetInput } from './api';
 import { el } from './dom';
 import { state } from './state';
 
-const keys = { left: false, right: false, nitro: false, drift: false };
+const keys = { left: false, right: false, nitro: false, brake: false };
 let steerTouch = 0;
 let touchNitro = false;
-let touchDrift = false;
+let touchBrake = false;
 const zonePointers = { left: new Set<number>(), right: new Set<number>() };
 const nitroPointers = new Set<number>();
-const driftPointers = new Set<number>();
+const brakePointers = new Set<number>();
 let lastSent = '';
 
 export function computeInput() {
@@ -18,27 +19,27 @@ export function computeInput() {
   steer += steerTouch;
   steer = Math.max(-1, Math.min(1, steer));
   const nitro = keys.nitro || touchNitro;
-  const drift = keys.drift || touchDrift;
-  const sig = `${steer}|${nitro}|${drift}`;
+  const brake = keys.brake || touchBrake;
+  const sig = `${steer}|${nitro}|${brake}`;
   if (sig !== lastSent) {
     lastSent = sig;
-    wasmSetInput(steer, nitro, drift);
+    wasmSetInput(steer, nitro, brake);
   }
-  return { nitro, drift, steer };
+  return { nitro, brake, steer };
 }
 
 export function clearInputs() {
-  keys.left = keys.right = keys.nitro = keys.drift = false;
+  keys.left = keys.right = keys.nitro = keys.brake = false;
   zonePointers.left.clear();
   zonePointers.right.clear();
   nitroPointers.clear();
-  driftPointers.clear();
+  brakePointers.clear();
   steerTouch = 0;
-  touchNitro = touchDrift = false;
+  touchNitro = touchBrake = false;
   el.steerLeft.classList.remove('down');
   el.steerRight.classList.remove('down');
   el.btnNitro.classList.remove('down');
-  el.btnDrift.classList.remove('down');
+  el.btnBrake.classList.remove('down');
   lastSent = '';
   wasmSetInput(0, false, false);
 }
@@ -91,9 +92,9 @@ export function initInput(h: { onEscape: () => void }) {
     touchNitro = nitroPointers.size > 0;
     el.btnNitro.classList.toggle('down', touchNitro);
   });
-  bindHold(el.btnDrift, driftPointers, () => {
-    touchDrift = driftPointers.size > 0;
-    el.btnDrift.classList.toggle('down', touchDrift);
+  bindHold(el.btnBrake, brakePointers, () => {
+    touchBrake = brakePointers.size > 0;
+    el.btnBrake.classList.toggle('down', touchBrake);
   });
 
   window.addEventListener('keydown', (e) => {
@@ -116,15 +117,17 @@ export function initInput(h: { onEscape: () => void }) {
       case 'Space':
       case 'ShiftLeft':
       case 'ShiftRight':
+      case 'ArrowDown':
+      case 'KeyS':
+      case 'ArrowUp':
+      case 'KeyW':
       case 'ControlLeft':
       case 'ControlRight':
-      case 'ArrowUp':
-      case 'ArrowDown':
         e.preventDefault();
         break;
     }
     if (e.code === 'Space') keys.nitro = true;
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.drift = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ArrowDown' || e.code === 'KeyS') keys.brake = true;
   });
   window.addEventListener('keyup', (e) => {
     switch (e.code) {
@@ -141,7 +144,9 @@ export function initInput(h: { onEscape: () => void }) {
         break;
       case 'ShiftLeft':
       case 'ShiftRight':
-        keys.drift = false;
+      case 'ArrowDown':
+      case 'KeyS':
+        keys.brake = false;
         break;
     }
   });

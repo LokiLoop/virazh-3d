@@ -208,7 +208,7 @@ async function boot() {
     toMenu,
     pause: pauseRace,
     resume: resumeRace,
-    setInput: (steer: number, nitro: boolean, drift: boolean) => wasmSetInput(steer, nitro, drift),
+    setInput: (steer: number, nitro: boolean, brake: boolean) => wasmSetInput(steer, nitro, brake),
     frame: (dt: number) => wasmFrame(dt),
     fastForward: (s: number) => wasmFastForward(s),
     stats: () => ({ fps, frames, ui: state.ui, size: [canvas.width, canvas.height] }),

@@ -3,7 +3,7 @@
 Игра — статический сайт: Rust-ядро компилируется в WASM (wgpu 31 / WebGL2), фронтенд на TypeScript/Vite отвечает за DOM, ввод, Telegram Mini App и WebAudio. Логика гонки, сцены, настройки, ассет-парсеры и микшер живут в Rust; браузерные API — в TS.
 
 ```
-web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
+web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
                         │
                         ▼
                    crates/game  ──► crates/plugins ──► crates/audio ──► crates/core
@@ -17,16 +17,16 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 
 | Крейт | Файлы | Ответственность |
 | --- | --- | --- |
-| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика, трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 19 тестов. |
+| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика A8 (`set_input(steer, nitro, brake)`: тормоз, дрифт = тормоз+руль ≥22 км/ч с накоплением нитро, нитро 3 стадии, идеальный нитро ≥70%, нокдаун в нитро `EventKind::Takedown`, авария/респавн 1.5 с), трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 23 теста. |
 | `virazh-core` | `config.rs`, `scene.rs` | `Settings { music, sfx, muted, music_vol, sfx_vol }` (громкости 0–100) с толерантным JSON (`to_json`/`from_json`, значения зажимаются в диапазон); `Screen { Menu, Race, Paused, Finish }` и `SceneManager` с допустимыми переходами (`enter_menu`, `start_race`, `pause`, `resume`, `finish`, `in_race`, `race_live`). 3 теста. |
 | `virazh-assets` | `vcar.rs`, `vprop.rs`, `lib.rs` | `Vertex` (+`STRIDE`), парсер машин `.vcar` (`parse_vcar` → `CarData`/`CarPart`), библиотека окружения `.vprop` (`PropLib`, `PropModel`, `with_model`). 6 тестов. |
 | `virazh-audio` | `lib.rs` | `Mixer`: маппинг `EventKind` → cue, UI-cue, состояние двигателя (`set_engine(speed_kmh, nitro, on)`), `drain_json()` → `{cues:[{id,gain,pitch}], engine:{on,rpm,gain,nitro}, music, sfx, muted}`. При `muted`, `sfx=false` или `sfx_vol=0` cue не ставятся и двигатель выключен. 4 теста. |
 | `virazh-plugins` | `lib.rs` | `Plugin` (`id`, `on_event`, `on_frame`, `audio`, `audio_ref`), `FrameInfo { dt, screen, speed_kmh, nitro, active }`, `AudioPlugin`, `PluginHost` (регистрация, раздача событий/кадра, доступ к микшеру, `drain_audio_json`, настройки). 3 теста. |
 | `virazh-game` | `lib.rs`, `fx.rs` | Состояние игры и склейка: `screens: SceneManager`, `plugins: PluginHost`; `frame`, `fast_forward`, `hud_json`, события; мост настроек/аудио/плагинов (`set_settings(json)`, `settings_json`, `audio_json`, `audio_cue`, `plugins_json`). |
-| `virazh-render` | `lib.rs`, `mesh.rs`, `shaders.wgsl` и др. | wgpu-рендерер: PBR-машины, трасса, окружение, постобработка. Реэкспортирует `Vertex` из `virazh-assets`. |
+| `virazh-render` | `lib.rs`, `mesh.rs`, `shaders.wgsl` и др. | wgpu-рендерер: HDR-сцена + shadow map + PBR-материалы с процедурными микротекстурами, PBR-машины, трасса, окружение, постобработка (bloom, ACES, FXAA). Реэкспортирует `Vertex` из `virazh-assets`. |
 | `virazh-wasm` | `lib.rs` | Экспорты wasm-bindgen: `init`, `frame`, `fast_forward`, `resize`, `set_input`, `start_race`, `pause`, `resume`, `to_menu`, `hud_json`, `events_json`, `info`, `dbg_json`, `load_car`, `load_props`, `select_map`, `maps_json`, `map_shape_json`, `set_lineup`, `audio_json`, `audio_cue`, `set_settings`, `settings_json`, `plugins_json`. |
 
-Сборка WASM: nightly `2026-11-08`, `build-std`, `panic=immediate-abort`, `-Z location-detail=none`, профиль release `opt-level="z"`, LTO. Бинарь 1 934 220 Б raw / ~797 КБ gzip; JS 78.8 КБ / 24.4 КБ gzip; CSS 44.8 КБ / 9.9 КБ gzip (`dist` ≈ 74 МБ статики, грузится лениво).
+Сборка WASM: nightly `2026-11-08`, `build-std`, `panic=immediate-abort`, `-Z location-detail=none`, профиль release `opt-level="z"`, LTO. Бинарь 2 020 140 Б raw / ~799 КБ gzip (+1.1% к 1 998 168 Б после граф-апгрейда); JS 79.3 КБ / 24.2 КБ gzip; CSS 45.0 КБ / 9.9 КБ gzip (`dist` ≈ 74 МБ статики, грузится лениво).
 
 ## Поток кадра
 
@@ -34,6 +34,21 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 2. `frame` в `virazh-game` обновляет симуляцию, `screens`, шлёт `FrameInfo` во все плагины (`AudioPlugin` → `Mixer::set_engine`), события гонки (`EventKind`) — в `PluginHost::on_event`.
 3. `flushAudio()` забирает `audio_json()` и применяет: mp3-cue из `web/public/assets/audio/` через WebAudio `AudioBufferSourceNode`, синтезированный двигатель (sawtooth + square → lowpass → gain), музыку через один `HTMLAudioElement` (плейлист, не WebAudio-буферы — экономия памяти в Mini App).
 4. `main.ts` читает `hud_json()`/`events_json()`, `ui.ts` обновляет HUD, тосты, сплиты, финиш; `handleEvent` дублирует события в звуке не сам — звук идёт из Rust-микшера.
+
+## Трассы и процедурный мир
+
+- `track.rs`: у каждой из 23 карт собственный замкнутый набор контрольных точек; centripetal Catmull-Rom (`alpha=0.5`, 32 сэмпла на сегмент) → равномерный ресемпл на 512 точек → 128 проходов 3-tap сглаживания → равномерный arc-length LUT на 2048 точек (C1-интерполяция Catmull-Rom, без 4-метровых изломов) → масштаб периметра под спеку длины. `Frame { pos, tangent, right, up, bank, curvature }`; высота/наклон/трамплины — аналитические периодические функции `s`. Тесты: ортонормированность кадра, минимальный радиус > 11 м, зазор несоседних участков > 30 м (при дуге ≥ 400 м), попарная RMS-различимость планировок > 12 м.
+- `mesh.rs` (`build_world`, ~2900 строк): дорога 1 м × 8 колонок (шейдер рисует полосы, обочину, лужи, финишную клетку), полки/естественные откосы с профилями (city 13 / land 17 / natural 13 точек) и `shelf_cap = 0.80/|curv·side| − ROAD_HALF` (внутренняя сторона крутого поворота складывается в вертикальную стену, а не налезает на дорогу), отбойники с двумя балками/стойками/отражателями, трибуна на старте, шевроны перед поворотами (|curv|>0.0105, дебаунс 42 м), фонари и PBR-декор; для id 11–22 — процедурные лендмарки (шале Альп, Саграда Фамилия, Китайская стена, Burj-кластер Дубая, ракета Ariane и форт, гейзеры и ледяные шпили Исландии, Биг-Бен и London Eye, тоннели/яхты/дворец Монако, неон Невады, авианосец и вантовый мост Сан-Диего, кампанила/Дворец Дожей/гондолы/мост Венеции, Tokyo Tower и тории).
+- Производительность: `build_world` всех 23 карт в native release — 6.54M вершин / 5.60M треугольников, 320 мс суммарно; диапазон 174k–433k вершин и 5.8–25.7 мс на трассу (худшая «Китайская стена»); в WASM строится одна выбранная трасса и кэшируется (`Game::select_track`).
+
+## Рендер
+
+- `Renderer::new` определяет возможности адаптера: `Rgba16Float` как HDR-таргет сцены/bloom при наличии `RENDER_ATTACHMENT|TEXTURE_BINDING` (иначе LDR `surface_fmt.add_srgb_suffix()` и `Rgba8Unorm` для bloom, sRGB-кодирование в `fs_post`), тени — при `DownlevelFlags::COMPARISON_SAMPLERS`; в `info()` пишется `| hdr <bool> shadow <bool>`.
+- Пассы кадра: shadow (только при сдвиге центра на 16 м или каждый 3-й кадр; `vs_shadow` отбрасывает дорогу/море/тени/билборды/стекло/эмиссию) → sky → world (сцена) → модели машин → спрайты → bright/bloom (3 уровня, порог 0.78) → post (ACES, S-curve, насыщенность, виньетка, хром. аберрация, анаморфный блик и лучи от солнца) → FXAA 3.11 + зерно. В LDR-режиме FXAA получает уже sRGB-кадр, в HDR — кодирует `fs_post`.
+- Тени: ортопроекция ±120 м (`SHADOW_RADIUS`), центр на 48 м впереди камеры по снупу 16 м, глубина 1..360 м, `textureSampleCompare` 3×3 PCF с bias 0.0015 и краевым затуханием 5% UV; `shadow_par = [enabled, 1/2048, bias, 0.86]`.
+- `make_detail_textures` генерирует две 256×256 RGBA8-текстуры с мип-цепочкой: `micro_tex` (нормаль rg, каверна b, пористость/шум a) и `noise_tex` (4 канала fbm/ridge). Сэмплирование — `textureSampleLevel(..., detail_lod(uv))`, `detail_lod = clamp(8 + 0.5*log2(max(|dFdx uv|², |dFdy uv|²)), 0, 8)`; bump-нормали через `perturb(n, d, k)` в world-space.
+- Материалы (`shaders.wgsl`): `road_shade`, `sea_shade`, `building_shade`, `terrain_shade`, `rock_shade`, `foliage_shade`, `prop_pbr`; везде `vis` ослабляет и солнце, и hemi-свет (`mix(0.36..0.50, 1.0, vis)`), чтобы тени читались и в снежных/ярких биомах.
+- `mesh.rs`: kind-коды вершин: road -1, sea -2, building -3, shadow -4, billboard -5, terrain -6, rock -7, foliage -8, prop -9, glass -10, emit -11.
 
 ## Сцены и настройки
 
@@ -51,7 +66,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 
 ## Гараж, карты, плеер
 
-- Гараж `#garage.garage-screen` — оверлей (z-index 28): `.garage-wrap` → `.garage-head`, `.garage-bases` (8 чипов, горизонтальный скролл), `.garage-body` (`.garage-models` + `.garage-info` с `#garage-name/#garage-class/#garage-stats/#garage-blurb` и `.garage-buy` `#garage-action`). Владение — `localStorage['virazh3d.garage']` (массив ключей машин); бесплатные (цена 0) и ранее выбранная машина считаются купленными; клик по купленной — выбор, по некупленной — превью с кнопкой «КУПИТЬ ЗА N» (`spendCoins`, при нехватке `.is-poor` и `uiCue('deny')`). Выбор сохраняется в `virazh3d.car`, `applyLineup()` передаёт `wasmSetLineup(selected, 3 соперника)`.
+- Гараж `#garage.garage-screen` — оверлей (z-index 28): `.garage-wrap` → `.garage-head`, `.garage-bases` (8 чипов, горизонтальный скролл), `.garage-body` (`.garage-models` + `.garage-info` с `#garage-name/#garage-class/#garage-stats/#garage-blurb` и `.garage-buy` `#garage-action`). Покупки за монеты сейчас выключены константой `CAR_PURCHASES = false` в `web/src/menu.ts`: все машины считаются открытыми, цены/кнопка покупки не показываются (включить обратно — `true`). При включённых покупках владение — `localStorage['virazh3d.garage']` (массив ключей машин); бесплатные (цена 0) и ранее выбранная машина считаются купленными; клик по купленной — выбор, по некупленной — превью с кнопкой «КУПИТЬ ЗА N» (`spendCoins`, при нехватке `.is-poor` и `uiCue('deny')`). Выбор сохраняется в `virazh3d.car`, `applyLineup()` передаёт `wasmSetLineup(selected, 3 соперника)`.
 - Карты `#maps` — 23 карточки, выбор сохраняется в `virazh3d.map`, рекорд по карте — `bestKey(id)`.
 - Плеер `#player.player` внизу меню: `#pl-prev`, `#pl-toggle`, `#pl-next`, `.pl-info` (`#pl-title/#pl-artist`), `#pl-seek` (0..1000), `#pl-time` (`min-width: 9.5ch`), `#pl-mute`. Плейлист — `audio.ts`, один `HTMLAudioElement`, загрузка по одному треку, `playerState()` для отладки.
 - Вёрстка `#menu`, `#garage`, `.maps-overlay` — `container-type: size`, размеры через `cqh/cqw` + `clamp()`, `@container` для компактных экранов (640×360, 784×360, 844×390, portrait `force-land`). Внутри `#app` нельзя использовать `vw/vh`/media orientation: при `force-land` `#app` повёрнут на 90°.
@@ -80,7 +95,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 | `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
 | `telegram.ts` | Интеграция Telegram WebApp: ранняя инициализация на верхнем уровне, `tg`, `inTelegram`, `syncView`/`syncBackButton`, `setupTelegram({applyResize,onBack,onDeactivate})`. |
 | `audio.ts` | WebAudio SFX/движок + плейлист на `HTMLAudioElement`: `audioBoot`, `flushAudio`, `uiCue`, `unlockAudio`, `playerToggle/Next/Prev/Seek`, `syncSoundUi`, `toggleSound/setMuted/setVolume`, `playerState`, `audioDebug`. |
-| `input.ts` | Клавиатура, тач-руление, кнопки нитро/дрифт; `computeInput`, `clearInputs`, `initInput`. |
+| `input.ts` | Клавиатура (←/→, A/D — руль; Shift/↓/S — тормоз и дрифт в повороте; Space — нитро ×3 стадии; Esc/P — пауза), тач-руление, кнопки `#btn-brake`/`#btn-nitro`; `computeInput`, `clearInputs`, `initInput`. |
 | `minimap.ts` | Загрузка формы трассы, отрисовка миникарты на canvas, размеры. |
 | `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, покупка, выбор, `prefetchBase`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
 | `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
@@ -91,13 +106,13 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 
 ## Проверка
 
-- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 35 тестов (sim 19, core 3, assets 6, audio 4, plugins 3).
+- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 39 тестов (sim 23, core 3, assets 6, audio 4, plugins 3).
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
 - Playwright (Chromium + SwiftShader) в `/tmp/opencode`:
   - `hub-layout.mjs`, `hub-mobile.mjs` — меню/гараж/карты на 1280×720, 640×360, 784×360, 844×390 и portrait `force-land`: без выходов за экран и пересечений, все 8 баз/23 карточки доступны;
-  - `hub-flow.mjs` — десктоп: плеер, гараж (покупка LaFerrari, загрузка ассета, синхронизация с меню), карты (Альпы/Токио), старт гонки, пауза, возврат;
-  - `hub-touch.mjs` — тач 640×360: тапы по гаражу/покупке/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками, пауза, меню;
+  - `hub-flow.mjs` — десктоп: плеер, гараж (все машины открыты при `CAR_PURCHASES = false`, загрузка ассета, синхронизация с меню), карты (Альпы/Токио), старт гонки, пауза, возврат;
+  - `hub-touch.mjs` — тач 640×360: тапы по гаражу/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками (тормоз/нитро), пауза, меню;
   - `hub-perf.mjs` — запросы и КБ до `ready` и через 4.5 с (машины, соперники, аудио, музыка);
   - `finish-check.mjs`, `pause-btns.mjs`, `vol-check.mjs`, `mobile-check.mjs` — финиш, кнопки паузы, громкости, мобильный HUD.
 

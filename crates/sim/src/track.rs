@@ -1,6 +1,8 @@
 //! Procedural 3D track in track-space coordinates.
 //!
-//! `s` = distance along the road parameter (metres), `d` = lateral offset
+//! Each map has its own closed control-point layout (centripetal Catmull-Rom
+//! spline, lightly smoothed and resampled by arc length), so layouts do not
+//! repeat. `s` = distance along the road (metres), `d` = lateral offset
 //! (positive = screen-right / driver's right), world forward is +Z.
 
 use crate::theme::Theme;
@@ -12,7 +14,10 @@ pub const WORLD_UP: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 pub const MAP_COUNT: usize = 23;
 
 const TAU: f32 = std::f32::consts::TAU;
-const LUT_N: usize = 1024;
+const LUT_N: usize = 2048;
+const CR_SEG_SAMPLES: usize = 32;
+const SMOOTH_N: usize = 512;
+const SMOOTH_PASSES: usize = 128;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ramp {
@@ -49,12 +54,14 @@ pub struct Track {
     pub half_width: f32,
     pub ramps: Vec<Ramp>,
     pub theme: Theme,
-    /// Radial harmonics of the closed loop: (amplitude, phase) for modes 2, 3, 4.
-    rho: [(f32, f32); 3],
-    /// Scale of the unit-radius loop so that arc length equals `length`.
-    radius: f32,
-    /// Arc-length LUT: `arc[j]` = distance at theta = j * TAU / LUT_N.
-    arc: Vec<f32>,
+    /// Uniform arc-length centreline samples (count = LUT_N).
+    px: Vec<f32>,
+    pz: Vec<f32>,
+    /// Horizontal unit tangents per sample.
+    tx: Vec<f32>,
+    tz: Vec<f32>,
+    /// Signed curvature per sample (1/m, positive = bends toward track-right).
+    curv: Vec<f32>,
     hill: (f32, f32, f32),  // elev: amp, freq (whole cycles per lap), phase
     hill2: (f32, f32, f32),
     bank: f32,
@@ -76,7 +83,8 @@ struct Spec {
     length: f32,
     half: f32,
     bank: f32,
-    waves: [(f32, f32, f32); 3],
+    /// Closed loop control points in layout space (x, z); rescaled to `length`.
+    path: &'static [(f32, f32)],
     hill: (f32, f32, f32),
     hill2: (f32, f32, f32),
     ramps: &'static [(f32, f32, f32)], // s0 fraction, len, height
@@ -89,8 +97,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2400.0,
         half: 7.5,
         bank: 26.0,
-        waves: [(15.0, 1.0 / 115.0, 0.35), (4.6, 1.0 / 49.0, 1.7), (2.0, 1.0 / 27.0, 0.5)],
         hill: (2.4, 1.0 / 95.0, 0.4),
+        path: &[(0.00, 1.45), (0.95, 1.35), (1.55, 0.55), (1.45, -0.45), (0.60, -1.15), (-0.45, -1.25), (-1.35, -0.60), (-1.55, 0.35), (-0.90, 1.05)],
         hill2: (0.7, 1.0 / 31.0, 2.1),
         ramps: &[(0.2167, 15.0, 1.7), (0.4917, 16.0, 1.9), (0.7750, 15.0, 1.7)],
     },
@@ -100,8 +108,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2300.0,
         half: 7.0,
         bank: 30.0,
-        waves: [(9.0, 1.0 / 70.0, 0.2), (3.8, 1.0 / 33.0, 2.3), (1.4, 1.0 / 19.0, 0.8)],
         hill: (1.2, 1.0 / 80.0, 1.0),
+        path: &[(0.00, 1.30), (1.10, 1.30), (1.20, 0.20), (0.50, -0.30), (1.10, -1.10), (0.00, -1.35), (-0.60, -0.50), (-1.30, -0.70), (-1.40, 0.60), (-0.50, 1.10)],
         hill2: (0.4, 1.0 / 25.0, 0.3),
         ramps: &[(0.187, 14.0, 1.7), (0.457, 15.0, 1.9), (0.730, 14.0, 1.8)],
     },
@@ -111,8 +119,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2600.0,
         half: 7.2,
         bank: 32.0,
-        waves: [(19.0, 1.0 / 105.0, 0.1), (7.5, 1.0 / 43.0, 1.2), (2.4, 1.0 / 23.0, 2.6)],
         hill: (4.5, 1.0 / 120.0, 0.7),
+        path: &[(0.00, 1.50), (1.00, 1.45), (1.60, 0.90), (1.10, 0.30), (0.20, 0.60), (-0.50, 1.00), (-1.10, 0.60), (-0.70, 0.00), (0.10, -0.30), (1.00, -0.50), (1.30, -1.15), (0.30, -1.50), (-0.70, -1.25), (-1.40, -0.60), (-1.50, 0.40), (-0.90, 1.10)],
         hill2: (1.2, 1.0 / 37.0, 0.2),
         ramps: &[(0.215, 14.0, 1.6), (0.492, 16.0, 1.9), (0.777, 14.0, 1.7)],
     },
@@ -122,8 +130,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2200.0,
         half: 7.8,
         bank: 24.0,
-        waves: [(13.0, 1.0 / 125.0, 0.8), (5.0, 1.0 / 55.0, 0.4), (1.6, 1.0 / 29.0, 1.9)],
         hill: (1.8, 1.0 / 110.0, 0.15),
+        path: &[(0.00, 1.20), (0.90, 1.25), (1.55, 0.70), (1.45, -0.20), (0.80, -0.55), (0.55, -1.25), (-0.25, -1.35), (-0.80, -0.70), (-1.35, -0.90), (-1.60, -0.10), (-1.20, 0.80), (-0.40, 0.95)],
         hill2: (0.5, 1.0 / 29.0, 1.4),
         ramps: &[(0.200, 15.0, 1.7), (0.450, 16.0, 1.8), (0.741, 15.0, 1.7)],
     },
@@ -133,8 +141,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2700.0,
         half: 8.0,
         bank: 22.0,
-        waves: [(22.0, 1.0 / 160.0, 0.6), (8.0, 1.0 / 62.0, 2.0), (2.6, 1.0 / 31.0, 0.9)],
         hill: (5.5, 1.0 / 140.0, 0.3),
+        path: &[(0.00, 0.90), (0.90, 0.90), (1.70, 0.75), (2.00, 0.20), (1.80, -0.50), (1.00, -0.85), (0.00, -0.90), (-0.90, -0.85), (-1.45, -1.10), (-1.95, -0.45), (-1.85, 0.40), (-1.20, 0.95), (-0.30, 1.00)],
         hill2: (1.4, 1.0 / 43.0, 1.8),
         ramps: &[(0.185, 16.0, 1.9), (0.415, 17.0, 2.1), (0.648, 16.0, 2.0), (0.837, 14.0, 1.6)],
     },
@@ -144,8 +152,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2800.0,
         half: 7.3,
         bank: 30.0,
-        waves: [(17.0, 1.0 / 98.0, 1.5), (6.5, 1.0 / 41.0, 0.7), (2.2, 1.0 / 21.0, 2.4)],
         hill: (3.6, 1.0 / 105.0, 1.2),
+        path: &[(0.00, 1.20), (0.80, 1.35), (1.25, 0.85), (0.85, 0.35), (1.50, 0.05), (1.60, -0.70), (1.00, -1.20), (0.15, -1.05), (-0.40, -1.45), (-1.20, -1.10), (-1.10, -0.30), (-1.65, 0.25), (-1.30, 1.00), (-0.50, 1.05)],
         hill2: (1.0, 1.0 / 33.0, 0.6),
         ramps: &[(0.207, 15.0, 1.8), (0.471, 16.0, 2.0), (0.764, 15.0, 1.9)],
     },
@@ -155,8 +163,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2500.0,
         half: 7.6,
         bank: 28.0,
-        waves: [(16.0, 1.0 / 88.0, 2.2), (6.0, 1.0 / 39.0, 0.3), (2.2, 1.0 / 24.0, 1.6)],
         hill: (4.8, 1.0 / 112.0, 0.9),
+        path: &[(0.10, 1.55), (1.00, 1.15), (1.45, 0.35), (0.95, -0.35), (1.25, -1.05), (0.35, -1.45), (-0.55, -1.15), (-0.75, -0.30), (-1.50, 0.05), (-1.15, 0.95), (-0.45, 1.10)],
         hill2: (1.3, 1.0 / 35.0, 2.7),
         ramps: &[(0.192, 14.0, 1.8), (0.452, 15.0, 2.0), (0.724, 15.0, 1.9)],
     },
@@ -166,8 +174,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2450.0,
         half: 7.4,
         bank: 27.0,
-        waves: [(10.0, 1.0 / 78.0, 1.1), (4.2, 1.0 / 38.0, 2.8), (1.8, 1.0 / 22.0, 0.5)],
         hill: (1.0, 1.0 / 90.0, 0.2),
+        path: &[(-0.20, 1.30), (0.90, 1.30), (1.55, 1.00), (1.60, 0.10), (1.00, -0.10), (1.00, -1.20), (0.10, -1.35), (-0.50, -0.90), (-1.50, -1.00), (-1.65, -0.20), (-1.20, 0.90), (-0.60, 1.25)],
         hill2: (0.35, 1.0 / 28.0, 1.5),
         ramps: &[(0.188, 15.0, 1.7), (0.449, 16.0, 1.9), (0.731, 15.0, 1.8)],
     },
@@ -177,8 +185,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2650.0,
         half: 7.6,
         bank: 26.0,
-        waves: [(18.0, 1.0 / 135.0, 0.4), (6.5, 1.0 / 52.0, 1.6), (2.2, 1.0 / 26.0, 0.2)],
         hill: (6.0, 1.0 / 130.0, 0.5),
+        path: &[(0.00, 1.30), (1.00, 1.10), (1.60, 0.40), (1.40, -0.40), (0.70, -0.90), (0.55, -0.25), (-0.15, 0.05), (-0.55, -0.75), (-1.30, -0.95), (-1.60, -0.20), (-1.25, 0.80), (-0.50, 1.20)],
         hill2: (1.6, 1.0 / 41.0, 2.2),
         ramps: &[(0.200, 15.0, 1.8), (0.457, 16.0, 1.9), (0.736, 15.0, 1.8)],
     },
@@ -188,8 +196,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2550.0,
         half: 7.0,
         bank: 30.0,
-        waves: [(14.0, 1.0 / 82.0, 1.9), (6.0, 1.0 / 36.0, 0.9), (2.0, 1.0 / 21.0, 2.7)],
         hill: (3.8, 1.0 / 100.0, 1.4),
+        path: &[(0.00, 1.45), (0.85, 1.40), (1.40, 0.90), (1.15, 0.20), (0.45, 0.00), (0.65, -0.55), (1.35, -0.75), (1.25, -1.30), (0.40, -1.45), (-0.40, -1.10), (-0.45, -0.35), (-1.20, -0.25), (-1.60, 0.40), (-1.20, 1.10), (-0.50, 1.30)],
         hill2: (1.1, 1.0 / 32.0, 0.1),
         ramps: &[(0.196, 14.0, 1.7), (0.455, 15.0, 1.9), (0.722, 15.0, 1.8)],
     },
@@ -199,8 +207,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2900.0,
         half: 7.8,
         bank: 28.0,
-        waves: [(20.0, 1.0 / 150.0, 2.5), (7.0, 1.0 / 58.0, 0.6), (2.4, 1.0 / 28.0, 1.7)],
         hill: (5.2, 1.0 / 150.0, 1.1),
+        path: &[(0.00, 0.90), (1.00, 0.85), (1.90, 0.55), (2.15, -0.10), (1.75, -0.75), (0.90, -0.85), (0.35, -1.25), (-0.55, -1.35), (-1.30, -0.90), (-1.95, -1.00), (-2.15, -0.30), (-1.90, 0.45), (-1.10, 0.85), (-0.50, 1.20)],
         hill2: (1.5, 1.0 / 45.0, 2.9),
         ramps: &[(0.214, 16.0, 1.9), (0.455, 18.0, 2.2), (0.710, 18.0, 2.2), (0.876, 14.0, 1.7)],
     },
@@ -210,8 +218,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2580.0,
         half: 7.1,
         bank: 33.0,
-        waves: [(21.0, 1.0 / 130.0, 0.5), (7.8, 1.0 / 46.0, 1.1), (2.5, 1.0 / 24.0, 2.2)],
         hill: (6.0, 1.0 / 135.0, 0.7),
+        path: &[(0.00, 1.50), (0.90, 1.50), (1.60, 1.00), (1.50, 0.30), (0.90, 0.15), (0.55, 0.65), (-0.05, 0.45), (-0.35, -0.20), (0.35, -0.60), (1.20, -0.55), (1.65, -1.15), (0.90, -1.55), (0.00, -1.30), (-0.65, -0.65), (-1.35, -0.85), (-1.60, -0.20), (-1.20, 0.60), (-1.60, 1.05), (-0.80, 1.30)],
         hill2: (1.5, 1.0 / 40.0, 0.4),
         ramps: &[(0.190, 15.0, 1.8), (0.470, 16.0, 1.9), (0.760, 15.0, 1.8)],
     },
@@ -221,8 +229,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2350.0,
         half: 7.4,
         bank: 28.0,
-        waves: [(11.0, 1.0 / 84.0, 0.3), (4.8, 1.0 / 38.0, 2.1), (1.8, 1.0 / 22.0, 0.9)],
         hill: (1.4, 1.0 / 85.0, 0.9),
+        path: &[(0.00, 1.10), (1.00, 1.20), (1.50, 0.70), (1.10, 0.20), (1.60, -0.30), (1.35, -1.05), (0.50, -1.25), (-0.20, -0.80), (-0.90, -1.20), (-1.50, -0.75), (-1.35, 0.00), (-1.65, 0.60), (-1.10, 1.15), (-0.40, 1.05)],
         hill2: (0.5, 1.0 / 29.0, 1.7),
         ramps: &[(0.200, 14.0, 1.7), (0.458, 15.0, 1.8), (0.735, 14.0, 1.7)],
     },
@@ -232,8 +240,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2750.0,
         half: 7.2,
         bank: 34.0,
-        waves: [(19.0, 1.0 / 110.0, 1.6), (7.0, 1.0 / 48.0, 0.4), (2.3, 1.0 / 25.0, 1.3)],
         hill: (5.8, 1.0 / 128.0, 1.2),
+        path: &[(0.00, 1.35), (0.75, 1.55), (1.45, 1.20), (1.15, 0.60), (1.65, 0.15), (1.45, -0.65), (0.75, -0.95), (0.55, -0.35), (-0.10, -0.45), (-0.35, -1.20), (-1.20, -1.35), (-1.65, -0.70), (-1.25, -0.10), (-1.60, 0.55), (-1.10, 1.25), (-0.45, 1.20)],
         hill2: (1.4, 1.0 / 38.0, 2.4),
         ramps: &[(0.195, 15.0, 1.8), (0.440, 16.0, 2.0), (0.700, 16.0, 2.0), (0.870, 14.0, 1.7)],
     },
@@ -243,8 +251,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2720.0,
         half: 7.8,
         bank: 25.0,
-        waves: [(20.0, 1.0 / 145.0, 2.3), (7.2, 1.0 / 52.0, 0.8), (2.4, 1.0 / 27.0, 2.8)],
         hill: (4.0, 1.0 / 125.0, 0.2),
+        path: &[(0.00, 0.85), (1.00, 0.90), (1.90, 0.65), (2.10, 0.00), (1.70, -0.60), (1.20, -0.40), (0.80, -1.05), (0.00, -1.35), (-0.80, -1.00), (-1.50, -1.20), (-2.00, -0.60), (-1.90, 0.25), (-1.20, 0.90), (-0.40, 0.95)],
         hill2: (1.1, 1.0 / 36.0, 1.1),
         ramps: &[(0.180, 16.0, 1.9), (0.420, 17.0, 2.1), (0.660, 16.0, 2.0), (0.850, 14.0, 1.7)],
     },
@@ -254,8 +262,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2420.0,
         half: 7.0,
         bank: 31.0,
-        waves: [(13.0, 1.0 / 90.0, 1.2), (6.2, 1.0 / 40.0, 2.6), (2.1, 1.0 / 23.0, 0.6)],
         hill: (3.2, 1.0 / 100.0, 1.8),
+        path: &[(0.00, 1.30), (0.90, 1.45), (1.55, 1.00), (1.30, 0.35), (0.55, 0.45), (0.15, -0.15), (0.90, -0.35), (1.55, -0.70), (1.25, -1.35), (0.35, -1.45), (-0.40, -1.00), (-1.10, -1.35), (-1.65, -0.80), (-1.35, -0.10), (-1.60, 0.55), (-1.00, 1.10), (-0.40, 1.05)],
         hill2: (0.9, 1.0 / 32.0, 0.5),
         ramps: &[(0.205, 14.0, 1.7), (0.465, 15.0, 1.9), (0.740, 14.0, 1.8)],
     },
@@ -265,8 +273,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2960.0,
         half: 7.6,
         bank: 27.0,
-        waves: [(22.0, 1.0 / 155.0, 2.9), (7.6, 1.0 / 60.0, 1.4), (2.5, 1.0 / 29.0, 0.3)],
         hill: (5.0, 1.0 / 146.0, 1.6),
+        path: &[(0.00, 1.00), (1.10, 1.00), (2.00, 0.75), (2.20, 0.05), (1.85, -0.55), (1.00, -0.55), (0.45, -1.00), (0.60, -1.55), (-0.25, -1.60), (-0.60, -0.95), (-1.30, -1.10), (-2.00, -0.75), (-2.15, -0.05), (-1.60, 0.75), (-0.80, 1.05), (-0.35, 0.95)],
         hill2: (1.6, 1.0 / 43.0, 0.8),
         ramps: &[(0.210, 16.0, 1.9), (0.460, 18.0, 2.1), (0.705, 17.0, 2.1), (0.875, 14.0, 1.7)],
     },
@@ -276,8 +284,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2260.0,
         half: 7.3,
         bank: 29.0,
-        waves: [(9.5, 1.0 / 75.0, 2.0), (4.4, 1.0 / 35.0, 0.6), (1.7, 1.0 / 21.0, 1.5)],
         hill: (1.1, 1.0 / 80.0, 1.3),
+        path: &[(0.00, 1.00), (0.90, 1.15), (1.45, 0.75), (1.10, 0.25), (1.55, -0.20), (1.30, -0.90), (0.55, -1.15), (-0.05, -0.75), (-0.75, -1.15), (-1.40, -0.85), (-1.30, -0.15), (-1.60, 0.45), (-1.10, 1.00), (-0.45, 0.85)],
         hill2: (0.4, 1.0 / 27.0, 2.2),
         ramps: &[(0.200, 14.0, 1.7), (0.470, 15.0, 1.8), (0.745, 14.0, 1.7)],
     },
@@ -287,8 +295,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2160.0,
         half: 7.0,
         bank: 32.0,
-        waves: [(12.0, 1.0 / 80.0, 1.4), (5.6, 1.0 / 36.0, 2.2), (2.0, 1.0 / 20.0, 0.1)],
         hill: (1.6, 1.0 / 90.0, 0.6),
+        path: &[(0.00, 0.90), (0.85, 1.05), (1.35, 0.55), (1.05, 0.05), (1.55, -0.25), (1.45, -0.95), (0.75, -1.20), (0.25, -0.75), (0.55, -0.15), (-0.10, -0.10), (-0.55, -0.85), (-1.25, -1.05), (-1.55, -0.40), (-1.15, 0.20), (-1.55, 0.75), (-0.85, 1.15), (-0.35, 0.85)],
         hill2: (0.55, 1.0 / 30.0, 1.9),
         ramps: &[(0.210, 13.0, 1.6), (0.480, 14.0, 1.8), (0.760, 13.0, 1.7)],
     },
@@ -298,8 +306,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2680.0,
         half: 7.9,
         bank: 23.0,
-        waves: [(21.0, 1.0 / 140.0, 1.3), (7.4, 1.0 / 56.0, 2.4), (2.4, 1.0 / 28.0, 1.1)],
         hill: (4.6, 1.0 / 120.0, 2.0),
+        path: &[(0.00, 0.85), (1.00, 0.85), (2.00, 0.70), (2.25, 0.10), (1.90, -0.60), (1.10, -0.75), (0.60, -1.15), (-0.20, -1.25), (-1.00, -0.85), (-1.75, -1.05), (-2.15, -0.45), (-2.00, 0.35), (-1.25, 0.85), (-0.50, 0.95)],
         hill2: (1.3, 1.0 / 39.0, 0.9),
         ramps: &[(0.185, 16.0, 1.9), (0.430, 17.0, 2.1), (0.680, 16.0, 2.0), (0.860, 14.0, 1.6)],
     },
@@ -309,8 +317,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2520.0,
         half: 7.5,
         bank: 27.0,
-        waves: [(14.0, 1.0 / 95.0, 0.7), (5.4, 1.0 / 42.0, 1.8), (1.9, 1.0 / 24.0, 2.5)],
         hill: (1.8, 1.0 / 95.0, 1.1),
+        path: &[(0.00, 1.15), (0.95, 1.20), (1.60, 0.75), (1.35, 0.15), (0.75, -0.05), (0.95, -0.75), (1.45, -1.15), (0.65, -1.40), (-0.10, -1.00), (-0.80, -1.30), (-1.50, -0.90), (-1.35, -0.15), (-1.65, 0.50), (-1.00, 1.15), (-0.40, 1.05)],
         hill2: (0.6, 1.0 / 31.0, 0.3),
         ramps: &[(0.200, 15.0, 1.8), (0.460, 16.0, 1.9), (0.735, 15.0, 1.8)],
     },
@@ -320,8 +328,8 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2480.0,
         half: 7.2,
         bank: 30.0,
-        waves: [(15.0, 1.0 / 100.0, 2.4), (6.0, 1.0 / 44.0, 0.5), (2.0, 1.0 / 25.0, 1.8)],
         hill: (2.2, 1.0 / 98.0, 1.5),
+        path: &[(0.00, 1.10), (0.90, 1.25), (1.50, 0.80), (1.20, 0.25), (0.50, 0.35), (0.10, -0.20), (0.85, -0.45), (1.50, -0.85), (1.05, -1.40), (0.15, -1.35), (-0.45, -0.85), (-1.15, -1.20), (-1.60, -0.55), (-1.25, 0.15), (-1.60, 0.75), (-0.90, 1.20), (-0.40, 1.00)],
         hill2: (0.7, 1.0 / 33.0, 2.6),
         ramps: &[(0.200, 14.0, 1.7), (0.460, 15.0, 1.8), (0.730, 15.0, 1.8)],
     },
@@ -331,12 +339,67 @@ const SPECS: [Spec; MAP_COUNT] = [
         length: 2840.0,
         half: 7.7,
         bank: 28.0,
-        waves: [(18.0, 1.0 / 125.0, 0.9), (6.8, 1.0 / 50.0, 2.0), (2.3, 1.0 / 26.0, 0.7)],
         hill: (3.4, 1.0 / 110.0, 0.4),
+        path: &[(0.00, 1.10), (1.10, 1.10), (2.00, 0.90), (2.25, 0.20), (1.95, -0.50), (1.20, -0.70), (0.55, -0.35), (0.05, -0.85), (0.50, -1.45), (-0.30, -1.60), (-1.10, -1.20), (-1.80, -1.35), (-2.10, -0.60), (-1.85, 0.30), (-1.20, 0.95), (-0.45, 0.95)],
         hill2: (1.0, 1.0 / 35.0, 1.4),
         ramps: &[(0.190, 15.0, 1.8), (0.440, 16.0, 2.0), (0.690, 16.0, 2.0), (0.865, 14.0, 1.7)],
     },
 ];
+
+type P2 = (f32, f32);
+
+fn mix2(a: P2, b: P2, t: f32) -> P2 {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+fn dist2(a: P2, b: P2) -> f32 {
+    ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
+}
+
+/// One sample of a closed centripetal Catmull-Rom spline segment p1..p2.
+fn cr_point(p0: P2, p1: P2, p2: P2, p3: P2, t: f32) -> P2 {
+    let knot = |a: P2, b: P2| dist2(a, b).max(1e-4).sqrt();
+    let t0 = 0.0f32;
+    let t1 = t0 + knot(p0, p1);
+    let t2 = t1 + knot(p1, p2);
+    let t3 = t2 + knot(p2, p3);
+    let tt = t1 + (t2 - t1) * t;
+    let a1 = mix2(p0, p1, (tt - t0) / (t1 - t0));
+    let a2 = mix2(p1, p2, (tt - t1) / (t2 - t1));
+    let a3 = mix2(p2, p3, (tt - t2) / (t3 - t2));
+    let b1 = mix2(a1, a2, (tt - t0) / (t2 - t0));
+    let b2 = mix2(a2, a3, (tt - t1) / (t3 - t1));
+    mix2(b1, b2, (tt - t1) / (t2 - t1))
+}
+
+fn cum_len(pts: &[P2]) -> (Vec<f32>, f32) {
+    let n = pts.len();
+    let mut cum = Vec::with_capacity(n + 1);
+    cum.push(0.0);
+    let mut acc = 0.0;
+    for i in 0..n {
+        acc += dist2(pts[i], pts[(i + 1) % n]);
+        cum.push(acc);
+    }
+    (cum, acc)
+}
+
+fn resample_closed(src: &[P2], cum: &[f32], total: f32, count: usize) -> Vec<P2> {
+    let n = src.len();
+    let mut out = Vec::with_capacity(count);
+    let mut j = 0usize;
+    for k in 0..count {
+        let target = k as f32 / count as f32 * total;
+        while j + 1 < n && cum[j + 1] < target {
+            j += 1;
+        }
+        let s0 = cum[j];
+        let s1 = cum[j + 1];
+        let t = if s1 > s0 { (target - s0) / (s1 - s0) } else { 0.0 };
+        out.push(mix2(src[j], src[(j + 1) % n], t.clamp(0.0, 1.0)));
+    }
+    out
+}
 
 impl Track {
     pub fn map(id: usize) -> Self {
@@ -348,16 +411,8 @@ impl Track {
             let k = (f * length / TAU).round().max(1.0);
             (a, k * TAU / length, p)
         };
-        let head = [(2.0, s.waves[0]), (3.0, s.waves[1]), (4.0, s.waves[2])];
-        let rho = head.map(|(mode, (amp, _, phase))| {
-            let norm = match mode as usize {
-                2 => amp / 22.0 * 0.20,
-                3 => amp / 8.0 * 0.11,
-                _ => amp / 2.6 * 0.05,
-            };
-            (norm, phase)
-        });
-        let mut t = Self {
+        let (px, pz, tx, tz, curv) = build_path(s.path, length);
+        let t = Self {
             id,
             name: s.name,
             tagline: s.tagline,
@@ -369,14 +424,15 @@ impl Track {
                 .map(|&(f, len, height)| Ramp { s0: f * length, len, height })
                 .collect(),
             theme: Theme::preset(id),
-            rho,
-            radius: 1.0,
-            arc: Vec::new(),
+            px,
+            pz,
+            tx,
+            tz,
+            curv,
             hill: periodic(s.hill),
             hill2: periodic(s.hill2),
             bank: s.bank,
         };
-        t.build_lut();
         t
     }
 
@@ -385,63 +441,13 @@ impl Track {
         Self::map(0)
     }
 
-    fn rho(&self, th: f32) -> (f32, f32, f32) {
-        let mut r = 1.0;
-        let mut dr = 0.0;
-        let mut ddr = 0.0;
-        for (i, &(a, p)) in self.rho.iter().enumerate() {
-            let k = (i + 2) as f32;
-            let (s, c) = (k * th + p).sin_cos();
-            r += a * c;
-            dr -= a * k * s;
-            ddr -= a * k * k * c;
-        }
-        (r, dr, ddr)
-    }
-
-    fn build_lut(&mut self) {
-        let unit = |th: f32| {
-            let r = self.rho(th).0;
-            let (s, c) = th.sin_cos();
-            (r * s, r * c)
-        };
-        let mut cum = Vec::with_capacity(LUT_N + 1);
-        cum.push(0.0);
-        let mut acc = 0.0;
-        let mut prev = unit(0.0);
-        for j in 1..=LUT_N {
-            let th = j as f32 * TAU / LUT_N as f32;
-            let p = unit(th);
-            let dx = p.0 - prev.0;
-            let dz = p.1 - prev.1;
-            acc += (dx * dx + dz * dz).sqrt();
-            cum.push(acc);
-            prev = p;
-        }
-        self.radius = self.length / acc;
-        for v in &mut cum {
-            *v *= self.radius;
-        }
-        cum[LUT_N] = self.length;
-        self.arc = cum;
-    }
-
-    /// Parameter angle for an arc-length position (wraps around the loop).
-    fn theta_at(&self, s: f32) -> f32 {
+    fn at(&self, s: f32) -> (usize, usize, f32, f32) {
         let s = s.rem_euclid(self.length);
-        let arc = &self.arc;
-        let (mut lo, mut hi) = (0usize, LUT_N);
-        while hi - lo > 1 {
-            let mid = (lo + hi) / 2;
-            if arc[mid] <= s {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let span = arc[hi] - arc[lo];
-        let t = if span > 0.0 { (s - arc[lo]) / span } else { 0.0 };
-        (lo as f32 + t) * TAU / LUT_N as f32
+        let f = s / self.length * LUT_N as f32;
+        let i0 = (f.floor() as usize) % LUT_N;
+        let i1 = (i0 + 1) % LUT_N;
+        let t = f - f.floor();
+        (i0, i1, t, s)
     }
 
     fn elev(&self, s: f32) -> f32 {
@@ -463,40 +469,31 @@ impl Track {
 
     /// World position of the centreline (without ramp offset).
     pub fn center(&self, s: f32) -> Vec3 {
-        let s = s.rem_euclid(self.length);
-        let th = self.theta_at(s);
-        let r = self.radius * self.rho(th).0;
-        let (sn, cs) = th.sin_cos();
-        Vec3::new(r * sn, self.elev(s), r * cs)
+        let (i0, i1, t, s) = self.at(s);
+        let x = self.px[i0] + (self.px[i1] - self.px[i0]) * t;
+        let z = self.pz[i0] + (self.pz[i1] - self.pz[i0]) * t;
+        Vec3::new(x, self.elev(s), z)
     }
 
     pub fn frame(&self, s: f32) -> Frame {
-        let s = s.rem_euclid(self.length);
-        let th = self.theta_at(s);
-        let (r, dr, ddr) = self.rho(th);
-        let (sn, cs) = th.sin_cos();
-        let a = dr * sn + r * cs;
-        let b = dr * cs - r * sn;
-        let w = (r * r + dr * dr).sqrt().max(1e-6);
-        let tx = a / w;
-        let tz = b / w;
+        let (i0, i1, t, s) = self.at(s);
+        let x = self.px[i0] + (self.px[i1] - self.px[i0]) * t;
+        let z = self.pz[i0] + (self.pz[i1] - self.pz[i0]) * t;
+        let htx = self.tx[i0] + (self.tx[i1] - self.tx[i0]) * t;
+        let htz = self.tz[i0] + (self.tz[i1] - self.tz[i0]) * t;
+        let hn = (htx * htx + htz * htz).sqrt().max(1e-6);
+        let (nx, nz) = (htx / hn, htz / hn);
         let dy = self.elev_d(s);
-        let tangent = Vec3::new(tx, dy, tz).normalize();
+        let tangent = Vec3::new(nx, dy, nz).normalize();
         let right0 = tangent.cross(WORLD_UP).normalize();
         let up0 = right0.cross(tangent).normalize();
-        // Signed curvature (positive = bends toward track-right) of the horizontal path.
-        let da = ddr * sn + 2.0 * dr * cs - r * sn;
-        let db = ddr * cs - 2.0 * dr * sn - r * cs;
-        let dw = dr * (r + ddr) / w;
-        let dtx = (da * w - a * dw) / (w * w);
-        let dtz = (db * w - b * dw) / (w * w);
-        let curvature = (dtx * -tz + dtz * tx) / (self.radius * w);
+        let curvature = self.curv[i0] + (self.curv[i1] - self.curv[i0]) * t;
         let bank = (curvature * self.bank).clamp(-0.22, 0.22);
         let (sb, cb) = bank.sin_cos();
         let right = right0 * cb - up0 * sb;
         let up = right0 * sb + up0 * cb;
         Frame {
-            pos: Vec3::new(self.radius * r * sn, self.elev(s), self.radius * r * cs),
+            pos: Vec3::new(x, self.elev(s), z),
             tangent,
             right,
             up,
@@ -510,6 +507,82 @@ impl Track {
         let f = self.frame(s);
         f.pos + f.right * d
     }
+}
+
+/// Builds the uniform arc-length centreline LUT from a closed control polygon.
+fn build_path(ctrl: &[P2], length: f32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
+    let n = ctrl.len();
+    // 1. centripetal Catmull-Rom through the control points
+    let mut raw: Vec<P2> = Vec::with_capacity(n * CR_SEG_SAMPLES);
+    for i in 0..n {
+        let p0 = ctrl[(i + n - 1) % n];
+        let p1 = ctrl[i];
+        let p2 = ctrl[(i + 1) % n];
+        let p3 = ctrl[(i + 2) % n];
+        for k in 0..CR_SEG_SAMPLES {
+            raw.push(cr_point(p0, p1, p2, p3, k as f32 / CR_SEG_SAMPLES as f32));
+        }
+    }
+    // 2. uniform resample + light Gaussian-like smoothing for drivable corners
+    let (rcum, rtotal) = cum_len(&raw);
+    let mut pts = resample_closed(&raw, &rcum, rtotal, SMOOTH_N);
+    let mut tmp = pts.clone();
+    for _ in 0..SMOOTH_PASSES {
+        for i in 0..SMOOTH_N {
+            let a = pts[(i + SMOOTH_N - 1) % SMOOTH_N];
+            let b = pts[i];
+            let c = pts[(i + 1) % SMOOTH_N];
+            tmp[i] = ((a.0 + 2.0 * b.0 + c.0) * 0.25, (a.1 + 2.0 * b.1 + c.1) * 0.25);
+        }
+        std::mem::swap(&mut pts, &mut tmp);
+    }
+    // 3. scale the loop so its perimeter matches the spec length, then sample LUT_N
+    //    with a C1 Catmull-Rom pass: linear interpolation of the coarse smoothed
+    //    polygon leaves 4-5 m kinks that make the road edges zigzag.
+    let (scum, stotal) = cum_len(&pts);
+    let scale = length / stotal.max(1e-3);
+    let mut lut = Vec::with_capacity(LUT_N);
+    let mut j = 0usize;
+    for k in 0..LUT_N {
+        let target = k as f32 / LUT_N as f32 * stotal;
+        while j + 1 < SMOOTH_N && scum[j + 1] < target {
+            j += 1;
+        }
+        let s0 = scum[j];
+        let s1 = scum[j + 1];
+        let t = if s1 > s0 { ((target - s0) / (s1 - s0)).clamp(0.0, 1.0) } else { 0.0 };
+        let n = SMOOTH_N;
+        let p = cr_point(pts[(j + n - 1) % n], pts[j], pts[(j + 1) % n], pts[(j + 2) % n], t);
+        lut.push((p.0 * scale, p.1 * scale));
+    }
+    let mut px = Vec::with_capacity(LUT_N);
+    let mut pz = Vec::with_capacity(LUT_N);
+    for p in &lut {
+        px.push(p.0);
+        pz.push(p.1);
+    }
+    // 4. horizontal tangents and signed curvature per sample
+    let mut tx = vec![0.0f32; LUT_N];
+    let mut tz = vec![0.0f32; LUT_N];
+    for i in 0..LUT_N {
+        let a = (i + LUT_N - 1) % LUT_N;
+        let b = (i + 1) % LUT_N;
+        let dx = px[b] - px[a];
+        let dz = pz[b] - pz[a];
+        let l = (dx * dx + dz * dz).sqrt().max(1e-6);
+        tx[i] = dx / l;
+        tz[i] = dz / l;
+    }
+    let ds = length / LUT_N as f32;
+    let mut curv = vec![0.0f32; LUT_N];
+    for i in 0..LUT_N {
+        let a = (i + LUT_N - 1) % LUT_N;
+        let b = (i + 1) % LUT_N;
+        let dtx = tx[b] - tx[a];
+        let dtz = tz[b] - tz[a];
+        curv[i] = (dtx * -tz[i] + dtz * tx[i]) / (2.0 * ds);
+    }
+    (px, pz, tx, tz, curv)
 }
 
 #[cfg(test)]
@@ -578,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn loop_never_self_intersects_and_has_drivable_curvature() {
+    fn loop_is_simple_and_has_drivable_curvature() {
         for id in 0..MAP_COUNT {
             let t = Track::map(id);
             let mut min_r = f32::INFINITY;
@@ -587,12 +660,66 @@ mod tests {
                 let k = t.frame(s).curvature.abs();
                 assert!(k.is_finite());
                 min_r = min_r.min(1.0 / k.max(1e-6));
-                // radius from origin must stay positive and bounded for a simple star-shaped loop
-                let p = t.center(s);
-                let r = (p.x * p.x + p.z * p.z).sqrt();
-                assert!(r > 200.0 && r < 700.0, "map {id} radius {r} at {s}");
             }
-            assert!(min_r > 100.0, "map {id} min curvature radius {min_r}");
+            assert!(min_r > 11.0, "map {id} min curvature radius {min_r}");
+            // separate passes of the loop (arc distance >= 400 m) never cross
+            let n = 256usize;
+            let pts: Vec<Vec3> = (0..n).map(|i| t.center(i as f32 / n as f32 * t.length)).collect();
+            let arc = t.length / n as f32;
+            let mut min_sep = f32::INFINITY;
+            for i in 0..n {
+                for j in (i + 1)..n {
+                    let mut da = (j - i) as f32 * arc;
+                    da = da.min(t.length - da);
+                    if da < 400.0 {
+                        continue;
+                    }
+                    let d = ((pts[i].x - pts[j].x).powi(2) + (pts[i].z - pts[j].z).powi(2)).sqrt();
+                    min_sep = min_sep.min(d);
+                }
+            }
+            assert!(min_sep > 30.0, "map {id} non-local clearance {min_sep}");
+        }
+    }
+
+    #[test]
+    fn maps_have_distinct_shapes() {
+        let n = 64usize;
+        let shapes: Vec<Vec<(f32, f32)>> = (0..MAP_COUNT)
+            .map(|id| {
+                let t = Track::map(id);
+                let mut pts: Vec<(f32, f32)> = (0..n)
+                    .map(|i| {
+                        let p = t.center(i as f32 / n as f32 * t.length);
+                        (p.x, p.z)
+                    })
+                    .collect();
+                let cx = pts.iter().map(|p| p.0).sum::<f32>() / n as f32;
+                let cz = pts.iter().map(|p| p.1).sum::<f32>() / n as f32;
+                for p in &mut pts {
+                    p.0 -= cx;
+                    p.1 -= cz;
+                }
+                pts
+            })
+            .collect();
+        for a in 0..MAP_COUNT {
+            for b in (a + 1)..MAP_COUNT {
+                let mut best = f32::INFINITY;
+                for rev in [false, true] {
+                    for shift in (0..n).step_by(2) {
+                        let mut acc = 0.0f32;
+                        for i in 0..n {
+                            let j = if rev { (n - i + shift) % n } else { (i + shift) % n };
+                            let dx = shapes[a][i].0 - shapes[b][j].0;
+                            let dz = shapes[a][i].1 - shapes[b][j].1;
+                            acc += dx * dx + dz * dz;
+                        }
+                        best = best.min((acc / n as f32).sqrt());
+                    }
+                }
+                assert!(best > 12.0, "maps {a} and {b} look alike (rms {best} m)");
+            }
         }
     }
 
