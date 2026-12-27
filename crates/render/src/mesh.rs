@@ -829,22 +829,22 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let (hw, hd) = (w * 0.5, dep * 0.5);
     let p = |x: f32, y: f32, z: f32| c + r * x + Vec3::Y * y + fw * z;
     m.quad_uv(
-        p(-hw, -h * 0.5, hd), p(hw, -h * 0.5, hd), p(hw, h * 0.5, hd), p(-hw, h * 0.5, hd),
+        p(-hw, 0.0, hd), p(hw, 0.0, hd), p(hw, h, hd), p(-hw, h, hd),
         fw, col, BUILDING_KIND,
         [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]],
     );
     m.quad_uv(
-        p(hw, -h * 0.5, -hd), p(-hw, -h * 0.5, -hd), p(-hw, h * 0.5, -hd), p(hw, h * 0.5, -hd),
+        p(hw, 0.0, -hd), p(-hw, 0.0, -hd), p(-hw, h, -hd), p(hw, h, -hd),
         -fw, col, BUILDING_KIND,
         [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]],
     );
     m.quad_uv(
-        p(hw, -h * 0.5, hd), p(hw, -h * 0.5, -hd), p(hw, h * 0.5, -hd), p(hw, h * 0.5, hd),
+        p(hw, 0.0, hd), p(hw, 0.0, -hd), p(hw, h, -hd), p(hw, h, hd),
         r, col, BUILDING_KIND,
         [[0.0, 0.0], [dep, 0.0], [dep, h], [0.0, h]],
     );
     m.quad_uv(
-        p(-hw, -h * 0.5, -hd), p(-hw, -h * 0.5, hd), p(-hw, h * 0.5, hd), p(-hw, h * 0.5, -hd),
+        p(-hw, 0.0, -hd), p(-hw, 0.0, hd), p(-hw, h, hd), p(-hw, h, -hd),
         -r, col, BUILDING_KIND,
         [[0.0, 0.0], [dep, 0.0], [dep, h], [0.0, h]],
     );
@@ -852,7 +852,7 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let roof = [col[0] * 0.32, col[1] * 0.32, col[2] * 0.4, 1.0];
     let top = base_y + h;
     m.quad(
-        p(-hw, h * 0.5, hd), p(hw, h * 0.5, hd), p(hw, h * 0.5, -hd), p(-hw, h * 0.5, -hd),
+        p(-hw, h, hd), p(hw, h, hd), p(hw, h, -hd), p(-hw, h, -hd),
         Vec3::Y, roof, 0.0, false,
     );
     // neon accent line along the road-facing top edge
@@ -860,8 +860,8 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let acc = accents[(seed as usize) % accents.len()];
     let sgn = if d > 0.0 { -1.0f32 } else { 1.0f32 };
     let fx = sgn * (hw + 0.06);
-    let y0 = h * 0.5 - 1.15;
-    let y1 = h * 0.5 - 0.8;
+    let y0 = h - 1.15;
+    let y1 = h - 0.8;
     m.quad_uv(
         p(fx, y0, -hd + 0.4), p(fx, y0, hd - 0.4), p(fx, y1, hd - 0.4), p(fx, y1, -hd + 0.4),
         sgn * r, acc, 1.0, [[0.0, 0.0], [dep, 0.0], [dep, 1.0], [0.0, 1.0]],
@@ -870,7 +870,7 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let cz = hd - 0.25;
     let cx = fx + sgn * 0.02;
     m.quad_uv(
-        p(cx - 0.14 * sgn, -h * 0.5 + 1.0, cz), p(cx + 0.14 * sgn, -h * 0.5 + 1.0, cz),
+        p(cx - 0.14 * sgn, 1.0, cz), p(cx + 0.14 * sgn, 1.0, cz),
         p(cx + 0.14 * sgn, y1, cz), p(cx - 0.14 * sgn, y1, cz),
         sgn * r, acc, 0.85,
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
@@ -1299,29 +1299,82 @@ fn crane(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, h: f32, th: &
     m.append(&l, &model, None);
 }
 
+/// Which sides of the road carry a raised shelf (`left`, `right`).
+fn shelf_sides(look: Look) -> (bool, bool) {
+    match look {
+        Look::Coast | Look::Harbor => (true, false),
+        Look::City | Look::Desert | Look::Hills | Look::Forest => (true, true),
+        Look::Snow | Look::Polar | Look::Coral | Look::Storm | Look::Crystal => (false, false),
+    }
+}
+
 fn shelf_shape(city: bool) -> &'static [(f32, f32)] {
     if city {
-        &[(0.0, 0.0), (1.8, -0.05), (2.6, 0.20), (10.2, 0.20), (11.4, 0.32), (58.0, 0.32), (61.0, -6.0)]
+        &[
+            (0.0, 0.0), (1.2, -0.05), (2.0, 0.14), (2.8, 0.24), (6.0, 0.24), (10.6, 0.26),
+            (11.4, 0.36), (24.0, 0.36), (38.0, 0.36), (52.0, 0.34), (58.0, 0.26),
+            (60.2, -1.4), (61.0, -6.0),
+        ]
     } else {
-        &[(0.0, 0.0), (1.8, -0.04), (4.0, 0.06), (9.0, 0.30), (18.0, 0.78), (32.0, 1.45), (50.0, 2.05), (72.0, 2.35), (92.0, 1.9), (100.0, -6.0)]
+        &[
+            (0.0, 0.0), (1.1, -0.04), (2.2, 0.0), (4.0, 0.08), (6.5, 0.18), (9.0, 0.32),
+            (13.0, 0.54), (18.0, 0.80), (25.0, 1.14), (32.0, 1.47), (41.0, 1.78),
+            (50.0, 2.06), (61.0, 2.26), (72.0, 2.35), (82.0, 2.18), (92.0, 1.90), (100.0, -6.0),
+        ]
     }
+}
+
+fn interp_shape(shape: &[(f32, f32)], x: f32) -> f32 {
+    if x <= shape[0].0 {
+        return shape[0].1;
+    }
+    let mut base = shape.last().unwrap().1;
+    for w in shape.windows(2) {
+        if x >= w[0].0 && x <= w[1].0 {
+            let t = ((x - w[0].0) / (w[1].0 - w[0].0)).clamp(0.0, 1.0);
+            base = w[0].1 + (w[1].1 - w[0].1) * t;
+            break;
+        }
+    }
+    base
+}
+
+/// Shelf profile height relative to the track frame, excluding rolling terrain.
+fn shelf_base(look: Look, extra: f32) -> f32 {
+    let city = matches!(look, Look::Coast | Look::City | Look::Harbor);
+    interp_shape(shelf_shape(city), extra.max(0.0))
 }
 
 /// Terrain height (relative to the track frame) on a shelf side, `extra` metres from the road edge.
 fn shelf_height(look: Look, extra: f32, s: f32, len: f32) -> f32 {
-    let city = matches!(look, Look::Coast | Look::City | Look::Harbor);
-    let shape = shelf_shape(city);
-    let mut base = shape.last().unwrap().1;
-    for w in shape.windows(2) {
-        let (x0, y0) = w[0];
-        let (x1, y1) = w[1];
-        if extra >= x0 && extra <= x1 {
-            let t = ((extra - x0) / (x1 - x0)).clamp(0.0, 1.0);
-            base = y0 + (y1 - y0) * t;
-            break;
-        }
+    shelf_base(look, extra) + terrain_roll(look, extra, s, len)
+}
+
+/// Usable shelf width (metres beyond the road edge) on `side` before the profile folds over
+/// inside a turn. Infinite on straight sections and the outside of every corner.
+fn shelf_cap(curv: f32, side: f32) -> f32 {
+    let k = (curv * side).max(0.0);
+    if k < 1e-5 {
+        f32::INFINITY
+    } else {
+        (0.80 / k - ROAD_HALF).max(0.4)
     }
-    base + terrain_roll(look, extra, s, len)
+}
+
+const NAT_SHALLOW: &[(f32, f32)] = &[
+    (0.0, 0.0), (1.2, -0.05), (2.2, -0.10), (3.2, -0.22), (5.0, -0.38), (7.0, -0.56),
+    (9.0, -0.78), (11.5, -1.05), (14.0, -1.45), (16.5, -1.85), (19.0, -2.30), (23.0, -3.80),
+    (28.0, -6.0),
+];
+
+const NAT_DEEP: &[(f32, f32)] = &[
+    (0.0, 0.0), (1.0, -0.06), (1.8, -0.12), (2.6, -0.26), (3.4, -0.42), (4.8, -0.75),
+    (6.0, -1.05), (7.2, -1.38), (8.4, -1.65), (9.4, -2.05), (10.5, -2.70), (11.5, -4.10),
+    (12.5, -6.0),
+];
+
+fn natural_drop(extra: f32, shallow: bool) -> f32 {
+    interp_shape(if shallow { NAT_SHALLOW } else { NAT_DEEP }, extra.max(0.0))
 }
 
 fn shelf_profile(half: f32, th: &Theme, city: bool, look: Look) -> Vec<(f32, f32, [f32; 4])> {
@@ -1335,11 +1388,16 @@ fn shelf_profile(half: f32, th: &Theme, city: bool, look: Look) -> Vec<(f32, f32
     let deep = c3(th.rock, 0.45);
     let shape = shelf_shape(city);
     if city {
-        let cols = [g0, g1, edge, mid, mid_d, ground, deep];
+        let _ = look;
+        let cols = [g0, g1, edge, g1, g1, g1, gm, mid, mid_d, ground, gm, mid_d, deep];
         shape.iter().enumerate().map(|(i, &(e, d))| (half + e, d, cols[i])).collect()
     } else {
-        let _ = look;
-        let cols = [g0, g1, merge(g1, gm, 0.35), gm, c3(mix3(th.ground, th.ground_hi, 0.30), 1.0), c3(mix3(th.ground, th.ground_hi, 0.62), 1.0), g1, c3(mix3(th.ground, th.ground_hi, 0.50), 1.0), gm, deep];
+        let cols = [
+            g0, g1, g1, merge(g1, gm, 0.3), merge(g1, gm, 0.6), gm, merge(gm, mid, 0.45), mid,
+            c3(mix3(th.ground, th.ground_hi, 0.60), 1.0), c3(mix3(th.ground, th.ground_hi, 0.72), 1.0),
+            c3(mix3(th.ground, th.ground_hi, 0.62), 1.0), g1, merge(g1, gm, 0.5), gm,
+            merge(gm, deep, 0.35), merge(gm, deep, 0.65), deep,
+        ];
         shape.iter().enumerate().map(|(i, &(e, d))| (half + e, d, cols[i])).collect()
     }
 }
@@ -1355,26 +1413,1331 @@ fn natural_profile(half: f32, th: &Theme, shallow: bool) -> Vec<(f32, f32, [f32;
     let rock_dark = c3(th.rock, 0.85);
     let deep = c3(th.rock, 0.5);
     if shallow {
-        vec![
-            (half, 0.0, sand),
-            (half + 2.2, -0.10, sand_mid),
-            (half + 5.0, -0.38, sand),
-            (half + 9.0, -0.78, sand_mid),
-            (half + 14.0, -1.45, sand),
-            (half + 19.0, -2.3, wet),
-            (half + 28.0, -6.0, deep),
-        ]
+        let cols = [sand, sand_mid, sand, sand_mid, sand, sand_mid, sand, sand_mid, sand, sand_mid, wet, wet, deep];
+        NAT_SHALLOW.iter().enumerate().map(|(i, &(e, d))| (half + e, d, cols[i])).collect()
     } else {
-        vec![
-            (half, 0.0, sand),
-            (half + 1.8, -0.12, sand_mid),
-            (half + 3.4, -0.42, sand),
-            (half + 6.0, -1.05, sand_mid),
-            (half + 8.4, -1.65, sand),
-            (half + 10.5, -2.7, wet),
-            (half + 12.5, -6.0, rock_dark),
-        ]
+        let cols = [sand, sand_mid, sand, sand_mid, sand, sand_mid, sand, sand_mid, sand, wet, wet, rock_dark, deep];
+        NAT_DEEP.iter().enumerate().map(|(i, &(e, d))| (half + e, d, cols[i])).collect()
     }
+}
+
+fn clear_of_track(track: &Track, x: f32, z: f32, margin: f32) -> bool {
+    (0..160).all(|i| {
+        let p = track.center(i as f32 / 160.0 * track.length);
+        let (dx, dz) = (p.x - x, p.z - z);
+        dx * dx + dz * dz > margin * margin
+    })
+}
+
+/// Like `clear_of_track`, but ignores track legs within 80 m of station `s`
+/// (a roadside landmark is supposed to sit next to its own stretch of road).
+fn clear_elsewhere(track: &Track, s: f32, x: f32, z: f32, margin: f32) -> bool {
+    let len = track.length;
+    (0..160).all(|k| {
+        let sk = k as f32 / 160.0 * len;
+        let ds = (sk - s).abs();
+        if ds.min(len - ds) < 80.0 {
+            return true;
+        }
+        let p = track.center(sk);
+        let (dx, dz) = (p.x - x, p.z - z);
+        dx * dx + dz * dz > margin * margin
+    })
+}
+
+fn put_local(m: &mut Mesh, l: &Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32) {
+    let model = frame_mat(f) * Mat4::from_translation(Vec3::new(d, base_y, 0.0));
+    m.append(l, &model, None);
+}
+
+fn gable_roof(l: &mut Mesh, cx: f32, cz: f32, w: f32, dep: f32, y: f32, rise: f32, col: [f32; 4], kind: f32) {
+    let (hw, hd) = (w * 0.5, dep * 0.5);
+    let l0 = Vec3::new(cx - hw, y, cz + hd);
+    let r0 = Vec3::new(cx + hw, y, cz + hd);
+    let l1 = Vec3::new(cx - hw, y, cz - hd);
+    let r1 = Vec3::new(cx + hw, y, cz - hd);
+    let t0 = Vec3::new(cx, y + rise, cz + hd);
+    let t1 = Vec3::new(cx, y + rise, cz - hd);
+    l.quad(l0, l1, t1, t0, Vec3::new(-rise, hw, 0.0), col, kind, false);
+    l.quad(r0, t0, t1, r1, Vec3::new(rise, hw, 0.0), col, kind, false);
+    l.tri(l0, t0, r0, Vec3::Z, col, kind, false);
+    l.tri(r1, t1, l1, Vec3::NEG_Z, col, kind, false);
+}
+
+struct Site {
+    f: virazh_sim::Frame,
+    s: f32,
+    side: f32,
+    extra: f32,
+    pos: Vec3,
+    ground: f32,
+}
+
+fn outer_side(f: &virazh_sim::Frame, fallback: f32) -> f32 {
+    if f.curvature > 0.002 {
+        -1.0
+    } else if f.curvature < -0.002 {
+        1.0
+    } else {
+        fallback
+    }
+}
+
+fn shelf_ground(look: Look, f: &virazh_sim::Frame, s: f32, len: f32, side: f32, extra: f32) -> Option<f32> {
+    let (ls, rs) = shelf_sides(look);
+    let ok = if side < 0.0 { ls } else { rs };
+    if ok && extra > 1.5 && extra < shelf_cap(f.curvature, side) - 1.5 {
+        Some(f.pos.y + shelf_height(look, extra, s, len))
+    } else {
+        None
+    }
+}
+
+fn pick_site(track: &Track, fracs: &[f32], extras: &[f32], radius: f32) -> Option<Site> {
+    let look = look_of(&track.theme);
+    for (fi, &frac) in fracs.iter().enumerate() {
+        let s = track.length * frac;
+        let f = track.frame(s);
+        let a = outer_side(&f, if fi % 2 == 0 { 1.0 } else { -1.0 });
+        for &side in &[a, -a] {
+            for &extra in extras {
+                if let Some(ground) = shelf_ground(look, &f, s, track.length, side, extra) {
+                    let p = f.pos + f.right * (side * (track.half_width + extra));
+                    if clear_elsewhere(track, s, p.x, p.z, radius) {
+                        return Some(Site { f, s, side, extra, pos: p, ground });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn pseudo_frame(p: Vec3) -> virazh_sim::Frame {
+    virazh_sim::Frame {
+        pos: Vec3::new(p.x, 0.0, p.z),
+        tangent: Vec3::Z,
+        right: Vec3::X,
+        up: Vec3::Y,
+        bank: 0.0,
+        curvature: 0.0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Track landmarks (original A8 maps, ids 11..22)
+// ---------------------------------------------------------------------------
+
+fn chalet(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, seed: u32, th: &Theme) {
+    let wood = c3(mix3([0.36, 0.23, 0.13], th.building[1], 0.25), 1.0);
+    let wood_d = c3([0.20, 0.13, 0.08], 1.0);
+    let plaster = c3(mix3([0.88, 0.84, 0.76], th.ground_hi, 0.2), 1.0);
+    let roof_col = c3([0.22, 0.15, 0.12], 1.0);
+    let snow = [0.88, 0.92, 0.98, 1.0];
+    let warm = c3([1.0, 0.82, 0.45], 1.0);
+    let mut l = Mesh::new();
+    let w = 7.0 + hash(seed) * 1.6;
+    let dep = 8.0 + hash(seed + 1) * 2.0;
+    l.box_at(Vec3::new(0.0, 1.0, 0.0), Vec3::new(w * 0.5 + 0.15, 1.0, dep * 0.5 + 0.15), c3(th.rock, 0.9), 0.0, false);
+    l.box_at(Vec3::new(0.0, 3.4, 0.0), Vec3::new(w * 0.5, 1.9, dep * 0.5), plaster, 0.0, false);
+    for y in [1.9f32, 3.0, 4.9] {
+        l.box_at(Vec3::new(w * 0.5 + 0.06, y, 0.0), Vec3::new(0.08, 0.12, dep * 0.5 + 0.06), wood, 0.0, false);
+        l.box_at(Vec3::new(-w * 0.5 - 0.06, y, 0.0), Vec3::new(0.08, 0.12, dep * 0.5 + 0.06), wood, 0.0, false);
+    }
+    let sgn = if d > 0.0 { -1.0f32 } else { 1.0f32 };
+    l.box_at(Vec3::new(sgn * (w * 0.5 + 0.75), 3.15, 0.0), Vec3::new(0.7, 0.12, dep * 0.42), wood, 0.0, false);
+    l.box_at(Vec3::new(sgn * (w * 0.5 + 1.38), 3.75, 0.0), Vec3::new(0.08, 0.45, dep * 0.42), wood, 0.0, false);
+    for k in 0..3 {
+        let z = (k as f32 - 1.0) * dep * 0.24;
+        l.box_at(Vec3::new(sgn * (w * 0.5 + 0.06), 3.55, z), Vec3::new(0.08, 0.55, 0.62), warm, 0.85, false);
+    }
+    l.box_at(Vec3::new(sgn * (w * 0.5 + 0.05), 1.15, 0.0), Vec3::new(0.07, 0.85, 0.6), wood_d, 0.0, false);
+    let (eave, rise) = (5.25, 2.6);
+    gable_roof(&mut l, 0.0, 0.0, w + 1.8, dep + 1.6, eave, rise, roof_col, 0.0);
+    gable_roof(&mut l, 0.0, 0.0, w + 0.2, dep + 1.1, eave + 0.45, rise - 0.35, snow, 0.0);
+    l.box_at(Vec3::new(w * 0.22, eave + rise * 0.65, -dep * 0.22), Vec3::new(0.42, 1.35, 0.42), c3(th.rock, 0.85), 0.0, false);
+    l.box_at(Vec3::new(w * 0.22, eave + rise * 0.65 + 1.38, -dep * 0.22), Vec3::new(0.55, 0.14, 0.55), snow, 0.0, false);
+    put_local(m, &l, f, d, base_y);
+}
+
+fn alps_chalets(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    let snow = [0.86, 0.90, 0.97, 1.0];
+    for i in 0..8u32 {
+        let s = len * (i as f32 + 0.25 + hash(i * 7 + 5) * 0.5) / 8.0;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { -1.0 } else { 1.0 });
+        let extra = 24.0 + hash(i * 11 + 2) * 16.0;
+        let d = side * (half + extra);
+        let p = f.pos + f.right * d;
+        if !clear_of_track(track, p.x, p.z, 17.0) {
+            continue;
+        }
+        let base_y = f.pos.y + 0.55;
+        blob(
+            m,
+            Vec3::new(p.x, base_y - 8.2, p.z),
+            17.0 + hash(i * 3 + 1) * 5.0,
+            8.8,
+            17.0 + hash(i * 5 + 3) * 5.0,
+            i * 13 + 2,
+            c3(mix3(th.rock, th.ground, 0.45), 0.95),
+            snow,
+            ROCK_KIND,
+            0.25,
+        );
+        chalet(m, &f, d, base_y, i * 17 + 3, th);
+    }
+}
+
+fn sagrada(m: &mut Mesh, base: Vec3, th: &Theme) {
+    let stone = c3(mix3([0.70, 0.55, 0.36], th.rock_hi, 0.3), 1.04);
+    let stone_d = c3(mix3([0.52, 0.40, 0.27], th.rock, 0.35), 0.95);
+    let gold = c3([1.0, 0.8, 0.3], 1.0);
+    let warm = [1.0, 0.86, 0.55, 1.0];
+    m.box_at(base + Vec3::new(0.0, 8.0, 0.0), Vec3::new(13.0, 8.0, 21.0), stone_d, 0.0, false);
+    m.box_at(base + Vec3::new(0.0, 16.6, 0.0), Vec3::new(13.8, 0.8, 21.8), stone, 0.0, false);
+    tube(m, base + Vec3::Y * 3.0, base + Vec3::Y * 16.5, 9.5, 8.0, stone_d, stone, 10, 0.0, 0.0);
+    let towers: [(f32, f32, f32, f32); 12] = [
+        (-13.0, 19.0, 74.0, 3.1),
+        (13.0, 19.0, 80.0, 3.1),
+        (-13.0, 6.0, 92.0, 3.4),
+        (13.0, 6.0, 98.0, 3.4),
+        (-13.0, -7.0, 86.0, 3.2),
+        (13.0, -7.0, 90.0, 3.2),
+        (-13.0, -19.0, 70.0, 2.9),
+        (13.0, -19.0, 76.0, 2.9),
+        (0.0, 21.0, 108.0, 4.0),
+        (0.0, 9.0, 114.0, 4.2),
+        (0.0, -4.0, 104.0, 4.0),
+        (0.0, -16.0, 88.0, 3.4),
+    ];
+    for (k, &(x, z, h, r)) in towers.iter().enumerate() {
+        let b = base + Vec3::new(x, 0.0, z);
+        let shade = if k % 2 == 0 { stone } else { stone_d };
+        let knot = h * (0.55 + hash(k as u32 + 3) * 0.05);
+        m.box_at(b + Vec3::Y * (knot * 0.5), Vec3::new(r, knot * 0.5, r), shade, 0.0, false);
+        tube(m, b + Vec3::Y * knot, b + Vec3::Y * (h - 18.0), r * 1.04, r * 0.82, shade, stone, 8, 0.0, 0.0);
+        for j in 0..3 {
+            let yy = knot + (h - 18.0 - knot) * (0.35 + j as f32 * 0.22);
+            let w = r * 1.2;
+            m.box_at(b + Vec3::new(0.0, yy, w), Vec3::new(r * 0.42, 1.1, 0.12), stone_d, 0.0, false);
+            m.box_at(b + Vec3::new(0.0, yy, -w), Vec3::new(r * 0.42, 1.1, 0.12), stone_d, 0.0, false);
+            m.box_at(b + Vec3::new(w, yy, 0.0), Vec3::new(0.12, 1.1, r * 0.42), stone_d, 0.0, false);
+            m.box_at(b + Vec3::new(-w, yy, 0.0), Vec3::new(0.12, 1.1, r * 0.42), stone_d, 0.0, false);
+        }
+        cone(m, b + Vec3::Y * (h - 18.0), r * 0.95, 18.0, stone, 8);
+        m.box_at(b + Vec3::Y * (h + 1.2), Vec3::new(0.28, 1.4, 0.28), warm, 1.0, false);
+        m.box_at(b + Vec3::Y * (h + 1.6), Vec3::new(1.1, 0.2, 0.2), gold, 0.9, false);
+        m.box_at(b + Vec3::Y * (h + 1.6), Vec3::new(0.2, 0.2, 1.1), gold, 0.9, false);
+    }
+    for k in 0..5 {
+        let z = (k as f32 - 2.0) * 8.0;
+        m.box_at(base + Vec3::new(13.1, 4.0, z), Vec3::new(0.12, 4.6, 1.6), warm, 0.55, false);
+        m.box_at(base + Vec3::new(-13.1, 4.0, z), Vec3::new(0.12, 4.6, 1.6), warm, 0.55, false);
+    }
+}
+
+fn great_wall(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    let stone = c3(mix3([0.58, 0.56, 0.48], th.rock_hi, 0.25), 1.0);
+    let stone_d = c3([0.42, 0.41, 0.36], 1.0);
+    let roof = c3(mix3([0.16, 0.25, 0.20], th.building[1], 0.3), 1.0);
+    let red = c3([0.82, 0.14, 0.1], 1.0);
+    let seg = 4.0f32;
+    for &(a, b) in &[(0.12f32, 0.44f32), (0.58, 0.90)] {
+        let s0 = len * a;
+        let s1 = len * b;
+        let f_mid = track.frame((s0 + s1) * 0.5);
+        let side = outer_side(&f_mid, -1.0);
+        let n = ((s1 - s0) / seg).ceil() as u32;
+        for i in 0..n {
+            let s = s0 + i as f32 * seg;
+            let f = track.frame(s);
+            let extra = 30.0 + (s * 0.012).sin() * 3.5;
+            let d = side * (half + extra);
+            let p = f.pos + f.right * d;
+            if !clear_of_track(track, p.x, p.z, 11.0) {
+                continue;
+            }
+            let gy = f.pos.y + shelf_height(Look::Hills, extra, s, len);
+            let base_rel = gy - f.pos.y;
+            let mut l = Mesh::new();
+            l.box_at(Vec3::new(0.0, 2.3, 0.0), Vec3::new(1.7, 3.5, seg * 0.56), stone, 0.0, false);
+            for k in 0..2 {
+                let zz = (k as f32 - 0.5) * seg * 0.42;
+                l.box_at(Vec3::new(-1.15, 6.3, zz), Vec3::new(0.62, 0.55, 0.55), stone_d, 0.0, false);
+                l.box_at(Vec3::new(1.15, 6.3, zz), Vec3::new(0.62, 0.55, 0.55), stone_d, 0.0, false);
+            }
+            // stepped walkway hint on top
+            l.box_at(Vec3::new(0.0, 5.95, 0.0), Vec3::new(0.85, 0.18, seg * 0.55), stone_d, 0.0, false);
+            if i % 11 == 0 {
+                l.box_at(Vec3::new(0.0, 4.6, 0.0), Vec3::new(3.0, 4.6, 3.0), stone, 0.0, false);
+                l.box_at(Vec3::new(0.0, 9.5, 0.0), Vec3::new(3.3, 0.5, 3.3), stone_d, 0.0, false);
+                l.box_at(Vec3::new(0.0, 10.6, 0.0), Vec3::new(2.6, 1.3, 2.6), stone, 0.0, false);
+                for sx in [-2.7f32, 2.7] {
+                    for sz in [-2.7f32, 2.7] {
+                        l.box_at(Vec3::new(sx, 12.3, sz), Vec3::new(0.35, 0.45, 0.35), stone_d, 0.0, false);
+                    }
+                }
+                // dark arched window slits on tower faces
+                for sgn in [-1.0f32, 1.0] {
+                    l.box_at(Vec3::new(sgn * 3.03, 5.0, 0.0), Vec3::new(0.06, 1.7, 0.7), c3([0.07, 0.07, 0.08], 1.0), 0.0, false);
+                    l.box_at(Vec3::new(0.0, 5.0, sgn * 3.03), Vec3::new(0.7, 1.7, 0.06), c3([0.07, 0.07, 0.08], 1.0), 0.0, false);
+                }
+                gable_roof(&mut l, 0.0, 0.0, 6.4, 6.4, 11.95, 2.3, roof, 0.0);
+                l.box_at(Vec3::new(0.0, 16.0, 0.0), Vec3::new(0.07, 2.2, 0.07), stone_d, 0.0, false);
+                l.box_at(Vec3::new(0.7, 17.4, 0.0), Vec3::new(0.65, 0.42, 0.04), red, 0.2, false);
+            }
+            put_local(m, &l, &f, d, base_rel);
+        }
+    }
+}
+
+fn dubai_towers(m: &mut Mesh, track: &Track, th: &Theme) {
+    let glass_cols = [
+        c3(mix3(th.building[0], [0.42, 0.58, 0.78], 0.6), 1.0),
+        c3(mix3(th.building[1], [0.62, 0.68, 0.76], 0.5), 1.0),
+        c3(mix3(th.building[2], [0.50, 0.55, 0.72], 0.55), 1.0),
+        c3(mix3(th.accent, [0.85, 0.72, 0.45], 0.6), 1.0),
+    ];
+    let gold = c3(mix3(th.accent, [1.0, 0.8, 0.35], 0.5), 1.0);
+    // main supertall cluster
+    if let Some(site) = pick_site(track, &[0.42, 0.66, 0.24, 0.84], &[44.0, 36.0, 52.0], 46.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let ff = pseudo_frame(base);
+        // Burj-style stepped needle
+        let tiers: [(f32, f32, [f32; 3]); 6] = [
+            (16.0, 28.0, [0.52, 0.64, 0.80]),
+            (13.2, 34.0, [0.58, 0.70, 0.84]),
+            (10.6, 38.0, [0.64, 0.76, 0.88]),
+            (8.0, 34.0, [0.70, 0.80, 0.90]),
+            (5.4, 24.0, [0.76, 0.84, 0.92]),
+            (3.2, 16.0, [0.84, 0.90, 0.96]),
+        ];
+        let mut y = 0.0f32;
+        for (r, h, col) in tiers {
+            let c = c3(col, 1.0);
+            tube(m, base + Vec3::Y * y, base + Vec3::Y * (y + h), r, r * 0.90, c, c, 12, GLASS_KIND, 0.0);
+            y += h;
+        }
+        tube(m, base + Vec3::Y * y, base + Vec3::Y * (y + 30.0), 1.3, 0.16, c3([0.82, 0.88, 0.95], 1.0), gold, 8, 0.0, 0.0);
+        m.box_at(base + Vec3::Y * (y + 30.3), Vec3::new(0.45, 0.45, 0.45), c3([1.0, 0.32, 0.25], 1.0), 1.0, false);
+        // surrounding supertall towers
+        for k in 0..7u32 {
+            let ang = k as f32 / 7.0 * TAU_2 + 0.4;
+            let rad = 22.0 + hash(k * 7 + 1) * 11.0;
+            let dx = ang.cos() * rad;
+            let dz = ang.sin() * rad;
+            let w = 8.0 + hash(k * 5 + 2) * 5.5;
+            let dep = 8.0 + hash(k * 11 + 3) * 5.0;
+            let h = if k == 0 { 152.0 } else { 76.0 + hash(k * 13 + 4) * 72.0 };
+            let col = glass_cols[(k as usize + 1) % glass_cols.len()];
+            let mut f2 = ff;
+            f2.pos = ff.pos + Vec3::new(dx, 0.0, dz);
+            let d = if dx.abs() > 0.5 { -dx.signum() * hash(k * 3 + 5) * 4.0 } else { 0.0 };
+            building(m, &f2, d, base.y, w, dep, h, col, k * 17 + 3, th);
+            // crown + beacon on tall ones
+            let top = f2.pos + Vec3::new(d, base.y + h, 0.0);
+            if h > 100.0 {
+                m.box_at(top + Vec3::Y * 3.0, Vec3::new(0.18, 3.0, 0.18), gold, 0.0, false);
+                m.box_at(top + Vec3::Y * 6.2, Vec3::new(0.3, 0.3, 0.3), c3([1.0, 0.3, 0.22], 1.0), 1.0, false);
+            }
+        }
+    }
+    // satellite cluster further along the lap
+    if let Some(site) = pick_site(track, &[0.70, 0.30, 0.86, 0.12], &[28.0, 36.0, 44.0], 26.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        for k in 0..4u32 {
+            let ang = k as f32 / 4.0 * TAU_2 + 0.9;
+            let rad = if k == 0 { 0.0 } else { 12.0 + hash(k * 7 + 2) * 7.0 };
+            let f2 = pseudo_frame(base + Vec3::new(ang.cos() * rad, 0.0, ang.sin() * rad));
+            let h = if k == 0 { 104.0 } else { 48.0 + hash(k * 9 + 4) * 46.0 };
+            let w = 7.5 + hash(k * 5 + 1) * 4.0;
+            let dep = 7.5 + hash(k * 3 + 6) * 4.0;
+            let col = glass_cols[k as usize % glass_cols.len()];
+            building(m, &f2, 0.0, base.y, w, dep, h, col, k * 23 + 7, th);
+        }
+    }
+}
+
+fn guiana_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    // Ariane-style rocket on a launch pad
+    if let Some(site) = pick_site(track, &[0.36, 0.6, 0.2, 0.8], &[30.0, 38.0, 44.0], 34.0) {
+        let b = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        m.box_at(b + Vec3::new(0.0, 0.8, 0.0), Vec3::new(11.0, 0.8, 11.0), c3([0.52, 0.53, 0.55], 1.0), 0.0, false);
+        m.box_at(b + Vec3::Y * 1.65, Vec3::new(4.4, 0.08, 4.4), c3([0.08, 0.08, 0.1], 1.0), 0.0, false);
+        let steel = c3([0.42, 0.45, 0.5], 1.0);
+        let (gx, gz) = (-7.5f32, 2.5f32);
+        for (ox, oz) in [(-1.3f32, -1.3f32), (1.3, -1.3), (-1.3, 1.3), (1.3, 1.3)] {
+            let p0 = b + Vec3::new(gx + ox, 1.6, gz + oz);
+            tube(m, p0, p0 + Vec3::Y * 34.0, 0.24, 0.18, steel, steel, 5, 0.0, 0.0);
+        }
+        for k in 0..7 {
+            let c = b + Vec3::new(gx, 4.5 + k as f32 * 4.8, gz);
+            m.box_at(c + Vec3::new(0.0, 0.0, 1.3), Vec3::new(1.45, 0.14, 0.14), steel, 0.0, false);
+            m.box_at(c + Vec3::new(0.0, 0.0, -1.3), Vec3::new(1.45, 0.14, 0.14), steel, 0.0, false);
+            m.box_at(c + Vec3::new(1.3, 0.0, 0.0), Vec3::new(0.14, 0.14, 1.45), steel, 0.0, false);
+            m.box_at(c + Vec3::new(-1.3, 0.0, 0.0), Vec3::new(0.14, 0.14, 1.45), steel, 0.0, false);
+        }
+        m.box_at(b + Vec3::new(gx + 3.4, 24.0, gz - 1.2), Vec3::new(2.0, 0.35, 0.5), steel, 0.0, false);
+        let white = c3([0.93, 0.94, 0.96], 1.0);
+        let grey = c3([0.68, 0.70, 0.74], 1.0);
+        let orange = c3([0.93, 0.48, 0.16], 1.0);
+        let r0 = b + Vec3::new(0.0, 2.2, 0.0);
+        tube(m, r0, r0 + Vec3::Y * 9.0, 1.5, 2.6, grey, white, 10, 0.0, 0.05);
+        tube(m, r0 + Vec3::Y * 9.0, r0 + Vec3::Y * 36.0, 2.6, 2.6, white, white, 10, 0.0, 0.04);
+        for (yy, cc) in [(13.0f32, grey), (18.0, c3([0.86, 0.87, 0.9], 1.0)), (23.0, grey)] {
+            tube(m, r0 + Vec3::Y * yy, r0 + Vec3::Y * (yy + 0.9), 2.72, 2.72, cc, cc, 10, 0.0, 0.0);
+        }
+        tube(m, r0 + Vec3::Y * 36.0, r0 + Vec3::Y * 43.0, 2.9, 2.7, white, white, 10, 0.0, 0.08);
+        cone(m, r0 + Vec3::Y * 43.0, 2.68, 7.0, white, 10);
+        for sx in [-1.0f32, 1.0] {
+            let bp = b + Vec3::new(sx * 3.4, 2.0, 0.0);
+            tube(m, bp, bp + Vec3::Y * 26.0, 1.15, 1.15, white, white, 8, 0.0, 0.0);
+            cone(m, bp + Vec3::Y * 26.0, 1.15, 4.2, orange, 8);
+        }
+        m.box_at(r0 + Vec3::Y * 50.2, Vec3::new(0.16, 0.16, 0.16), c3([1.0, 0.25, 0.2], 1.0), 1.0, false);
+    }
+    // Stone bastion fort
+    if let Some(site) = pick_site(track, &[0.62, 0.24, 0.82, 0.44], &[26.0, 34.0, 42.0], 28.0) {
+        let stone = c3(mix3([0.55, 0.53, 0.48], th.rock, 0.3), 1.0);
+        let stone_d = c3([0.38, 0.37, 0.34], 1.0);
+        let roof = c3([0.30, 0.18, 0.12], 1.0);
+        let dark = c3([0.08, 0.07, 0.07], 1.0);
+        let mut l = Mesh::new();
+        for (cx, cz, hx, hz) in [(0.0f32, -11.0f32, 11.0f32, 1.3f32), (0.0, 11.0, 11.0, 1.3), (-11.0, 0.0, 1.3, 11.0), (11.0, 0.0, 1.3, 11.0)] {
+            l.box_at(Vec3::new(cx, 3.6, cz), Vec3::new(hx, 3.6, hz), stone, 0.0, false);
+        }
+        for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            l.box_at(Vec3::new(sx * 11.5, 4.6, sz * 11.5), Vec3::new(3.0, 4.6, 3.0), stone_d, 0.0, false);
+            l.box_at(Vec3::new(sx * 11.5, 9.6, sz * 11.5), Vec3::new(3.4, 0.5, 3.4), stone, 0.0, false);
+            gable_roof(&mut l, sx * 11.5, sz * 11.5, 5.2, 5.2, 10.1, 1.9, roof, 0.0);
+        }
+        l.box_at(Vec3::new(0.0, 6.2, 0.0), Vec3::new(5.4, 6.2, 5.4), stone, 0.0, false);
+        gable_roof(&mut l, 0.0, 0.0, 12.6, 12.6, 12.4, 3.4, roof, 0.0);
+        l.box_at(Vec3::new(0.0, 18.5, 0.0), Vec3::new(0.1, 3.0, 0.1), c3([0.3, 0.3, 0.32], 1.0), 0.0, false);
+        l.box_at(Vec3::new(1.1, 20.4, 0.0), Vec3::new(1.0, 0.55, 0.05), c3(th.accent, 1.0), 0.3, false);
+        let sgn = if site.side > 0.0 { -1.0f32 } else { 1.0 };
+        l.box_at(Vec3::new(sgn * 12.6, 4.4, 0.0), Vec3::new(1.5, 4.4, 3.2), stone_d, 0.0, false);
+        l.box_at(Vec3::new(sgn * 13.2, 2.0, 0.0), Vec3::new(0.6, 2.0, 1.5), dark, 0.0, false);
+        for k in -4..=4 {
+            let x = k as f32 * 2.6;
+            l.box_at(Vec3::new(x, 7.85, -11.0), Vec3::new(0.75, 0.65, 0.8), stone_d, 0.0, false);
+            l.box_at(Vec3::new(x, 7.85, 11.0), Vec3::new(0.75, 0.65, 0.8), stone_d, 0.0, false);
+            l.box_at(Vec3::new(-11.0, 7.85, x), Vec3::new(0.8, 0.65, 0.75), stone_d, 0.0, false);
+            l.box_at(Vec3::new(11.0, 7.85, x), Vec3::new(0.8, 0.65, 0.75), stone_d, 0.0, false);
+        }
+        put_local(m, &l, &site.f, site.side * (track.half_width + site.extra), site.ground - site.f.pos.y);
+    }
+}
+
+fn iceland_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    let steam = [0.88, 0.94, 0.98, 1.0];
+    let hot = c3([0.55, 0.92, 1.0], 1.0);
+    for (i, &frac) in [0.14f32, 0.34, 0.55, 0.74, 0.90].iter().enumerate() {
+        let i = i as u32;
+        let s = len * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { 1.0 } else { -1.0 });
+        let extra = 24.0 + hash(i * 7 + 3) * 16.0;
+        let p = f.pos + f.right * (side * (half + extra));
+        if !clear_of_track(track, p.x, p.z, 16.0) {
+            continue;
+        }
+        let top = f.pos.y - 6.0 + 8.6;
+        cliff(m, Vec3::new(p.x, -6.0, p.z), 13.0 + hash(i * 3 + 1) * 4.0, 9.4, i * 17 + 4, th, false);
+        let gh = 1.4 + hash(i * 5 + 2) * 1.6;
+        let gbase = Vec3::new(p.x, top - 0.3, p.z);
+        tube(m, gbase, gbase + Vec3::Y * 2.0, 4.2, 1.1, c3(th.rock, 0.85), c3(mix3(th.rock_hi, [0.7, 0.78, 0.85], 0.4), 1.0), 10, ROCK_KIND, 0.0);
+        tube(m, gbase + Vec3::Y * 2.0, gbase + Vec3::Y * 2.15, 0.95, 0.85, hot, hot, 10, 1.0, 0.0);
+        let h1 = 7.0 + gh * 7.0 + if i == 1 { 12.0 } else { 0.0 };
+        tube(m, gbase + Vec3::Y * 2.1, gbase + Vec3::Y * (2.1 + h1 * 0.55), 0.7, 1.6, c3([0.86, 0.95, 1.0], 1.0), steam, 8, 0.45, 0.25);
+        blob(m, gbase + Vec3::Y * (2.1 + h1 * 0.72), 2.4 + gh, 2.2 + gh * 0.6, 2.4 + gh, i * 31 + 7, steam, [0.96, 0.98, 1.0, 1.0], 0.0, 0.45);
+        blob(m, gbase + Vec3::Y * (2.1 + h1), 1.6 + gh * 0.5, 1.4 + gh * 0.4, 1.6 + gh * 0.5, i * 37 + 9, steam, [0.96, 0.98, 1.0, 1.0], 0.0, 0.4);
+        for k in 0..5u32 {
+            let ang = hash(i * 13 + k * 7 + 2) * TAU_2;
+            let rad = 5.5 + hash(i * 17 + k * 5 + 1) * 5.0;
+            let ib = Vec3::new(p.x + ang.cos() * rad, top - 0.4, p.z + ang.sin() * rad);
+            let ih = 4.0 + hash(i * 19 + k * 3 + 4) * 9.0;
+            let r = 1.0 + hash(i * 23 + k + 5) * 1.4;
+            tube(m, ib, ib + Vec3::Y * ih, r, r * 0.18, c3([0.62, 0.84, 1.0], 1.0), c3([0.86, 0.96, 1.0], 1.0), 6, GLASS_KIND, 0.0);
+        }
+    }
+}
+
+fn london_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let half = track.half_width;
+    // Big Ben clock tower
+    if let Some(site) = pick_site(track, &[0.34, 0.58, 0.18, 0.82], &[26.0, 34.0, 42.0], 22.0) {
+        let stone = c3(mix3([0.66, 0.58, 0.42], th.rock_hi, 0.25), 1.0);
+        let stone_d = c3(mix3([0.50, 0.44, 0.33], th.rock, 0.2), 1.0);
+        let roof = c3([0.16, 0.20, 0.24], 1.0);
+        let gold = c3([0.95, 0.78, 0.32], 1.0);
+        let face = c3([1.0, 0.96, 0.82], 1.0);
+        let glass = c3([0.16, 0.18, 0.22], 1.0);
+        let mut l = Mesh::new();
+        l.box_at(Vec3::new(0.0, 2.0, 0.0), Vec3::new(6.4, 2.0, 6.4), stone_d, 0.0, false);
+        l.box_at(Vec3::new(0.0, 29.0, 0.0), Vec3::new(4.7, 27.0, 4.7), stone, 0.0, false);
+        for sx in [-1.0f32, 1.0] {
+            for sz in [-1.0f32, 1.0] {
+                l.box_at(Vec3::new(sx * 4.85, 29.0, sz * 4.85), Vec3::new(0.45, 27.0, 0.45), stone_d, 0.0, false);
+            }
+        }
+        for y in [20.0f32, 38.0, 54.5] {
+            l.box_at(Vec3::new(0.0, y, 0.0), Vec3::new(5.1, 0.35, 5.1), stone_d, 0.0, false);
+        }
+        for y in [10.0f32, 16.0, 26.0, 32.0, 44.0, 49.0] {
+            for z in [-4.78f32, 4.78] {
+                l.box_at(Vec3::new(0.0, y, z), Vec3::new(0.42, 2.1, 0.06), if y > 40.0 { face } else { glass }, if y > 40.0 { 0.35 } else { 0.0 }, false);
+            }
+            for x in [-4.78f32, 4.78] {
+                l.box_at(Vec3::new(x, y, 0.0), Vec3::new(0.06, 2.1, 0.42), if y > 40.0 { face } else { glass }, if y > 40.0 { 0.35 } else { 0.0 }, false);
+            }
+        }
+        // clock stage
+        l.box_at(Vec3::new(0.0, 62.0, 0.0), Vec3::new(5.4, 6.0, 5.4), stone_d, 0.0, false);
+        for sgn in [-1.0f32, 1.0] {
+            l.box_at(Vec3::new(sgn * 5.5, 62.0, 0.0), Vec3::new(0.1, 3.1, 3.1), gold, 0.15, false);
+            l.box_at(Vec3::new(sgn * 5.62, 62.0, 0.0), Vec3::new(0.08, 2.65, 2.65), face, 0.72, false);
+            l.box_at(Vec3::new(sgn * 5.72, 62.4, 0.0), Vec3::new(0.04, 1.7, 0.14), glass, 0.0, false);
+            l.box_at(Vec3::new(sgn * 5.72, 62.0, 0.9), Vec3::new(0.04, 0.14, 1.35), glass, 0.0, false);
+            l.box_at(Vec3::new(0.0, 62.0, sgn * 5.5), Vec3::new(3.1, 3.1, 0.1), gold, 0.15, false);
+            l.box_at(Vec3::new(0.0, 62.0, sgn * 5.62), Vec3::new(2.65, 2.65, 0.08), face, 0.72, false);
+            l.box_at(Vec3::new(0.0, 62.4, sgn * 5.72), Vec3::new(0.14, 1.7, 0.04), glass, 0.0, false);
+            l.box_at(Vec3::new(0.9, 62.0, sgn * 5.72), Vec3::new(1.35, 0.14, 0.04), glass, 0.0, false);
+        }
+        // belfry + spire
+        l.box_at(Vec3::new(0.0, 73.0, 0.0), Vec3::new(4.4, 5.0, 4.4), stone, 0.0, false);
+        for sx in [-1.0f32, 1.0] {
+            for sz in [-1.0f32, 1.0] {
+                l.box_at(Vec3::new(sx * 4.4, 73.0, sz * 4.4), Vec3::new(0.5, 5.0, 0.5), stone_d, 0.0, false);
+            }
+        }
+        for z in [-4.42f32, 4.42] {
+            l.box_at(Vec3::new(0.0, 73.0, z), Vec3::new(1.3, 3.1, 0.06), glass, 0.0, false);
+        }
+        for x in [-4.42f32, 4.42] {
+            l.box_at(Vec3::new(x, 73.0, 0.0), Vec3::new(0.06, 3.1, 1.3), glass, 0.0, false);
+        }
+        // spire: 4-sided pyramid (radius = half diagonal)
+        cone(&mut l, Vec3::new(0.0, 78.0, 0.0), 6.2, 12.0, roof, 4);
+        l.box_at(Vec3::new(0.0, 90.6, 0.0), Vec3::new(0.85, 0.85, 0.85), stone_d, 0.0, false);
+        cone(&mut l, Vec3::new(0.0, 91.4, 0.0), 1.6, 5.2, roof, 4);
+        blob(&mut l, Vec3::new(0.0, 97.2, 0.0), 0.5, 0.7, 0.5, 5, gold, c3([1.0, 0.9, 0.5], 1.0), 1.0, 0.1);
+        put_local(m, &l, &site.f, site.side * (half + site.extra), site.ground - site.f.pos.y);
+    }
+    // London Eye observation wheel
+    if let Some(site) = pick_site(track, &[0.62, 0.42, 0.78, 0.22], &[40.0, 32.0, 46.0], 42.0) {
+        let b = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let fw = hfwd(&site.f);
+        let r = hright(&site.f);
+        let radial = r * site.side;
+        let white = c3([0.88, 0.92, 0.96], 1.0);
+        let steel = c3([0.62, 0.68, 0.74], 1.0);
+        let cy = b + Vec3::Y * 57.0;
+        let rad = 46.0f32;
+        let seg = 36;
+        for i in 0..seg {
+            let a0 = i as f32 / seg as f32 * TAU_2;
+            let a1 = (i + 1) as f32 / seg as f32 * TAU_2;
+            let p0 = cy + (fw * a0.cos() + Vec3::Y * a0.sin()) * rad;
+            let p1 = cy + (fw * a1.cos() + Vec3::Y * a1.sin()) * rad;
+            tube(m, p0, p1, 0.55, 0.55, white, white, 6, 0.0, 0.0);
+            let am = (a0 + a1) * 0.5;
+            let dir = (fw * am.cos() + Vec3::Y * am.sin()).normalize();
+            let cp = cy + dir * (rad + 1.8);
+            tube(m, cp - r * 0.95, cp + r * 0.95, 1.15, 1.15, c3([0.94, 0.96, 1.0], 1.0), white, 8, GLASS_KIND, 0.0);
+        }
+        for i in 0..18 {
+            let a = i as f32 / 18.0 * TAU_2;
+            let p = cy + (fw * a.cos() + Vec3::Y * a.sin()) * rad;
+            tube(m, cy, p, 0.16, 0.12, steel, steel, 4, 0.0, 0.0);
+        }
+        tube(m, cy - r * 0.95, cy + r * 0.95, 2.1, 2.1, steel, steel, 10, 0.0, 0.0);
+        for sgn in [-1.0f32, 1.0] {
+            let foot = b + fw * (sgn * 15.0) + radial * 6.0;
+            tube(m, cy, foot, 1.05, 1.4, steel, steel, 6, 0.0, 0.0);
+        }
+        let back = b + radial * 22.0;
+        tube(m, cy, back, 0.8, 1.2, steel, steel, 6, 0.0, 0.0);
+        m.box_at(b + radial * 16.0, Vec3::new(6.0, 0.5, 6.0), c3([0.66, 0.68, 0.7], 1.0), 0.0, false);
+    }
+}
+
+fn monaco_tunnel_spans(len: f32) -> [(f32, f32); 3] {
+    [(len * 0.11, len * 0.20), (len * 0.44, len * 0.53), (len * 0.76, len * 0.84)]
+}
+
+fn in_monaco_tunnel(len: f32, s: f32) -> bool {
+    let s = s.rem_euclid(len);
+    monaco_tunnel_spans(len).iter().any(|&(a, b)| s >= a - 2.0 && s <= b + 2.0)
+}
+
+fn monaco_tunnel_section(m: &mut Mesh, track: &Track, th: &Theme, s0: f32, s1: f32) {
+    let half = track.half_width;
+    let hw = half + 1.8;
+    let h = 7.4f32;
+    let wall_col = c3(mix3([0.56, 0.55, 0.58], th.rock, 0.25), 1.0);
+    let roof_col = c3([0.26, 0.25, 0.28], 1.0);
+    let concrete = c3([0.50, 0.49, 0.52], 1.0);
+    let lamp = c3([1.0, 0.86, 0.62], 1.0);
+    let n = ((s1 - s0) / 2.0).ceil() as u32;
+    let step = (s1 - s0) / n as f32;
+    for i in 0..n {
+        let a = s0 + i as f32 * step;
+        let b = a + step;
+        let f0 = track.frame(a);
+        let f1 = track.frame(b);
+        let r0 = hright(&f0);
+        let r1 = hright(&f1);
+        let p = |f: &virazh_sim::Frame, r: Vec3, x: f32, y: f32| Vec3::new(f.pos.x + r.x * x, f.pos.y + y, f.pos.z + r.z * x);
+        let l00 = p(&f0, r0, -hw, -0.2);
+        let l01 = p(&f1, r1, -hw, -0.2);
+        let l10 = p(&f0, r0, -hw, h);
+        let l11 = p(&f1, r1, -hw, h);
+        m.quad(l00, l01, l11, l10, r0, wall_col, ROCK_KIND, false);
+        let r00 = p(&f0, r0, hw, -0.2);
+        let r01 = p(&f1, r1, hw, -0.2);
+        let r10 = p(&f0, r0, hw, h);
+        let r11 = p(&f1, r1, hw, h);
+        m.quad(r00, r10, r11, r01, -r0, wall_col, ROCK_KIND, false);
+        let c00 = p(&f0, r0, -hw, h);
+        let c01 = p(&f1, r1, -hw, h);
+        let c10 = p(&f0, r0, hw, h);
+        let c11 = p(&f1, r1, hw, h);
+        m.quad(c00, c10, c11, c01, -Vec3::Y, roof_col, ROCK_KIND, false);
+        let sw = 1.55f32;
+        let sb0 = p(&f0, r0, -half, 0.14);
+        let sb1 = p(&f1, r1, -half, 0.14);
+        let sb2 = p(&f1, r1, -half - sw, 0.14);
+        let sb3 = p(&f0, r0, -half - sw, 0.14);
+        m.quad(sb0, sb3, sb2, sb1, Vec3::Y, concrete, 0.0, false);
+        let sb4 = p(&f0, r0, half, 0.14);
+        let sb5 = p(&f1, r1, half, 0.14);
+        let sb6 = p(&f1, r1, half + sw, 0.14);
+        let sb7 = p(&f0, r0, half + sw, 0.14);
+        m.quad(sb4, sb5, sb6, sb7, Vec3::Y, concrete, 0.0, false);
+        if ((a - s0) % 6.0) < step {
+            for x in [-half * 0.45, half * 0.45] {
+                let q0 = p(&f0, r0, x - 0.55, h - 0.12);
+                let q1 = p(&f1, r1, x - 0.55, h - 0.12);
+                let q2 = p(&f1, r1, x + 0.55, h - 0.12);
+                let q3 = p(&f0, r0, x + 0.55, h - 0.12);
+                m.quad(q0, q1, q2, q3, -Vec3::Y, lamp, 1.0, false);
+            }
+        }
+    }
+    let stone = c3([0.66, 0.62, 0.56], 1.0);
+    let trim = c3(mix3([0.82, 0.72, 0.48], th.neon_a, 0.25), 1.0);
+    let glow = c3([1.0, 0.85, 0.55], 1.0);
+    for (s, dir) in [(s0, -1.0f32), (s1, 1.0)] {
+        let f = track.frame(s);
+        let mut l = Mesh::new();
+        for sx in [-1.0f32, 1.0] {
+            l.box_at(Vec3::new(sx * (hw + 0.9), 4.2, 0.0), Vec3::new(1.5, 4.6, 0.85), stone, 0.0, false);
+            l.box_at(Vec3::new(sx * (hw + 0.9), 8.7, 0.0), Vec3::new(1.85, 0.42, 1.1), trim, 0.0, false);
+        }
+        l.box_at(Vec3::new(0.0, 8.15, 0.0), Vec3::new(hw + 2.4, 1.0, 0.9), stone, 0.0, false);
+        l.box_at(Vec3::new(0.0, 9.5, 0.0), Vec3::new(hw + 2.8, 0.32, 1.1), trim, 0.0, false);
+        l.box_at(Vec3::new(0.0, 9.95, 0.0), Vec3::new(1.3, 0.3, 0.55), glow, 1.0, false);
+        let model = frame_mat(&f) * Mat4::from_translation(Vec3::new(0.0, 0.0, dir * 0.9));
+        m.append(&l, &model, None);
+    }
+}
+
+fn monaco_yachts(m: &mut Mesh, track: &Track) {
+    let len = track.length;
+    let half = track.half_width;
+    let white = c3([0.94, 0.95, 0.97], 1.0);
+    let glass = c3([0.16, 0.24, 0.34], 1.0);
+    let wood = c3([0.46, 0.30, 0.17], 1.0);
+    for i in 0..7u32 {
+        let s = len * (0.08 + i as f32 * 0.125 + hash(i * 7 + 3) * 0.04);
+        let f = track.frame(s);
+        let extra = 18.0 + hash(i * 11 + 2) * 22.0;
+        let d = half + extra;
+        let mut l = Mesh::new();
+        let big = 10.0 + hash(i * 5 + 1) * 9.0;
+        let w = 2.6 + big * 0.08;
+        let y0 = -6.0f32;
+        l.box_at(Vec3::new(0.0, y0 + 1.1, 0.0), Vec3::new(w, 1.5, big), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 2.65, 0.0), Vec3::new(w * 0.96, 0.22, big * 1.03), wood, 0.0, false);
+        l.tri(Vec3::new(-w, y0 + 2.6, big), Vec3::new(w, y0 + 2.6, big), Vec3::new(0.0, y0 + 2.6, big + w * 1.8), Vec3::Y, white, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 3.6, -big * 0.18), Vec3::new(w * 0.72, 0.95, big * 0.48), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 3.7, -big * 0.18), Vec3::new(w * 0.74, 0.28, big * 0.42), glass, 0.2, false);
+        l.box_at(Vec3::new(0.0, y0 + 4.9, -big * 0.26), Vec3::new(w * 0.48, 0.55, big * 0.3), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 5.0, -big * 0.26), Vec3::new(w * 0.5, 0.18, big * 0.22), glass, 0.2, false);
+        l.box_at(Vec3::new(0.0, y0 + 7.4, -big * 0.34), Vec3::new(w * 0.42, 0.22, 0.22), white, 0.0, false);
+        for sx in [-1.0f32, 1.0] {
+            l.box_at(Vec3::new(sx * w * 0.38, y0 + 6.4, -big * 0.34), Vec3::new(0.16, 1.1, 0.22), white, 0.0, false);
+        }
+        l.box_at(Vec3::new(0.0, y0 + 9.2, -big * 0.34), Vec3::new(0.08, 1.9, 0.08), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 11.2, -big * 0.34), Vec3::new(0.14, 0.14, 0.14), c3([1.0, 0.35, 0.25], 1.0), 1.0, false);
+        put_local(m, &l, &f, d, 0.0);
+    }
+}
+
+fn monaco_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    for (s0, s1) in monaco_tunnel_spans(len) {
+        monaco_tunnel_section(m, track, th, s0, s1);
+    }
+    monaco_yachts(m, track);
+    // Prince's palace on the hill above the harbour
+    if let Some(site) = pick_site(track, &[0.60, 0.30, 0.86, 0.44], &[34.0, 42.0, 28.0], 30.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let ff = pseudo_frame(base);
+        let cream = c3(mix3([0.86, 0.78, 0.62], th.building[1], 0.2), 1.0);
+        let roof = c3([0.30, 0.32, 0.36], 1.0);
+        building(m, &ff, 0.0, base.y, 32.0, 13.0, 17.0, cream, 3, th);
+        for sx in [-1.0f32, 1.0] {
+            building(m, &ff, sx * 14.5, base.y, 7.5, 15.0, 22.0, c3(mix3([0.86, 0.78, 0.62], th.building[2], 0.15), 1.0), 5 + sx as u32, th);
+            cone(m, Vec3::new(base.x + sx * 14.5, base.y + 22.0, base.z), 6.2, 5.6, roof, 4);
+        }
+        // colonnade on both long facades
+        let col = c3([0.92, 0.88, 0.80], 1.0);
+        for sz in [-1.0f32, 1.0] {
+            for k in -7..=7 {
+                let x = k as f32 * 2.1;
+                let p0 = Vec3::new(base.x + x, base.y, base.z + sz * 7.1);
+                tube(m, p0, p0 + Vec3::Y * 11.5, 0.42, 0.38, col, col, 6, 0.0, 0.0);
+            }
+            let e = base + Vec3::new(0.0, 12.0, sz * 7.1);
+            m.box_at(e, Vec3::new(15.6, 0.55, 0.75), col, 0.0, false);
+        }
+    }
+}
+
+fn nevada_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    let neon_a = c3(th.neon_a, 1.0);
+    let neon_b = c3(th.neon_b, 1.0);
+    let dark = c3([0.10, 0.09, 0.12], 1.0);
+    let bulb = c3([1.0, 0.85, 0.4], 1.0);
+    let count = ((len - 120.0) / 120.0).floor().max(1.0) as u32;
+    for i in 0..count {
+        let s = 75.0 + i as f32 * 120.0;
+        let f = track.frame(s);
+        if shelf_cap(f.curvature, -1.0) < 2.4 || shelf_cap(f.curvature, 1.0) < 2.4 {
+            continue;
+        }
+        let gh = f.pos.y;
+        let col = if i % 2 == 0 { neon_a } else { neon_b };
+        for side in [-1.0f32, 1.0] {
+            road_box(m, &f, side * (half + 1.55), gh + 4.9, Vec3::new(0.32, 4.9, 0.32), dark, 0.0);
+            road_box(m, &f, side * (half + 1.55), gh + 2.4, Vec3::new(0.42, 0.18, 0.42), col, 0.8);
+        }
+        road_box(m, &f, 0.0, gh + 9.95, Vec3::new(half + 2.4, 0.5, 0.5), dark, 0.0);
+        road_box(m, &f, 0.0, gh + 9.42, Vec3::new(half + 1.95, 0.12, 0.6), col, 1.0);
+        road_box(m, &f, 0.0, gh + 10.55, Vec3::new(1.5, 0.62, 0.65), col, 0.9);
+        for k in 0..6 {
+            let x = (k as f32 - 2.5) * (half + 1.2) / 3.0;
+            road_box(m, &f, x, gh + 10.55, Vec3::new(0.22, 0.22, 0.72), bulb, 1.0);
+        }
+    }
+    // roadside star signs
+    for (k, &frac) in [0.28f32, 0.68].iter().enumerate() {
+        let s = len * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if k == 0 { 1.0 } else { -1.0 });
+        let extra = 8.0;
+        if extra > shelf_cap(f.curvature, side) - 1.0 {
+            continue;
+        }
+        let gy = f.pos.y + shelf_height(Look::Desert, extra, s, len);
+        let d = side * (half + extra);
+        let r = hright(&f);
+        let fw = hfwd(&f);
+        let c = Vec3::new(f.pos.x, gy, f.pos.z) + r * d;
+        let base_rel = gy - f.pos.y;
+        // posts
+        for sx in [-1.6f32, 1.6] {
+            let p0 = c + fw * sx;
+            tube(m, p0, p0 + Vec3::Y * 9.0, 0.2, 0.2, dark, dark, 5, 0.0, 0.0);
+        }
+        // slab + neon frame
+        road_box(m, &f, d, base_rel + 9.4, Vec3::new(0.28, 2.9, 4.6), dark, 0.0);
+        road_box(m, &f, d, base_rel + 12.25, Vec3::new(0.32, 0.16, 4.7), neon_b, 1.0);
+        road_box(m, &f, d, base_rel + 6.55, Vec3::new(0.32, 0.16, 4.7), neon_b, 1.0);
+        for sz in [-1.0f32, 1.0] {
+            let p = c + fw * (sz * 4.62);
+            tube(m, p + Vec3::Y * 6.6, p + Vec3::Y * 12.2, 0.14, 0.14, neon_a, neon_a, 5, 0.0, 0.0);
+        }
+        // 7-point star on both faces
+        let toward = -r * side;
+        for face in [1.0f32, -1.0] {
+            let sc = c + Vec3::Y * 10.6 + toward * (face * 0.42);
+            for i in 0..14 {
+                let a0 = i as f32 / 14.0 * TAU_2 + std::f32::consts::FRAC_PI_2;
+                let a1 = (i + 1) as f32 / 14.0 * TAU_2 + std::f32::consts::FRAC_PI_2;
+                let r0 = if i % 2 == 0 { 3.4 } else { 1.45 };
+                let r1 = if (i + 1) % 2 == 0 { 3.4 } else { 1.45 };
+                let p0 = sc + fw * (a0.cos() * r0) + Vec3::Y * (a0.sin() * r0);
+                let p1 = sc + fw * (a1.cos() * r1) + Vec3::Y * (a1.sin() * r1);
+                m.tri(sc, p0, p1, toward * face, bulb, 1.0, false);
+            }
+        }
+    }
+}
+
+fn san_diego_carrier(m: &mut Mesh, track: &Track) {
+    let len = track.length;
+    let half = track.half_width;
+    let mut picked = None;
+    for frac in [0.40f32, 0.62, 0.22, 0.80] {
+        let s = len * frac;
+        let f = track.frame(s);
+        let p = f.pos + f.right * (half + 40.0);
+        let ok = [-52.0f32, -26.0, 26.0, 52.0].iter().all(|&t| {
+            let q = p + f.tangent * t;
+            clear_of_track(track, q.x, q.z, 19.0)
+        });
+        if ok {
+            picked = Some((s, f, p));
+            break;
+        }
+    }
+    let Some((_s, f, p)) = picked else { return };
+    let _ = p;
+    let hull = c3([0.42, 0.44, 0.47], 1.0);
+    let deck = c3([0.30, 0.31, 0.34], 1.0);
+    let island = c3([0.48, 0.50, 0.53], 1.0);
+    let dark = c3([0.10, 0.12, 0.16], 1.0);
+    let line = c3([0.86, 0.86, 0.82], 1.0);
+    let jet = c3([0.72, 0.75, 0.80], 1.0);
+    let mut l = Mesh::new();
+    // hull + flight deck
+    l.box_at(Vec3::new(0.0, 0.8, 0.0), Vec3::new(10.5, 6.8, 58.0), hull, 0.0, false);
+    l.box_at(Vec3::new(0.0, 7.75, 0.0), Vec3::new(13.5, 0.55, 64.0), deck, 0.0, false);
+    // angled landing deck
+    let mut ang = Mesh::new();
+    ang.box_at(Vec3::ZERO, Vec3::new(5.2, 0.3, 42.0), deck, 0.0, false);
+    let am = Mat4::from_translation(Vec3::new(7.5, 7.9, -6.0)) * Mat4::from_rotation_y(-0.13);
+    l.append(&ang, &am, None);
+    // runway stripes
+    l.box_at(Vec3::new(-2.0, 8.33, 2.0), Vec3::new(0.16, 0.03, 46.0), line, 0.25, false);
+    l.box_at(Vec3::new(2.0, 8.33, 2.0), Vec3::new(0.16, 0.03, 46.0), line, 0.25, false);
+    for k in 0..9 {
+        l.box_at(Vec3::new(0.0, 8.33, -34.0 + k as f32 * 8.0), Vec3::new(0.18, 0.03, 1.8), line, 0.25, false);
+    }
+    // island superstructure
+    l.box_at(Vec3::new(5.0, 13.2, 8.0), Vec3::new(3.2, 5.2, 5.5), island, 0.0, false);
+    l.box_at(Vec3::new(5.0, 16.4, 8.0), Vec3::new(3.35, 0.55, 5.6), dark, 0.2, false);
+    l.box_at(Vec3::new(5.0, 19.0, 8.0), Vec3::new(2.2, 1.5, 2.6), island, 0.0, false);
+    // mast (world-space vertical inside local mesh = local Y, fine)
+    l.box_at(Vec3::new(5.0, 24.5, 8.0), Vec3::new(0.3, 4.0, 0.3), island, 0.0, false);
+    l.box_at(Vec3::new(5.0, 26.0, 8.0), Vec3::new(2.6, 0.16, 0.16), island, 0.0, false);
+    l.box_at(Vec3::new(5.0, 29.0, 8.0), Vec3::new(0.24, 0.24, 0.24), c3([1.0, 0.35, 0.25], 1.0), 1.0, false);
+    // parked aircraft silhouettes
+    for k in 0..6u32 {
+        let x = -6.5 + (k % 2) as f32 * 3.2 + hash(k * 7 + 2) * 1.2;
+        let z = -38.0 + k as f32 * 11.5 + hash(k * 5 + 1) * 2.0;
+        let yaw = if k % 2 == 0 { 0.45f32 } else { -0.45 };
+        let mut a = Mesh::new();
+        a.box_at(Vec3::new(0.0, 0.35, 0.0), Vec3::new(0.5, 0.35, 2.6), jet, 0.0, false);
+        a.box_at(Vec3::new(0.0, 0.42, 0.5), Vec3::new(2.4, 0.08, 0.95), jet, 0.0, false);
+        a.box_at(Vec3::new(0.0, 0.85, -1.8), Vec3::new(0.07, 0.55, 0.65), jet, 0.0, false);
+        a.box_at(Vec3::new(0.0, 0.62, 2.2), Vec3::new(0.1, 0.32, 0.5), dark, 0.0, false);
+        let am2 = Mat4::from_translation(Vec3::new(x, 8.35, z)) * Mat4::from_rotation_y(yaw);
+        l.append(&a, &am2, None);
+    }
+    put_local(m, &l, &f, half + 40.0, 0.0);
+}
+
+fn san_diego_bridge(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let mut chosen = None;
+    for frac in [0.66f32, 0.50, 0.78, 0.30] {
+        let s = len * frac;
+        let f = track.frame(s);
+        let ok = [-82.0f32, -56.0, -30.0, 30.0, 56.0, 82.0].iter().all(|&x| {
+            let p = f.pos + f.right * x;
+            clear_of_track(track, p.x, p.z, 10.0)
+        });
+        if ok {
+            chosen = Some(f);
+            break;
+        }
+    }
+    let Some(f) = chosen else { return };
+    let steel = c3([0.50, 0.56, 0.64], 1.0);
+    let deck_c = c3([0.34, 0.42, 0.52], 1.0);
+    let asphalt = c3([0.11, 0.11, 0.13], 1.0);
+    let light = c3([0.74, 0.78, 0.82], 1.0);
+    let line = c3([0.92, 0.88, 0.72], 1.0);
+    let mut l = Mesh::new();
+    let deck_y = 14.5f32;
+    l.box_at(Vec3::new(0.0, deck_y, 0.0), Vec3::new(86.0, 0.55, 7.2), deck_c, 0.0, false);
+    l.box_at(Vec3::new(0.0, deck_y + 0.62, 0.0), Vec3::new(86.0, 0.08, 5.8), asphalt, 0.0, false);
+    for sz in [-1.0f32, 1.0] {
+        l.box_at(Vec3::new(0.0, deck_y + 1.0, sz * 7.0), Vec3::new(86.0, 0.35, 0.2), light, 0.0, false);
+    }
+    for k in 0..21 {
+        let x = -80.0 + k as f32 * 8.0;
+        l.box_at(Vec3::new(x, deck_y + 0.72, 0.0), Vec3::new(1.8, 0.04, 0.16), line, 0.3, false);
+    }
+    // pylons and stay cables
+    for sx in [-1.0f32, 1.0] {
+        let tx = sx * 32.0;
+        l.box_at(Vec3::new(tx, 14.0, 0.0), Vec3::new(2.2, 27.0, 2.4), steel, 0.0, false);
+        l.box_at(Vec3::new(tx, 41.2, 0.0), Vec3::new(2.8, 0.7, 3.0), light, 0.0, false);
+        l.box_at(Vec3::new(tx, 24.0, 0.0), Vec3::new(2.5, 0.5, 2.7), steel, 0.0, false);
+    }
+    // cables drawn in world space through local frame (local coords -> put_local transforms)
+    // Instead of tubes in local space, build world cables directly after put_local below.
+    put_local(m, &l, &f, 0.0, 0.0);
+    let base = f.pos;
+    let r = hright(&f);
+    let fw = hfwd(&f);
+    let cab = c3([0.86, 0.90, 0.94], 1.0);
+    for sx in [-1.0f32, 1.0] {
+        let tx = sx * 32.0;
+        let top = base + r * tx + Vec3::Y * 40.5;
+        for dir in [-1.0f32, 1.0] {
+            for k in 1..=5 {
+                let dx = dir * k as f32 * 11.0;
+                let anchor_x = tx + dx;
+                if anchor_x.abs() > 84.0 || (anchor_x * sx) < 8.0 && k > 1 {
+                    continue;
+                }
+                for sz in [-1.0f32, 1.0] {
+                    let a = top + fw * (sz * 1.2) + Vec3::Y * -1.2;
+                    let b = base + r * anchor_x + fw * (sz * 4.6) + Vec3::Y * (deck_y + 1.0);
+                    tube(m, a, b, 0.14, 0.1, cab, cab, 4, 0.0, 0.0);
+                }
+            }
+        }
+    }
+    let _ = th;
+}
+
+fn venice_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    // St Mark's Campanile + Doge's palace
+    if let Some(site) = pick_site(track, &[0.40, 0.62, 0.22, 0.82], &[24.0, 32.0, 40.0], 26.0) {
+        let brick = c3(mix3([0.68, 0.35, 0.24], th.rock_hi, 0.15), 1.0);
+        let brick_d = c3([0.50, 0.26, 0.18], 1.0);
+        let white = c3([0.90, 0.88, 0.82], 1.0);
+        let green = c3([0.24, 0.52, 0.42], 1.0);
+        let gold = c3([1.0, 0.82, 0.32], 1.0);
+        let dark = c3([0.12, 0.10, 0.10], 1.0);
+        let mut l = Mesh::new();
+        l.box_at(Vec3::new(0.0, 1.4, 0.0), Vec3::new(4.8, 1.4, 4.8), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, 29.0, 0.0), Vec3::new(3.6, 26.2, 3.6), brick, 0.0, false);
+        for k in 0..4 {
+            let a = k as f32 * std::f32::consts::FRAC_PI_2;
+            let (nx, nz) = (a.cos(), a.sin());
+            for off in [-2.4f32, 0.0, 2.4] {
+                let px = nx * 3.62 - nz * off;
+                let pz = nz * 3.62 + nx * off;
+                let half = if nx.abs() > 0.5 { Vec3::new(0.14, 26.2, 0.22) } else { Vec3::new(0.22, 26.2, 0.14) };
+                l.box_at(Vec3::new(px, 29.0, pz), half, brick_d, 0.0, false);
+            }
+            for yy in [10.0f32, 20.0, 30.0, 40.0, 50.0] {
+                let px = nx * 3.66;
+                let pz = nz * 3.66;
+                let half = if nx.abs() > 0.5 { Vec3::new(0.06, 1.25, 0.42) } else { Vec3::new(0.42, 1.25, 0.06) };
+                l.box_at(Vec3::new(px, yy, pz), half, dark, 0.0, false);
+            }
+        }
+        l.box_at(Vec3::new(0.0, 55.4, 0.0), Vec3::new(4.2, 0.45, 4.2), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, 59.6, 0.0), Vec3::new(3.9, 3.8, 3.9), white, 0.0, false);
+        for k in 0..4 {
+            let a = k as f32 * std::f32::consts::FRAC_PI_2;
+            let (nx, nz) = (a.cos(), a.sin());
+            let half = if nx.abs() > 0.5 { Vec3::new(0.08, 2.5, 1.25) } else { Vec3::new(1.25, 2.5, 0.08) };
+            l.box_at(Vec3::new(nx * 3.95, 59.6, nz * 3.95), half, dark, 0.0, false);
+        }
+        l.box_at(Vec3::new(0.0, 63.8, 0.0), Vec3::new(4.5, 0.5, 4.5), white, 0.0, false);
+        l.box_at(Vec3::new(0.0, 65.2, 0.0), Vec3::new(3.1, 0.9, 3.1), brick_d, 0.0, false);
+        cone(&mut l, Vec3::new(0.0, 66.1, 0.0), 4.2, 13.0, green, 4);
+        blob(&mut l, Vec3::new(0.0, 80.2, 0.0), 0.7, 0.9, 0.7, 3, gold, c3([1.0, 0.92, 0.55], 1.0), 1.0, 0.1);
+        let d_camp = site.side * (half + site.extra);
+        put_local(m, &l, &site.f, d_camp, site.ground - site.f.pos.y);
+        // Doge's palace: pale-pink arcaded block along the road beside the campanile
+        let p_shift = site.f.pos + hfwd(&site.f) * 22.0;
+        let ind = shelf_ground(Look::Harbor, &track.frame(site.s + 22.0), site.s + 22.0, len, site.side, site.extra).unwrap_or(site.ground);
+        let ff = pseudo_frame(p_shift);
+        let pink = c3([0.86, 0.72, 0.62], 1.0);
+        building(m, &ff, 0.0, ind, 12.0, 26.0, 16.0, pink, 7, th);
+        let white = c3([0.93, 0.90, 0.84], 1.0);
+        let toward = -site.side;
+        for k in 0..14 {
+            let z = -12.0 + k as f32 * 1.85;
+            let p0 = Vec3::new(ff.pos.x, ind, ff.pos.z + z) + Vec3::X * (toward * 6.2);
+            tube(m, p0, p0 + Vec3::Y * 5.6, 0.3, 0.28, white, white, 6, 0.0, 0.0);
+            let p1 = Vec3::new(ff.pos.x, ind + 9.5, ff.pos.z + z) + Vec3::X * (toward * 6.2);
+            tube(m, p1, p1 + Vec3::Y * 4.2, 0.28, 0.26, white, white, 6, 0.0, 0.0);
+        }
+        for (yy, hh) in [(6.1f32, 0.45f32), (14.0, 0.45)] {
+            m.box_at(Vec3::new(ff.pos.x + toward * 6.2, ind + yy, ff.pos.z), Vec3::new(0.55, hh, 12.6), white, 0.0, false);
+        }
+    }
+    // gondolas + painted mooring poles on the canal (right side)
+    let black_h = c3([0.05, 0.05, 0.06], 1.0);
+    let gold = c3([0.92, 0.75, 0.32], 1.0);
+    let red = c3([0.72, 0.14, 0.12], 1.0);
+    let white = c3([0.92, 0.92, 0.9], 1.0);
+    let blue = c3([0.16, 0.35, 0.62], 1.0);
+    for i in 0..12u32 {
+        let s = len * (0.04 + i as f32 / 12.0 + hash(i * 7 + 5) * 0.02);
+        let f = track.frame(s);
+        let extra = 11.0 + hash(i * 11 + 2) * 16.0;
+        let d = half + extra;
+        let mut l = Mesh::new();
+        let y0 = -6.0f32;
+        l.box_at(Vec3::new(0.0, y0 + 0.55, 0.0), Vec3::new(0.62, 0.42, 4.2), black_h, 0.0, false);
+        l.tri(Vec3::new(-0.62, y0 + 0.97, 4.2), Vec3::new(0.62, y0 + 0.97, 4.2), Vec3::new(0.0, y0 + 1.45, 5.5), Vec3::Y, black_h, 0.0, false);
+        l.tri(Vec3::new(-0.62, y0 + 0.97, -4.2), Vec3::new(0.62, y0 + 0.97, -4.2), Vec3::new(0.0, y0 + 1.25, -5.0), Vec3::Y, black_h, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 1.9, 5.45), Vec3::new(0.08, 0.9, 0.12), gold, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 2.35, 5.85), Vec3::new(0.08, 0.5, 0.32), gold, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 1.12, -0.9), Vec3::new(0.46, 0.18, 0.8), red, 0.0, false);
+        l.box_at(Vec3::new(0.0, y0 + 1.1, 1.1), Vec3::new(0.40, 0.15, 0.6), gold, 0.0, false);
+        l.box_at(Vec3::new(0.95, y0 + 1.5, -1.6), Vec3::new(0.05, 0.05, 1.5), white, 0.0, false);
+        l.box_at(Vec3::new(1.05, y0 + 1.15, -2.9), Vec3::new(0.28, 0.08, 0.65), gold, 0.0, false);
+        l.box_at(Vec3::new(0.42, y0 + 1.45, -0.4), Vec3::new(0.12, 0.55, 0.16), blue, 0.0, false);
+        l.box_at(Vec3::new(0.42, y0 + 2.1, -0.4), Vec3::new(0.18, 0.16, 0.3), c3([0.93, 0.82, 0.7], 1.0), 0.0, false);
+        put_local(m, &l, &f, d, 0.0);
+        for k in 0..3 {
+            let px = (k as f32 - 1.0) * 1.7 + 1.8;
+            let pz = -5.5 + hash(i * 13 + k * 5 + 1) * 11.0;
+            let col = if (i + k) % 2 == 0 { red } else { blue };
+            let base = f.pos + hright(&f) * (d + px) + hfwd(&f) * pz + Vec3::Y * (-6.0);
+            tube(m, base, base + Vec3::Y * 4.2, 0.16, 0.16, white, white, 5, 0.0, 0.0);
+            tube(m, base + Vec3::Y * 2.8, base + Vec3::Y * 4.2, 0.19, 0.19, col, col, 5, 0.0, 0.0);
+        }
+    }
+    // Rialto-style stone arch bridge spanning the road
+    let stone = c3([0.78, 0.74, 0.66], 1.0);
+    let stone_d = c3([0.62, 0.58, 0.52], 1.0);
+    let roof = c3([0.36, 0.30, 0.26], 1.0);
+    for frac in [0.50f32, 0.28, 0.74] {
+        let s = len * frac;
+        let f = track.frame(s);
+        if !clear_elsewhere(track, s, f.pos.x, f.pos.z, 16.0) {
+            continue;
+        }
+        let w = half + 9.0;
+        let base_y = 2.0f32;
+        let apex_y = 8.8f32;
+        let mut l = Mesh::new();
+        for sx in [-1.0f32, 1.0] {
+            l.box_at(Vec3::new(sx * (w - 2.0), 4.2, 0.0), Vec3::new(2.4, 5.2, 5.0), stone_d, 0.0, false);
+        }
+        let n = 8;
+        for k in 0..n {
+            let ang0 = std::f32::consts::PI * k as f32 / n as f32;
+            let ang1 = std::f32::consts::PI * (k + 1) as f32 / n as f32;
+            let x0 = -w * ang0.cos();
+            let x1 = -w * ang1.cos();
+            let y0 = base_y + (apex_y - base_y) * ang0.sin();
+            let y1 = base_y + (apex_y - base_y) * ang1.sin();
+            let cx = (x0 + x1) * 0.5;
+            let cy = (y0 + y1) * 0.5;
+            let seg_len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+            let ang = (y1 - y0).atan2(x1 - x0);
+            let mut band = Mesh::new();
+            band.box_at(Vec3::ZERO, Vec3::new(seg_len * 0.54, 0.55, 5.0), stone, 0.0, false);
+            let mat = Mat4::from_translation(Vec3::new(cx, cy + 0.55, 0.0)) * Mat4::from_rotation_z(ang);
+            l.append(&band, &mat, None);
+            for sz in [-1.0f32, 1.0] {
+                let mut par = Mesh::new();
+                par.box_at(Vec3::ZERO, Vec3::new(seg_len * 0.54, 0.45, 0.22), stone_d, 0.0, false);
+                let pm = Mat4::from_translation(Vec3::new(cx, cy + 1.75, sz * 4.9)) * Mat4::from_rotation_z(ang);
+                l.append(&par, &pm, None);
+                let mut post = Mesh::new();
+                post.box_at(Vec3::ZERO, Vec3::new(0.14, 0.55, 0.3), stone, 0.0, false);
+                let pp = Mat4::from_translation(Vec3::new(cx, cy + 2.45, sz * 4.9)) * Mat4::from_rotation_z(ang);
+                l.append(&post, &pp, None);
+            }
+        }
+        // central portico on the crown of the bridge
+        l.box_at(Vec3::new(0.0, apex_y + 1.15, 0.0), Vec3::new(3.6, 0.35, 4.6), stone_d, 0.0, false);
+        for sx in [-1.0f32, 1.0] {
+            for sz in [-1.0f32, 1.0] {
+                l.box_at(Vec3::new(sx * 2.6, apex_y + 3.3, sz * 3.4), Vec3::new(0.34, 2.2, 0.34), stone, 0.0, false);
+            }
+        }
+        l.box_at(Vec3::new(0.0, apex_y + 5.6, 0.0), Vec3::new(3.6, 0.35, 4.3), stone, 0.0, false);
+        gable_roof(&mut l, 0.0, 0.0, 7.6, 9.4, apex_y + 5.95, 2.1, roof, 0.0);
+        put_local(m, &l, &f, 0.0, 0.0);
+        break;
+    }
+}
+
+fn tokyo_torii(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, span: f32, h: f32) {
+    let red = c3([0.88, 0.17, 0.09], 1.0);
+    let black = c3([0.08, 0.08, 0.10], 1.0);
+    let t = (span * 0.16).clamp(0.38, 0.78);
+    let mut l = Mesh::new();
+    for sx in [-1.0f32, 1.0] {
+        l.box_at(Vec3::new(sx * span, h * 0.5, 0.0), Vec3::new(t, h * 0.5, t), red, 0.0, false);
+        l.box_at(Vec3::new(sx * span, 0.35, 0.0), Vec3::new(t * 1.35, 0.35, t * 1.35), black, 0.0, false);
+    }
+    l.box_at(Vec3::new(0.0, h * 0.72, 0.0), Vec3::new(span + t * 1.7, t * 0.7, t * 0.75), red, 0.0, false);
+    l.box_at(Vec3::new(0.0, h + t * 0.7, 0.0), Vec3::new(span + t * 3.0, t * 0.75, t * 1.05), red, 0.0, false);
+    l.box_at(Vec3::new(0.0, h + t * 1.65, 0.0), Vec3::new(span + t * 3.4, t * 0.5, t * 1.3), black, 0.0, false);
+    for sx in [-1.0f32, 1.0] {
+        l.box_at(Vec3::new(sx * (span + t * 2.9), h + t * 2.15, 0.0), Vec3::new(t * 1.1, t * 0.42, t * 1.3), black, 0.0, false);
+    }
+    l.box_at(Vec3::new(0.0, h * 0.88, 0.0), Vec3::new(t * 1.15, t * 1.45, t * 0.45), black, 0.0, false);
+    l.box_at(Vec3::new(0.0, h * 0.88, 0.0), Vec3::new(t * 0.7, t * 0.95, t * 0.5), c3([0.86, 0.72, 0.36], 1.0), 0.15, false);
+    put_local(m, &l, f, d, base_y);
+}
+
+fn tokyo_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let len = track.length;
+    let half = track.half_width;
+    // Tokyo Tower
+    if let Some(site) = pick_site(track, &[0.45, 0.68, 0.24, 0.84], &[38.0, 46.0, 30.0], 34.0) {
+        let b = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let orange = c3([0.95, 0.34, 0.12], 1.0);
+        let white = c3([0.92, 0.92, 0.90], 1.0);
+        let deck_c = c3([0.88, 0.88, 0.86], 1.0);
+        let glass = c3([0.16, 0.22, 0.30], 1.0);
+        let corners = |y: f32, r: f32| [Vec3::new(r, y, r), Vec3::new(-r, y, r), Vec3::new(-r, y, -r), Vec3::new(r, y, -r)];
+        let lower = [(0.0f32, 20.0f32, 13.0f32, 10.0f32), (20.0, 42.0, 10.0, 6.4), (42.0, 62.0, 6.4, 3.3)];
+        for (si, &(y0, y1, r0, r1)) in lower.iter().enumerate() {
+            let a = corners(y0, r0);
+            let c = corners(y1, r1);
+            let col = if si % 2 == 0 { orange } else { white };
+            let alt = if si % 2 == 0 { white } else { orange };
+            for k in 0..4 {
+                let k2 = (k + 1) % 4;
+                tube(m, b + a[k], b + c[k], 1.25, 0.95, orange, white, 6, 0.0, 0.0);
+                tube(m, b + c[k], b + c[k2], 0.6, 0.6, alt, alt, 5, 0.0, 0.0);
+                tube(m, b + a[k], b + a[k2], 0.55, 0.55, col, col, 5, 0.0, 0.0);
+                tube(m, b + a[k], b + c[k2], 0.3, 0.3, white, white, 4, 0.0, 0.0);
+                tube(m, b + a[k2], b + c[k], 0.3, 0.3, orange, orange, 4, 0.0, 0.0);
+            }
+        }
+        // main observatory
+        m.box_at(b + Vec3::Y * 44.0, Vec3::new(9.8, 3.6, 9.8), deck_c, 0.0, false);
+        m.box_at(b + Vec3::Y * 44.0, Vec3::new(9.95, 1.1, 9.95), glass, 0.25, false);
+        m.box_at(b + Vec3::Y * 40.8, Vec3::new(10.4, 0.45, 10.4), orange, 0.0, false);
+        m.box_at(b + Vec3::Y * 47.2, Vec3::new(10.4, 0.45, 10.4), orange, 0.0, false);
+        let upper = [(62.0f32, 78.0f32, 3.3f32, 2.3f32), (78.0, 94.0, 2.3, 1.35)];
+        for (si, &(y0, y1, r0, r1)) in upper.iter().enumerate() {
+            let a = corners(y0, r0);
+            let c = corners(y1, r1);
+            let col = if si % 2 == 0 { white } else { orange };
+            for k in 0..4 {
+                let k2 = (k + 1) % 4;
+                tube(m, b + a[k], b + c[k], 0.78, 0.55, col, col, 5, 0.0, 0.0);
+                tube(m, b + c[k], b + c[k2], 0.42, 0.42, orange, orange, 4, 0.0, 0.0);
+                tube(m, b + a[k], b + c[k2], 0.22, 0.22, white, white, 4, 0.0, 0.0);
+            }
+        }
+        m.box_at(b + Vec3::Y * 76.0, Vec3::new(5.6, 2.4, 5.6), deck_c, 0.0, false);
+        m.box_at(b + Vec3::Y * 76.0, Vec3::new(5.75, 0.8, 5.75), glass, 0.25, false);
+        m.box_at(b + Vec3::Y * 73.4, Vec3::new(6.0, 0.35, 6.0), white, 0.0, false);
+        for (k, &(y0, y1, col)) in [(94.0f32, 104.0f32, orange), (104.0, 114.0, white), (114.0, 124.0, orange)].iter().enumerate() {
+            let r0 = 1.05 - k as f32 * 0.18;
+            tube(m, b + Vec3::Y * y0, b + Vec3::Y * y1, r0, r0 - 0.16, col, col, 8, 0.0, 0.0);
+        }
+        m.box_at(b + Vec3::Y * 125.0, Vec3::new(0.35, 0.35, 0.35), c3([1.0, 0.18, 0.12], 1.0), 1.0, false);
+    }
+    // vermilion torii gates: two spanning the road, several along the verges
+    for (i, &frac) in [0.30f32, 0.72].iter().enumerate() {
+        let s = len * frac;
+        let f = track.frame(s);
+        if shelf_cap(f.curvature, -1.0) < 2.6 || shelf_cap(f.curvature, 1.0) < 2.6 {
+            continue;
+        }
+        let span = half + 2.4 + if i == 1 { 0.6 } else { 0.0 };
+        tokyo_torii(m, &f, 0.0, 0.0, span, 8.8);
+    }
+    for (i, &frac) in [0.18f32, 0.42, 0.60, 0.86].iter().enumerate() {
+        let s = len * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { -1.0 } else { 1.0 });
+        let extra = 5.6;
+        let Some(gy) = shelf_ground(Look::City, &f, s, len, side, extra) else { continue };
+        // rotate so the gate faces the road (beams along the tangent)
+        let f_face = virazh_sim::Frame {
+            pos: f.pos,
+            tangent: f.right,
+            right: f.tangent,
+            up: f.up,
+            bank: 0.0,
+            curvature: 0.0,
+        };
+        tokyo_torii(m, &f_face, side * (half + extra), gy - f.pos.y, 2.35, 6.4);
+    }
+    let _ = th;
+}
+
+fn grandstand(m: &mut Mesh, track: &Track, th: &Theme, look: Look) {
+    let (ls, rs) = shelf_sides(look);
+    if !ls && !rs {
+        return;
+    }
+    let len = track.length;
+    let half = track.half_width;
+    let side = -1.0f32;
+    let seg = 4.0f32;
+    let s0 = 12.0f32;
+    let base_col = c3(mix3(th.building[1], th.rock, 0.25), 0.92);
+    let seat_col = c3(mix3(th.building[2], th.accent, 0.18), 0.85);
+    let roof_col = c3(mix3(th.rock, [0.12, 0.13, 0.16], 0.45), 0.85);
+    let post_col = c3(mix3(th.rock, th.building[0], 0.35), 0.8);
+    let fascia = c3(th.accent, 1.0);
+    let crowd_cols = [
+        rgba(0.92, 0.92, 0.9, 1.0),
+        c3(th.accent, 1.0),
+        c3(th.neon_a, 1.0),
+        c3(th.neon_b, 1.0),
+        c3(mix3(th.sun_col, [1.0, 0.8, 0.5], 0.3), 1.0),
+        c3(th.building[0], 1.0),
+    ];
+    let n = 11u32;
+    for i in 0..n {
+        let s = s0 + (i as f32 + 0.5) * seg;
+        if s > len - 8.0 {
+            break;
+        }
+        let f = track.frame(s);
+        if 17.8 > shelf_cap(f.curvature, side) - 0.5 {
+            continue;
+        }
+        let mut l = Mesh::new();
+        let seg_half = seg * 0.5 - 0.04;
+        for k in 0..5 {
+            let extra = 6.4 + k as f32 * 1.85;
+            let top = 1.5 + k as f32 * 1.25;
+            let gy = shelf_height(look, extra, s, len) - 0.05;
+            let half_h = ((top - gy).max(0.4)) * 0.5;
+            let cy = gy + half_h;
+            let col = if k % 2 == 0 { base_col } else { seat_col };
+            l.box_at(Vec3::new(side * (half + extra), cy, 0.0), Vec3::new(0.98, half_h, seg_half), col, 0.0, false);
+            // front lip stripe
+            l.box_at(Vec3::new(side * (half + extra - 0.02), top + 0.06, 0.0), Vec3::new(0.22, 0.06, seg_half), fascia, 0.25, false);
+            for j in 0..4u32 {
+                let z = (j as f32 - 1.5) * (seg * 0.23) + (hash(i * 17 + k * 7 + j) - 0.5) * 0.45;
+                let cc = crowd_cols[(hash(i * 31 + k * 13 + j * 5 + 3) * 5.99) as usize % crowd_cols.len()];
+                let hh = 0.42 + hash(i * 23 + k * 11 + j) * 0.22;
+                l.box_at(Vec3::new(side * (half + extra - 0.12), top + 0.12 + hh, z), Vec3::new(0.24, hh, 0.2), cc, 0.0, false);
+            }
+        }
+        // back wall
+        let back_x = side * (half + 16.9);
+        l.box_at(Vec3::new(back_x, 4.4, 0.0), Vec3::new(0.35, 4.4, seg_half), base_col, 0.0, false);
+        // roof supports + sloped canopy
+        for sz in [-seg_half * 0.86, seg_half * 0.86] {
+            let px = side * (half + 15.4);
+            l.box_at(Vec3::new(px, 7.4, sz), Vec3::new(0.17, 2.8, 0.17), post_col, 0.0, false);
+            l.box_at(Vec3::new(side * (half + 13.6), 8.2, sz), Vec3::new(1.9, 0.13, 0.13), post_col, 0.0, false);
+        }
+        let x_f = side * (half + 5.6);
+        let x_b = side * (half + 17.0);
+        let y_f = 8.9f32;
+        let y_b = 10.6f32;
+        let nrm = Vec3::new(-side * 0.34, 1.0, 0.0).normalize();
+        let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        l.quad(p(x_f, y_f, -seg_half), p(x_b, y_b, -seg_half), p(x_b, y_b, seg_half), p(x_f, y_f, seg_half), nrm, roof_col, 0.0, false);
+        l.quad(p(x_f, y_f - 0.22, -seg_half), p(x_f, y_f - 0.22, seg_half), p(x_b, y_b - 0.22, seg_half), p(x_b, y_b - 0.22, -seg_half), -nrm, c3(mix3(th.rock, [0.18, 0.19, 0.22], 0.5), 1.0), 0.0, false);
+        l.box_at(Vec3::new(side * (half + 5.5), y_f - 0.12, 0.0), Vec3::new(0.14, 0.34, seg_half), fascia, 0.7, false);
+        put_local(m, &l, &f, 0.0, 0.0);
+    }
+}
+
+fn chevrons(m: &mut Mesh, track: &Track, th: &Theme, look: Look) {
+    let len = track.length;
+    let half = track.half_width;
+    let (ls, rs) = shelf_sides(look);
+    let yellow = c3([1.0, 0.78, 0.10], 1.0);
+    let dark = rgba(0.06, 0.06, 0.07, 1.0);
+    let post = c3([0.32, 0.32, 0.34], 1.0);
+    let mut last = -1e9f32;
+    let mut s = 28.0f32;
+    while s < len - 12.0 {
+        let f = track.frame(s);
+        let curv = f.curvature;
+        if curv.abs() > 0.0105 && s - last > 42.0 {
+            let dir = curv.signum();
+            let outer = -dir;
+            let shelf_here = if outer < 0.0 { ls } else { rs };
+            let mut placed = 0;
+            for k in 0..3 {
+                let ss = s - 10.0 + k as f32 * 5.0;
+                if ss < 8.0 || ss > len - 5.0 || (track.id == 18 && in_monaco_tunnel(len, ss)) {
+                    continue;
+                }
+                let ff = track.frame(ss);
+                let extra = 3.4f32;
+                if extra > shelf_cap(ff.curvature, outer) - 0.6 {
+                    continue;
+                }
+                let d = outer * (half + extra);
+                let gy = if shelf_here {
+                    shelf_height(look, extra, ss, len)
+                } else {
+                    natural_drop(extra, look == Look::Coral)
+                };
+                let r = hright(&ff);
+                let fw = hfwd(&ff);
+                let base = Vec3::new(ff.pos.x, ff.pos.y + gy, ff.pos.z) + r * d;
+                let right_vis = if dir > 0.0 { r } else { -r };
+                let c = base + Vec3::Y * 2.1 - fw * 0.14;
+                let (bw, bh) = (1.35f32, 0.78f32);
+                let q = |x: f32, y: f32| c + right_vis * x + Vec3::Y * y;
+                m.quad(q(-bw, -bh), q(bw, -bh), q(bw, bh), q(-bw, bh), -fw, yellow, 0.35, false);
+                for ysign in [1.0f32, -1.0] {
+                    let (ax, ay) = (-0.52f32, ysign * 0.5f32);
+                    let (bx, by) = (0.5f32, 0.0f32);
+                    let (dx, dy) = (bx - ax, by - ay);
+                    let dl = (dx * dx + dy * dy).sqrt().max(1e-4);
+                    let (px, py) = (-dy / dl * 0.25, dx / dl * 0.25);
+                    let h = |x: f32, y: f32| q(x, y) - fw * 0.03;
+                    m.quad(h(ax + px, ay + py), h(ax - px, ay - py), h(bx - px, by - py), h(bx + px, by + py), -fw, dark, 0.0, false);
+                }
+                for sx in [-0.78f32, 0.78] {
+                    m.box_at(base + right_vis * sx + Vec3::Y * 0.95, Vec3::new(0.06, 0.95, 0.06), post, 0.0, false);
+                }
+                placed += 1;
+            }
+            let _ = placed;
+            last = s;
+        }
+        s += 6.0;
+    }
+    let _ = th;
+}
+
+fn landmarks(m: &mut Mesh, track: &Track, th: &Theme, look: Look, len: f32) {
+    grandstand(m, track, th, look);
+    chevrons(m, track, th, look);
+    match track.id {
+        11 => alps_chalets(m, track, th),
+        12 => {
+            if let Some(site) = pick_site(track, &[0.42, 0.64, 0.22, 0.82], &[38.0, 30.0, 46.0], 34.0) {
+                let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+                sagrada(m, base, th);
+            }
+        }
+        13 => great_wall(m, track, th),
+        14 => dubai_towers(m, track, th),
+        15 => guiana_landmarks(m, track, th),
+        16 => iceland_landmarks(m, track, th),
+        17 => london_landmarks(m, track, th),
+        18 => monaco_landmarks(m, track, th),
+        19 => nevada_landmarks(m, track, th),
+        20 => {
+            san_diego_carrier(m, track);
+            san_diego_bridge(m, track, th);
+        }
+        21 => venice_landmarks(m, track, th),
+        22 => tokyo_landmarks(m, track, th),
+        _ => {}
+    }
+    let _ = len;
 }
 
 /// Builds the static world for a track following its theme / biome.
@@ -1385,6 +2748,20 @@ pub fn build_world(track: &Track) -> Mesh {
     let half = track.half_width;
     let len = track.length;
     let road_col = rgba(0.09, 0.085, 0.12, 1.0);
+    // Coarse centreline samples used to keep far scenery clear of every track leg.
+    let cl: Vec<(f32, f32)> = (0..160)
+        .map(|i| {
+            let p = track.center(i as f32 / 160.0 * len);
+            (p.x, p.z)
+        })
+        .collect();
+    let clear_of_track = |x: f32, z: f32, margin: f32| -> bool {
+        cl.iter().all(|&(px, pz)| {
+            let dx = px - x;
+            let dz = pz - z;
+            dx * dx + dz * dz > margin * margin
+        })
+    };
 
     // ---- sea plane (kind -2): covers the whole loop with a wide horizon margin
     {
@@ -1417,9 +2794,9 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- road ribbon (kind -1) with shader-painted markings; closed ring
     {
-        let rows = (len / 2.0).round().max(8.0) as usize;
+        let rows = (len / 1.0).round().max(8.0) as usize;
         let step = len / rows as f32;
-        let cols = 6usize;
+        let cols = 8usize;
         let n_rows = rows + 1;
         let base = m.verts.len() as u32;
         for row in 0..n_rows {
@@ -1452,14 +2829,9 @@ pub fn build_world(track: &Track) -> Mesh {
     }
 
     // ---- embankments: rolling natural shelves on land sides, beach drops elsewhere
-    let (left_shelf, right_shelf) = match look {
-        Look::Coast | Look::Harbor => (true, false),
-        Look::City => (true, true),
-        Look::Snow | Look::Polar | Look::Coral | Look::Storm | Look::Crystal => (false, false),
-        Look::Desert | Look::Hills | Look::Forest => (true, true),
-    };
+    let (left_shelf, right_shelf) = shelf_sides(look);
     {
-        let rows = (len / 3.0).round().max(8.0) as usize;
+        let rows = (len / 2.0).round().max(8.0) as usize;
         let step = len / rows as f32;
         let n_rows = rows + 1;
         let cityish = matches!(look, Look::Coast | Look::City | Look::Harbor);
@@ -1468,17 +2840,30 @@ pub fn build_world(track: &Track) -> Mesh {
             let shelf = if side < 0.0 { left_shelf } else { right_shelf };
             let prof = if shelf { shelf_profile(half, th, cityish, look) } else { natural_profile(half, th, shallow) };
             let rw = prof.len();
+            let max_extra = (prof.last().unwrap().0 - half).max(1.0);
             let mut pos = Vec::with_capacity(n_rows * rw);
             let mut col = Vec::with_capacity(n_rows * rw);
             for row in 0..n_rows {
                 let s = row as f32 * step;
                 let f = track.frame(s);
+                let cap = shelf_cap(f.curvature, side);
+                let cap_extra = cap.clamp(0.0, max_extra);
                 for (off, drop, c) in &prof {
-                    let extra = off - half;
-                    let roll = if shelf { terrain_roll(look, extra, s, len) } else { 0.0 };
-                    let p = f.pos + f.right * (side * off) + Vec3::Y * (drop + roll);
+                    let extra_raw = off - half;
+                    let (extra, h) = if extra_raw <= cap {
+                        let roll = if shelf { terrain_roll(look, extra_raw, s, len) } else { 0.0 };
+                        (extra_raw, drop + roll)
+                    } else {
+                        // Inner side of a tight corner: fold the rest of the profile into a
+                        // vertical retaining wall down to the sea plane instead of overlapping.
+                        let y0 = if shelf { shelf_base(look, cap_extra) } else { natural_drop(cap_extra, shallow) };
+                        let t = ((extra_raw - cap) / (max_extra - cap).max(0.05)).clamp(0.0, 1.0);
+                        let roll = if shelf { terrain_roll(look, cap_extra, s, len) * (1.0 - t) } else { 0.0 };
+                        (cap_extra, y0 + (-6.0 - y0) * t * t + roll)
+                    };
+                    let p = f.pos + f.right * (side * (half + extra)) + f.up * h;
                     pos.push(p);
-                    let tint = 0.94 + 0.12 * hash(row as u32 * 131 + (extra * 10.0) as u32 * 7 + if side < 0.0 { 1 } else { 2 });
+                    let tint = 0.94 + 0.12 * hash(row as u32 * 131 + (extra_raw * 10.0) as u32 * 7 + if side < 0.0 { 1 } else { 2 });
                     col.push([c[0] * tint, c[1] * tint, c[2] * tint, 1.0]);
                 }
             }
@@ -1486,12 +2871,13 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
 
-    // ---- steel guardrails with posts and reflectors
+    // ---- steel double-beam guardrails with posts and reflectors
     {
-        let rail_col = rgba(0.27, 0.265, 0.25, 1.0);
+        let rail_col = rgba(0.30, 0.295, 0.28, 1.0);
+        let rail_low = rgba(0.22, 0.22, 0.21, 1.0);
         let post_col = rgba(0.105, 0.10, 0.095, 1.0);
         let refl = rgba(1.0, 0.80, 0.46, 1.0);
-        let n = (len / 4.0).round().max(4.0) as usize;
+        let n = (len / 2.5).round().max(4.0) as usize;
         let step = len / n as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..n {
@@ -1503,19 +2889,21 @@ pub fn build_world(track: &Track) -> Mesh {
                 let b0 = f0.pos + f0.right * d;
                 let b1 = f1.pos + f1.right * d;
                 let inward = -f0.right * side;
-                let (y0, y1) = (0.42f32, 0.72f32);
-                let t0 = b0 + Vec3::Y * y0;
-                let t1 = b1 + Vec3::Y * y0;
-                let u0 = b0 + Vec3::Y * y1;
-                let u1 = b1 + Vec3::Y * y1;
                 let th_v = inward * 0.16;
-                m.quad(t0, t1, u1, u0, inward, rail_col, 0.0, false);
-                m.quad(u0, u1, u1 - th_v, u0 - th_v, Vec3::Y, rail_col, 0.0, false);
-                m.quad(u1 - th_v, u0 - th_v, t0 - th_v, t1 - th_v, -inward, rail_col, 0.0, false);
-                let pc = b0 + Vec3::Y * 0.36 - inward * 0.08;
-                m.box_at(pc, Vec3::new(0.07, 0.36, 0.07), post_col, 0.0, false);
+                for (y0, y1, col, depth) in [(0.44f32, 0.72f32, rail_col, 0.16f32), (0.20, 0.31, rail_low, 0.10)] {
+                    let t0 = b0 + Vec3::Y * y0;
+                    let t1 = b1 + Vec3::Y * y0;
+                    let u0 = b0 + Vec3::Y * y1;
+                    let u1 = b1 + Vec3::Y * y1;
+                    let tv = th_v * (depth / 0.16);
+                    m.quad(t0, t1, u1, u0, inward, col, 0.0, false);
+                    m.quad(u0, u1, u1 - tv, u0 - tv, Vec3::Y, col, 0.0, false);
+                    m.quad(u1 - tv, u0 - tv, t0 - tv, t1 - tv, -inward, col, 0.0, false);
+                }
                 if i % 2 == 0 {
-                    let rc = b0 + Vec3::Y * 0.57 + inward * 0.02;
+                    let pc = b0 + Vec3::Y * 0.36 - inward * 0.08;
+                    m.box_at(pc, Vec3::new(0.07, 0.38, 0.07), post_col, 0.0, false);
+                    let rc = b0 + Vec3::Y * 0.58 + inward * 0.02;
                     m.box_at(rc, Vec3::new(0.11, 0.045, 0.02), refl, 1.0, false);
                 }
             }
@@ -1537,20 +2925,24 @@ pub fn build_world(track: &Track) -> Mesh {
                 let h = 4.0 + hash(i * 5 + 8) * 10.0;
                 let p = f.pos + f.right * d;
                 let base = Vec3::new(p.x, -6.0, p.z);
-                cliff(&mut m, base, r, h, i * 19 + 5, th, snowy);
-                if hash(i * 17 + 3) > 0.45 {
-                    let d2 = d + r * 1.5 + 2.0;
-                    let p2 = f.pos + f.right * d2 - f.tangent * 3.0;
-                    let base2 = Vec3::new(p2.x, -6.0, p2.z);
-                    cliff(&mut m, base2, r * 0.65, h * 0.6, i * 23 + 9, th, snowy);
-                }
-                if h > 9.0 && hash(i * 29 + 4) > 0.3 {
-                    let pc = Vec3::new(base.x, -6.0 + h * 0.92, base.z);
-                    match look {
-                        Look::Coast | Look::Coral | Look::Harbor => palm(&mut m, pc, 4.4 + hash(i * 3 + 7) * 1.8, i * 31 + 2, th),
-                        Look::Snow | Look::Polar | Look::Storm => pine(&mut m, pc, 4.5 + hash(i * 3 + 7) * 2.0, i * 31 + 2, th, snowy),
-                        Look::Crystal => crystal(&mut m, pc, 2.6 + hash(i * 3 + 7) * 1.2, i * 31 + 2, th),
-                        _ => {}
+                if clear_of_track(p.x, p.z, r + 11.0) {
+                    cliff(&mut m, base, r, h, i * 19 + 5, th, snowy);
+                    if hash(i * 17 + 3) > 0.45 {
+                        let d2 = d + r * 1.5 + 2.0;
+                        let p2 = f.pos + f.right * d2 - f.tangent * 3.0;
+                        if clear_of_track(p2.x, p2.z, r * 0.75 + 9.0) {
+                            let base2 = Vec3::new(p2.x, -6.0, p2.z);
+                            cliff(&mut m, base2, r * 0.65, h * 0.6, i * 23 + 9, th, snowy);
+                        }
+                    }
+                    if h > 9.0 && hash(i * 29 + 4) > 0.3 {
+                        let pc = Vec3::new(base.x, -6.0 + h * 0.92, base.z);
+                        match look {
+                            Look::Coast | Look::Coral | Look::Harbor => palm(&mut m, pc, 4.4 + hash(i * 3 + 7) * 1.8, i * 31 + 2, th),
+                            Look::Snow | Look::Polar | Look::Storm => pine(&mut m, pc, 4.5 + hash(i * 3 + 7) * 2.0, i * 31 + 2, th, snowy),
+                            Look::Crystal => crystal(&mut m, pc, 2.6 + hash(i * 3 + 7) * 1.2, i * 31 + 2, th),
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -1562,14 +2954,20 @@ pub fn build_world(track: &Track) -> Mesh {
     // ---- palms (tropical coast / coral lagoon / harbor)
     if matches!(look, Look::Coast | Look::Coral | Look::Harbor) {
         let right_off = if look == Look::Coral { 5.6 } else { 5.4 };
-        let step_nom = if look == Look::Harbor { 46.0 } else { 27.0 } * if look == Look::Coral { 0.82 } else { 1.0 };
+        let step_nom = if look == Look::Harbor { 34.0 } else { 19.0 } * if look == Look::Coral { 0.85 } else { 1.0 };
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
+        let shallow = look == Look::Coral;
         for i in 0..count {
             let s = i as f32 * step + (hash(i * 7 + 1) - 0.5) * 8.0;
             let f = track.frame(s);
-            let d = half + right_off + hash(i * 13 + 5) * 3.4;
-            let base = f.pos + f.right * d + Vec3::Y * (-0.5);
+            let extra = right_off + hash(i * 13 + 5) * 3.4;
+            if extra > shelf_cap(f.curvature, 1.0) - 0.8 {
+                continue;
+            }
+            let d = half + extra;
+            let gy = if right_shelf { shelf_height(look, extra, s, len) - 0.04 } else { natural_drop(extra, shallow) - 0.05 };
+            let base = f.pos + f.right * d + Vec3::Y * gy;
             let h = 5.8 + hash(i * 3 + 2) * 2.8;
             palm(&mut m, base, h, i * 17 + 3, th);
             if hash(i * 37 + 9) > 0.58 {
@@ -1578,20 +2976,19 @@ pub fn build_world(track: &Track) -> Mesh {
             }
         }
         // left side: promenade on coast / harbor shelf, natural shore on coral
-        let step2_nom = if look == Look::Harbor { 58.0 } else if look == Look::Coral { 31.0 } else { 37.0 };
+        let step2_nom = if look == Look::Harbor { 42.0 } else if look == Look::Coral { 22.0 } else { 26.0 };
         let count2 = (len / step2_nom).round().max(1.0) as u32;
         let step2 = len / count2 as f32;
         for i in 0..count2 {
             let s = i as f32 * step2 + (hash(i * 19 + 3) - 0.5) * 10.0;
             let f = track.frame(s);
-            let (d, y) = if look == Look::Coral {
-                (-(half + 5.2 + hash(i * 11 + 7) * 3.0), -0.45)
-            } else if look == Look::Harbor {
-                (-(half + 6.0 + hash(i * 11 + 7) * 3.0), 0.2)
-            } else {
-                (-(half + 5.8 + hash(i * 11 + 7) * 2.8), 0.2)
-            };
-            let base = f.pos + f.right * d + Vec3::Y * y;
+            let extra = if look == Look::Coral { 5.2 + hash(i * 11 + 7) * 3.0 } else if look == Look::Harbor { 6.0 + hash(i * 11 + 7) * 3.0 } else { 5.8 + hash(i * 11 + 7) * 2.8 };
+            if extra > shelf_cap(f.curvature, -1.0) - 0.8 {
+                continue;
+            }
+            let gy = if left_shelf { shelf_height(look, extra, s, len) - 0.04 } else { natural_drop(extra, shallow) - 0.05 };
+            let d = -(half + extra);
+            let base = f.pos + f.right * d + Vec3::Y * gy;
             let h = 4.6 + hash(i * 5 + 4) * 2.3;
             palm(&mut m, base, h, i * 23 + 11, th);
         }
@@ -1599,20 +2996,26 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- coral reef clusters (Coral lagoon shallows)
     if look == Look::Coral {
-        let step_nom = 15.0f32;
+        let step_nom = 11.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for i in 0..count {
             let s = i as f32 * step + (hash(i * 7 + 2) - 0.5) * 6.0;
             let f = track.frame(s);
-            let d = half + 5.5 + hash(i * 11 + 5) * 7.0;
-            let p = f.pos + f.right * d;
-            let base = Vec3::new(p.x, -1.15, p.z);
+            let extra = 5.5 + hash(i * 11 + 5) * 7.0;
+            if extra > shelf_cap(f.curvature, 1.0) - 0.6 {
+                continue;
+            }
+            let p = f.pos + f.right * (half + extra);
+            let base = Vec3::new(p.x, natural_drop(extra, true) - 0.22, p.z);
             let sc = 1.3 + hash(i * 13 + 3) * 1.6;
             coral(&mut m, base, sc, i * 19 + 1, th);
             if hash(i * 17 + 7) > 0.5 {
-                let p2 = f.pos + f.right * (d + 3.4) - f.tangent * 2.0;
-                coral(&mut m, Vec3::new(p2.x, -1.7, p2.z), sc * 0.7, i * 23 + 5, th);
+                let extra2 = extra + 3.4;
+                if extra2 < shelf_cap(f.curvature, 1.0) - 0.6 {
+                    let p2 = f.pos + f.right * (half + extra2) - f.tangent * 2.0;
+                    coral(&mut m, Vec3::new(p2.x, natural_drop(extra2, true) - 0.22, p2.z), sc * 0.7, i * 23 + 5, th);
+                }
             }
         }
     }
@@ -1625,7 +3028,7 @@ pub fn build_world(track: &Track) -> Mesh {
         _ => 0.0,
     };
     if pine_density > 0.0 {
-        let step_nom = 22.0f32;
+        let step_nom = 16.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
@@ -1634,18 +3037,24 @@ pub fn build_world(track: &Track) -> Mesh {
                 if hash(i * 29 + if side < 0.0 { 1 } else { 2 }) > pine_density * 0.86 + 0.1 {
                     continue;
                 }
-                let s = i as f32 * step + (hash(i * 7 + 3) - 0.5) * 12.0;
+                let s = i as f32 * step + (hash(i * 7 + 3) - 0.5) * 10.0;
                 let f = track.frame(s);
                 let (off, y, h): (f32, f32, f32) = if shelf {
-                    let extra = 6.0 + hash(i * 13 + 5 + (side > 0.0) as u32) * 28.0;
+                    let extra = 5.0 + hash(i * 13 + 5 + (side > 0.0) as u32) * 30.0;
+                    if extra > shelf_cap(f.curvature, side) - 1.2 {
+                        continue;
+                    }
                     (half + extra, shelf_height(look, extra, s, len) - 0.06, 6.5 + hash(i * 3 + 2) * 5.5)
                 } else {
-                    let o = half + 4.6 + hash(i * 13 + 5) * 5.2;
-                    (o, -0.32 - (o - half - 3.0) * 0.16, 5.4 + hash(i * 3 + 2) * 4.8)
+                    let extra = 4.2 + hash(i * 13 + 5) * 5.6;
+                    if extra > shelf_cap(f.curvature, side) - 1.2 {
+                        continue;
+                    }
+                    (half + extra, natural_drop(extra, false) - 0.06, 5.4 + hash(i * 3 + 2) * 4.8)
                 };
                 let base = f.pos + f.right * (side * off) + Vec3::Y * y;
                 pine(&mut m, base, h, i * 17 + 3 + if side > 0.0 { 101 } else { 0 }, th, snowy && look == Look::Polar);
-                if hash(i * 37 + 9) > 0.62 {
+                if hash(i * 37 + 9) > 0.55 {
                     let b2 = base + f.tangent * 2.2 + f.right * (side * 1.6) + Vec3::Y * (-0.12);
                     pine(&mut m, b2, h * 0.62, i * 41 + 7, th, snowy && look == Look::Polar);
                 }
@@ -1655,8 +3064,8 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- deciduous trees, bushes, cacti
     if matches!(look, Look::Hills | Look::Forest | Look::Storm) {
-        let density = match look { Look::Hills => 0.8, Look::Forest => 0.45, _ => 0.3 };
-        let step_nom = 25.0f32;
+        let density = match look { Look::Hills => 0.92, Look::Forest => 0.62, _ => 0.42 };
+        let step_nom = 18.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
@@ -1664,12 +3073,15 @@ pub fn build_world(track: &Track) -> Mesh {
                 if hash(i * 31 + if side < 0.0 { 4 } else { 8 }) > density {
                     continue;
                 }
-                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 12.0;
                 let f = track.frame(s);
                 let shelf = if side < 0.0 { left_shelf } else { right_shelf };
-                let extra = 5.5 + hash(i * 13 + 7) * 26.0;
-                let off = if shelf { half + extra } else { half + 4.4 + hash(i * 13 + 7) * 5.0 };
-                let y = if shelf { shelf_height(look, extra, s, len) - 0.08 } else { -0.32 - (off - half - 3.0) * 0.16 };
+                let extra = if shelf { 4.8 + hash(i * 13 + 7) * 28.0 } else { 4.2 + hash(i * 13 + 7) * 5.4 };
+                if extra > shelf_cap(f.curvature, side) - 1.2 {
+                    continue;
+                }
+                let off = half + extra;
+                let y = if shelf { shelf_height(look, extra, s, len) - 0.08 } else { natural_drop(extra, false) - 0.05 };
                 let base = f.pos + f.right * (side * off) + Vec3::Y * y;
                 if hash(i * 3 + 2) > 0.35 {
                     tree(&mut m, base, 5.8 + hash(i * 5 + 4) * 4.4, i * 19 + 3, th);
@@ -1680,17 +3092,20 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
     if look == Look::Desert {
-        let step_nom = 29.0f32;
+        let step_nom = 21.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
-                if hash(i * 31 + if side < 0.0 { 3 } else { 7 }) > 0.62 {
+                if hash(i * 31 + if side < 0.0 { 3 } else { 7 }) > 0.74 {
                     continue;
                 }
-                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 14.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 13.0;
                 let f = track.frame(s);
-                let extra = 6.0 + hash(i * 13 + 7) * 24.0;
+                let extra = 5.0 + hash(i * 13 + 7) * 26.0;
+                if extra > shelf_cap(f.curvature, side) - 1.4 {
+                    continue;
+                }
                 let off = half + extra;
                 let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s, len) - 0.06);
                 if hash(i * 3 + 2) > 0.3 {
@@ -1702,17 +3117,20 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
     if look == Look::Hills {
-        let step_nom = 33.0f32;
+        let step_nom = 24.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
-                if hash(i * 41 + if side < 0.0 { 2 } else { 6 }) > 0.5 {
+                if hash(i * 41 + if side < 0.0 { 2 } else { 6 }) > 0.62 {
                     continue;
                 }
-                let s = i as f32 * step + (hash(i * 19 + 1) - 0.5) * 16.0;
+                let s = i as f32 * step + (hash(i * 19 + 1) - 0.5) * 14.0;
                 let f = track.frame(s);
-                let extra = 12.0 + hash(i * 11 + 7) * 34.0;
+                let extra = 10.0 + hash(i * 11 + 7) * 36.0;
+                if extra > shelf_cap(f.curvature, side) - 1.6 {
+                    continue;
+                }
                 let off = half + extra;
                 let base = f.pos + f.right * (side * off) + Vec3::Y * (shelf_height(look, extra, s, len) - 0.08);
                 bush(&mut m, base, 1.8 + hash(i * 7 + 2) * 1.6, i * 23 + 5, th);
@@ -1722,18 +3140,22 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- crystal formations (Crystal fields)
     if look == Look::Crystal {
-        let step_nom = 17.0f32;
+        let step_nom = 13.0f32;
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..count {
-                if hash(i * 31 + if side < 0.0 { 5 } else { 9 }) > 0.72 {
+                if hash(i * 31 + if side < 0.0 { 5 } else { 9 }) > 0.82 {
                     continue;
                 }
-                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 9.0;
+                let s = i as f32 * step + (hash(i * 17 + 1) - 0.5) * 8.0;
                 let f = track.frame(s);
-                let off = half + 5.2 + hash(i * 13 + 7) * 7.5;
-                let y = -0.35 - (off - half - 3.0) * 0.16;
+                let extra = 4.8 + hash(i * 13 + 7) * 7.5;
+                if extra > shelf_cap(f.curvature, side) - 0.9 {
+                    continue;
+                }
+                let off = half + extra;
+                let y = natural_drop(extra, false) - 0.15;
                 let base = f.pos + f.right * (side * off) + Vec3::Y * y;
                 crystal(&mut m, base, 1.8 + hash(i * 5 + 4) * 2.4, i * 19 + 3 + if side > 0.0 { 51 } else { 0 }, th);
             }
@@ -1742,13 +3164,16 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- street lamps
     {
-        let step_nom = match look { Look::Hills | Look::Forest => 58.0f32, _ => 44.0 };
+        let step_nom = match look { Look::Hills | Look::Forest => 46.0f32, _ => 38.0 };
         let count = (len / step_nom).round().max(1.0) as u32;
         let step = len / count as f32;
         for i in 0..count {
             let s = i as f32 * step;
+            if track.id == 18 && in_monaco_tunnel(len, s) {
+                continue;
+            }
             let f = track.frame(s);
-            if left_shelf {
+            if left_shelf && 2.5 < shelf_cap(f.curvature, -1.0) - 0.3 {
                 let d = -(half + 2.5);
                 let base = f.pos + f.right * d + Vec3::Y * (shelf_height(look, 2.5, s, len) + 0.02);
                 lamp(&mut m, base, f.right, th);
@@ -1756,10 +3181,13 @@ pub fn build_world(track: &Track) -> Mesh {
             if i % 2 == 1 {
                 let s2 = s + step * 0.5;
                 let f2 = track.frame(s2);
-                let d2 = half + (if right_shelf { 2.5 } else { 1.5 });
-                let y2 = if right_shelf { shelf_height(look, 2.5, s2, len) + 0.02 } else { -0.05 };
-                let base2 = f2.pos + f2.right * d2 + Vec3::Y * y2;
-                lamp(&mut m, base2, -f2.right, th);
+                let extra = if right_shelf { 2.5 } else { 1.5 };
+                if extra < shelf_cap(f2.curvature, 1.0) - 0.3 {
+                    let d2 = half + extra;
+                    let y2 = if right_shelf { shelf_height(look, extra, s2, len) + 0.02 } else { natural_drop(extra, look == Look::Coral) - 0.02 };
+                    let base2 = f2.pos + f2.right * d2 + Vec3::Y * y2;
+                    lamp(&mut m, base2, -f2.right, th);
+                }
             }
         }
     }
@@ -1776,7 +3204,7 @@ pub fn build_world(track: &Track) -> Mesh {
         ];
         let b_sides: &[f32] = match look {
             Look::Coast | Look::Harbor => &[-1.0],
-            Look::City | Look::Hills | Look::Forest | Look::Storm => &[-1.0, 1.0],
+            Look::City | Look::Hills | Look::Forest => &[-1.0, 1.0],
             _ => &[],
         };
         for (si, &side) in b_sides.iter().enumerate() {
@@ -1803,7 +3231,12 @@ pub fn build_world(track: &Track) -> Mesh {
                 } else {
                     hmin + hash(i * 7 + 2 + idx) * (hmax - hmin)
                 };
-                let extra = base_off + hash(i * 17 + 6 + idx) * spread;
+                let cap = shelf_cap(f.curvature, side);
+                let max_extra = cap - w * 0.5 - 0.8;
+                if max_extra < 4.0 {
+                    continue;
+                }
+                let extra = (base_off + hash(i * 17 + 6 + idx) * spread).min(max_extra);
                 let d = side * (half + extra);
                 let col = palette[((hash(i * 3 + 9 + idx) * 5.99) as usize) % 6];
                 let base_y = if small {
@@ -1815,11 +3248,16 @@ pub fn build_world(track: &Track) -> Mesh {
                     building(&mut m, &f, d, base_y, w, dep, h, col, seed, th);
                 }
                 if matches!(look, Look::Coast | Look::City | Look::Harbor) && hash(i * 23 + 5 + idx) > 0.45 {
-                    let mut d2 = side * (half + base_off + spread + 10.0 + hash(i * 29 + 2 + idx) * 12.0);
-                    if d2.abs() > half + 53.0 {
-                        d2 = side * (half + 53.0);
-                    }
                     let w2 = if ware { 16.0 + hash(i * 31 + 3 + idx) * 8.0 } else { 8.0 + hash(i * 31 + 3 + idx) * 8.0 };
+                    let s2 = s + step * 0.35 + hash(i * 43 + 1 + idx) * step * 0.25;
+                    let f2 = track.frame(s2);
+                    let cap2 = shelf_cap(f2.curvature, side);
+                    let extra2_raw = (base_off + spread + 10.0 + hash(i * 29 + 2 + idx) * 12.0).min(53.0);
+                    let extra2 = extra2_raw.min(cap2 - w2 * 0.5 - 0.8);
+                    if extra2 < 12.0 {
+                        continue;
+                    }
+                    let d2 = side * (half + extra2);
                     let dep2 = if ware { 8.0 + hash(i * 37 + 4 + idx) * 4.0 } else { 8.0 + hash(i * 37 + 4 + idx) * 6.0 };
                     let h2 = if ware {
                         7.0 + hash(i * 41 + 8 + idx) * 7.0
@@ -1828,8 +3266,6 @@ pub fn build_world(track: &Track) -> Mesh {
                     } else {
                         14.0 + hash(i * 41 + 8 + idx).powf(1.4) * 50.0
                     };
-                    let s2 = s + step * 0.35 + hash(i * 43 + 1 + idx) * step * 0.25;
-                    let f2 = track.frame(s2);
                     let col2 = palette[((hash(i * 47 + 2 + idx) * 5.99) as usize) % 6];
                     if !building_prop(&mut m, &f2, d2, f2.pos.y + 0.26, h2, col2, look) {
                         building(&mut m, &f2, d2, f2.pos.y + 0.26, w2, dep2, h2, col2, seed + 5, th);
@@ -1854,8 +3290,13 @@ pub fn build_world(track: &Track) -> Mesh {
                 break;
             }
             let f = track.frame(s);
+            let cap = shelf_cap(f.curvature, -1.0) - 2.0;
             for row in 0..3u32 {
-                let d = -(half + 9.5 + row as f32 * 3.7 + hash(i * 11 + row) * 1.1);
+                let extra = 9.5 + row as f32 * 3.7 + hash(i * 11 + row) * 1.1;
+                if extra > cap {
+                    continue;
+                }
+                let d = -(half + extra);
                 let col = cols[((i as usize + row as usize) * 3 + 1) % cols.len()];
                 road_box(&mut m, &f, d, f.pos.y + 1.55, Vec3::new(1.65, 1.35, 6.2), col, 0.0);
                 if hash(i * 13 + row) > 0.5 {
@@ -1870,6 +3311,9 @@ pub fn build_world(track: &Track) -> Mesh {
                 break;
             }
             let f = track.frame(s);
+            if 21.0 > shelf_cap(f.curvature, -1.0) - 4.0 {
+                continue;
+            }
             if !crane_prop(&mut m, &f, -(half + 21.0), 0.4) {
                 crane(&mut m, &f, -(half + 21.0), 0.4, 24.0 + hash(i * 3 + 1) * 8.0, th);
             }
@@ -1880,8 +3324,12 @@ pub fn build_world(track: &Track) -> Mesh {
     if matches!(look, Look::Coast | Look::Harbor | Look::Snow | Look::Polar) {
         for (i, frac) in [0.28f32, 0.68].iter().enumerate() {
             let f = track.frame(track.length * frac);
-            let d = half + 34.0 + i as f32 * 6.0;
+            let side = if f.curvature > 0.004 { -1.0 } else { 1.0 };
+            let d = side * (half + 34.0 + i as f32 * 6.0);
             let p = f.pos + f.right * d;
+            if !clear_of_track(p.x, p.z, 26.0) {
+                continue;
+            }
             let base = Vec3::new(p.x, -6.0, p.z);
             cliff(&mut m, base, 9.0, 15.0, 31 + i as u32 * 7, th, snowy);
             let top = Vec3::new(p.x, -6.0 + 15.0 * 0.92, p.z);
@@ -1892,14 +3340,14 @@ pub fn build_world(track: &Track) -> Mesh {
     }
 
     // ---- wind turbines on the hills
-    if look == Look::Hills {
+    if look == Look::Hills && track.id != 13 {
         for i in 0..7u32 {
             let s = 180.0 + i as f32 * 360.0;
             if s > track.length - 50.0 {
                 break;
             }
             let f = track.frame(s);
-            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let side = if f.curvature.abs() > 0.004 { -f.curvature.signum() } else if i % 2 == 0 { 1.0 } else { -1.0 };
             let extra = 54.0 + hash(i * 7 + 2) * 20.0;
             let d = side * (half + extra);
             let p = f.pos + f.right * d;
@@ -1927,8 +3375,12 @@ pub fn build_world(track: &Track) -> Mesh {
                     break;
                 }
                 let f = track.frame(s);
+                let extra = off - half;
+                if look == Look::Hills && extra > shelf_cap(f.curvature, side) - 1.0 {
+                    continue;
+                }
                 let by = if look == Look::Hills {
-                    f.pos.y + shelf_height(look, off - half, s, len) + 0.05
+                    f.pos.y + shelf_height(look, extra, s, len) + 0.05
                 } else {
                     f.pos.y + if side < 0.0 && look != Look::City { 0.26 } else { 0.2 }
                 };
@@ -1946,12 +3398,22 @@ pub fn build_world(track: &Track) -> Mesh {
             let s = i as f32 * step + (hash(i * 5 + 1) - 0.5) * step * 0.4;
             let f = track.frame(s);
             let d = 95.0 + hash(i * 5 + 9) * 110.0;
-            let base = f.pos + f.right * d + Vec3::Y * (-6.0);
             let r = 32.0 + hash(i * 3 + 1) * 34.0;
             let h = 26.0 + hash(i * 11 + 4) * 46.0;
-            mesa(&mut m, base, r, h, i * 7 + 3, th, false);
-            if hash(i * 13 + 2) > 0.5 {
-                mesa(&mut m, base + Vec3::new(18.0, 0.0, 12.0), r * 0.6, h * 0.7, i * 11 + 5, th, false);
+            let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
+            for side in [pref, -pref] {
+                let base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                if !clear_of_track(base.x, base.z, r + 26.0) {
+                    continue;
+                }
+                mesa(&mut m, base, r, h, i * 7 + 3, th, false);
+                if hash(i * 13 + 2) > 0.5 {
+                    let b2 = base + Vec3::new(18.0, 0.0, 12.0);
+                    if clear_of_track(b2.x, b2.z, r * 0.6 + 18.0) {
+                        mesa(&mut m, b2, r * 0.6, h * 0.7, i * 11 + 5, th, false);
+                    }
+                }
+                break;
             }
         }
     } else {
@@ -1963,14 +3425,26 @@ pub fn build_world(track: &Track) -> Mesh {
             let s = i as f32 * step + (hash(i * 5 + 1) - 0.5) * step * 0.35;
             let f = track.frame(s);
             let d = 130.0 + hash(i * 5 + 9) * 130.0;
-            let base = f.pos + f.right * d + Vec3::Y * (-6.0);
             let r = 55.0 + hash(i * 3 + 1) * 55.0;
             let h = (36.0 + hash(i * 11 + 4) * 50.0) * if look == Look::Hills { 0.6 } else { 1.0 };
+            let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
+            let mut side = pref;
+            let mut base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+            if !clear_of_track(base.x, base.z, r + 28.0) {
+                side = -side;
+                base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                if !clear_of_track(base.x, base.z, r + 28.0) {
+                    continue;
+                }
+            }
             if look == Look::Hills {
                 // rolling green hills behind the shelf instead of rocky peaks
                 let off2 = 118.0 + hash(i * 7 + 2) * 68.0;
-                let base2 = f.pos + f.right * off2 + Vec3::Y * (-2.0);
-                grass_hill(&mut m, base2, 48.0 + hash(i * 13 + 5) * 30.0, 24.0 + hash(i * 17 + 8) * 26.0, i + 3, th);
+                let gr = 48.0 + hash(i * 13 + 5) * 30.0;
+                let base2 = f.pos + f.right * (side * off2) + Vec3::Y * (-2.0);
+                if clear_of_track(base2.x, base2.z, gr + 22.0) {
+                    grass_hill(&mut m, base2, gr, 24.0 + hash(i * 17 + 8) * 26.0, i + 3, th);
+                }
             }
             mountain(&mut m, base, r, h, i, th, snow_caps && hash(i * 7 + 3) > 0.25);
         }
@@ -1981,15 +3455,26 @@ pub fn build_world(track: &Track) -> Mesh {
                 let s = i as f32 * step_mid + 70.0;
                 let f = track.frame(s);
                 let d = half + 86.0 + hash(i * 5 + 1) * 40.0;
-                let base = f.pos + f.right * d + Vec3::Y * (-6.0);
-                if look == Look::Crystal {
-                    crystal(&mut m, base + Vec3::Y * 4.0, 12.0 + hash(i * 3 + 2) * 10.0, i * 9 + 2, th);
-                } else {
-                    mesa(&mut m, base, 26.0 + hash(i * 3 + 1) * 18.0, 30.0 + hash(i * 11 + 4) * 40.0, i * 5 + 3, th, false);
+                let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
+                let r = if look == Look::Crystal { 12.0 + hash(i * 3 + 2) * 10.0 } else { 26.0 + hash(i * 3 + 1) * 18.0 };
+                for side in [pref, -pref] {
+                    let base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                    if !clear_of_track(base.x, base.z, r + 22.0) {
+                        continue;
+                    }
+                    if look == Look::Crystal {
+                        crystal(&mut m, base + Vec3::Y * 4.0, r, i * 9 + 2, th);
+                    } else {
+                        mesa(&mut m, base, r, 30.0 + hash(i * 11 + 4) * 40.0, i * 5 + 3, th, false);
+                    }
+                    break;
                 }
             }
         }
     }
+
+    // ---- landmarks, grandstand and corner chevrons
+    landmarks(&mut m, track, th, look, len);
 
     // ---- start / finish arch: a closed lap starts and finishes at the same gate
     {

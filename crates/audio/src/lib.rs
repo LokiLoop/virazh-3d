@@ -79,6 +79,7 @@ impl Mixer {
             EventKind::NitroEnd => return,
             EventKind::Jump => ("jump", 0.45, 1.0),
             EventKind::Land => ("car_land", 0.55 + value.clamp(0.0, 1.0) * 0.25, 1.0),
+            EventKind::Takedown => ("near_miss", 0.9, 0.78),
             EventKind::Crash => ("crash", 1.0, 1.0),
             EventKind::Respawn => ("respawn", 0.55, 1.0),
             EventKind::Finish => {

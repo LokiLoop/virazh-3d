@@ -205,6 +205,8 @@ el.maps.addEventListener('keydown', (e) => {
 });
 
 // ---------- garage ----------
+// Temporary: purchases for coins are off until the game is ready; all cars are open.
+const CAR_PURCHASES = false;
 let manifest: CarManifest | null = null;
 const carByKey = new Map<number, CarInfo>();
 const baseByKey = new Map<number, BaseInfo>();
@@ -650,7 +652,7 @@ export async function loadCars(): Promise<number> {
     for (const c of b.cars) {
       carByKey.set(c.key, c);
       baseByKey.set(c.key, b);
-      if (c.price <= 0) {
+      if (!CAR_PURCHASES || c.price <= 0) {
         if (!firstFree) firstFree = c.key;
         owned.add(c.key);
       }

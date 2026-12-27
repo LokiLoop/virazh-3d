@@ -155,12 +155,21 @@ export function updateHud(hud: Hud) {
   const nitro = hud.nitro ?? 0;
   const active = !!hud.nitroActive;
   const perfect = !!hud.nitroPerfect;
+  const stage = active ? Math.max(1, Math.min(3, hud.nitroStage ?? 1)) : 0;
   el.nitroFill.style.width = `${(nitro * 100).toFixed(1)}%`;
   toggle(el.nitroBar, 'ready', nitro >= 0.7 && !active);
   toggle(el.nitroBar, 'active', active);
   toggle(el.nitroBar, 'perfect', active && perfect);
   toggle(el.nitroWrap, 'active', active);
-  setText(el.nitroHint, active ? (perfect ? 'ИДЕАЛЬНО' : 'АКТИВНО') : nitro >= 0.7 ? 'ГОТОВ К СТАРТУ' : 'НАКОПИ 70%+');
+  el.nitroBar.dataset.stage = String(stage);
+  setText(
+    el.nitroHint,
+    active
+      ? `${perfect ? 'ИДЕАЛЬНО' : 'АКТИВНО'}${stage > 1 ? ` ×${stage}` : ''}`
+      : nitro >= 0.7
+        ? 'ГОТОВ · ЖМИ'
+        : 'НАКОПИ 70%+',
+  );
   el.nitroBar.setAttribute('aria-valuenow', String(Math.round(nitro * 100)));
 
   const place = hud.place ?? 1;
@@ -183,7 +192,10 @@ export function updateHud(hud: Hud) {
   toggle(el.tagAir, 'on', !!hud.airborne);
   toggle(el.tagNitro, 'on', active);
   toggle(el.tagNitro, 'perfect', active && perfect);
-  setText(el.tagNitro, active ? (perfect ? 'ИДЕАЛЬНЫЙ НИТРО' : 'НИТРО') : 'НИТРО');
+  setText(
+    el.tagNitro,
+    active ? `${perfect ? 'ИДЕАЛЬНЫЙ НИТРО' : 'НИТРО'}${stage > 1 ? ` ×${stage}` : ''}` : 'НИТРО',
+  );
   el.tint.style.opacity = active ? (perfect ? '1' : '0.55') : '0';
   toggle(el.wreck, 'hidden', !hud.wreck);
   drawMinimap(hud);
@@ -206,12 +218,17 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
     case 'sector':
       showSplit(ev.v);
       break;
-    case 'nitro_start':
-      showToast('НИТРО!', 'pink', 900);
+    case 'nitro_start': {
+      const stage = Math.round(ev.v);
+      showToast(stage > 1 ? `НИТРО ×${stage}!` : 'НИТРО!', 'pink', 900);
       break;
+    }
     case 'nitro_perfect':
       showToast('ИДЕАЛЬНЫЙ НИТРО!', 'gold', 1300);
       flash('gold');
+      break;
+    case 'takedown':
+      showToast('НОКДАУН! +НИТРО', 'gold', 1100);
       break;
     case 'jump':
       break;

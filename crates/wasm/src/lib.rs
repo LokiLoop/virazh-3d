@@ -43,8 +43,8 @@ pub fn resize(w: u32, h: u32) {
 }
 
 #[wasm_bindgen]
-pub fn set_input(steer: f32, nitro: bool, drift: bool) {
-    with_game(|g| g.set_input(steer, nitro, drift), ());
+pub fn set_input(steer: f32, nitro: bool, brake: bool) {
+    with_game(|g| g.set_input(steer, nitro, brake), ());
 }
 
 #[wasm_bindgen]

@@ -42,7 +42,7 @@ export const el = {
   steerLeft: $('#steer-left'),
   steerRight: $('#steer-right'),
   btnNitro: $('#btn-nitro'),
-  btnDrift: $('#btn-drift'),
+  btnBrake: $('#btn-brake'),
   garage: $('#garage'),
   garageBases: $('#garage-bases'),
   garageModels: $('#garage-models'),

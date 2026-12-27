@@ -9,8 +9,17 @@ pub const PLAYER_START_NITRO: f32 = 0.2;
 pub const COIN_NITRO: f32 = 0.04;
 pub const NEAR_MISS_NITRO: f32 = 0.12;
 pub const LAND_NITRO: f32 = 0.10;
-pub const CRASH_LOCK: f32 = 1.2;
+pub const TAKEDOWN_NITRO: f32 = 0.08;
+pub const TAKEDOWN_STUN: f32 = 1.6;
+pub const CRASH_LOCK: f32 = 1.5;
 pub const INVULN_TIME: f32 = 2.2;
+pub const BRAKE_DECEL: f32 = 30.0;
+pub const DRIFT_DECEL: f32 = 1.6;
+pub const DRIFT_MIN_SPEED: f32 = 22.0;
+pub const WRECK_DECEL: f32 = 14.0;
+pub const WALL_SCRAPE_DECEL: f32 = 4.5;
+pub const NITRO_STAGES: u8 = 3;
+pub const NITRO_MIN_STAGE: f32 = 0.12;
 pub const GRAVITY: f32 = 23.0;
 pub const CAR_HALF_W: f32 = 1.0;
 pub const CAR_HALF_L: f32 = 2.1;
@@ -42,6 +51,7 @@ pub enum EventKind {
     NitroEnd,
     Jump,
     Land,
+    Takedown,
     Crash,
     Respawn,
     Finish,
@@ -63,7 +73,8 @@ impl Event {
 pub struct Input {
     pub steer: f32,
     pub nitro: bool,
-    pub drift: bool,
+    /// Hold to brake; holding while steering at speed enters a drift.
+    pub brake: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +90,8 @@ pub struct Racer {
     /// Centre of the lane this car follows (metres from track centre).
     pub lane_base: f32,
     pub prev_s: f32,
+    /// Knocked down by nitro: stops and recovers before racing again.
+    pub stun: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +124,8 @@ pub struct Race {
     pub nitro: f32,
     pub nitro_active: bool,
     pub nitro_perfect: bool,
+    /// Active nitro boost level: 0 off, 1..=3 stacked by repeated presses.
+    pub nitro_stage: u8,
     pub nitro_timer: f32,
     nitro_prev: bool,
     pub invuln: f32,
@@ -118,6 +133,7 @@ pub struct Race {
     pub drift: bool,
     ground_slope: f32,
     pub near_misses: u32,
+    pub knockdowns: u32,
     pub coins_taken: u32,
     pub finish_time: f32,
     pub finish_place: u32,
@@ -145,6 +161,7 @@ impl Race {
                 lane_amp: 0.0,
                 lane_base: 0.0,
                 prev_s: 0.0,
+                stun: 0.0,
             },
             ai: Vec::new(),
             coins: Vec::new(),
@@ -159,6 +176,7 @@ impl Race {
             nitro: PLAYER_START_NITRO,
             nitro_active: false,
             nitro_perfect: false,
+            nitro_stage: 0,
             nitro_timer: 0.0,
             nitro_prev: false,
             invuln: 0.0,
@@ -166,6 +184,7 @@ impl Race {
             drift: false,
             ground_slope: 0.0,
             near_misses: 0,
+            knockdowns: 0,
             coins_taken: 0,
             finish_time: 0.0,
             finish_place: 0,
@@ -195,6 +214,7 @@ impl Race {
                 lane_amp: amp[i],
                 lane_base: lanes[i],
                 prev_s: start_s[i],
+                stun: 0.0,
             });
         }
         race.generate_coins();
@@ -305,6 +325,7 @@ impl Race {
         self.finish_place = self.place();
         self.nitro_active = false;
         self.nitro_perfect = false;
+        self.nitro_stage = 0;
         self.drift = false;
         self.events
             .push(Event::new(EventKind::Finish, self.finish_place as f32));
@@ -316,6 +337,13 @@ impl Race {
         let finished = self.phase == Phase::Finished;
         for i in 0..self.ai.len() {
             let ai = &mut self.ai[i];
+            if ai.stun > 0.0 {
+                ai.stun = (ai.stun - dt).max(0.0);
+                ai.v = (ai.v - 28.0 * dt).max(0.0);
+                ai.s += ai.v * dt;
+                ai.prev_s = ai.s;
+                continue;
+            }
             if finished {
                 ai.v = (ai.v - 8.0 * dt).max(8.0);
             } else {
@@ -339,11 +367,19 @@ impl Race {
     fn update_player(&mut self, dt: f32, input: Input) {
         if self.wreck_timer > 0.0 {
             self.wreck_timer -= dt;
-            self.player.v = 0.0;
-            self.player_vd = 0.0;
+            self.nitro_prev = input.nitro;
+            self.steer_cur += (0.0 - self.steer_cur) * (8.0 * dt).min(1.0);
+            // Wrecked car tumbles on with decaying speed, then respawns on track.
+            self.player.v = (self.player.v - WRECK_DECEL * dt).max(0.0);
+            self.player.s += self.player.v * dt;
+            self.player_vd *= (1.0 - 4.0 * dt).max(0.0);
+            let max_d = self.max_d();
+            self.player.d = (self.player.d + self.player_vd * dt).clamp(-max_d, max_d);
             if self.wreck_timer <= 0.0 {
                 self.wreck_timer = 0.0;
                 self.player.v = 20.0;
+                self.player_vd = 0.0;
+                self.drift = false;
                 self.invuln = INVULN_TIME;
                 self.events.push(Event::new(EventKind::Respawn, 0.0));
             }
@@ -356,58 +392,83 @@ impl Race {
         let steer_in = input.steer.clamp(-1.0, 1.0);
         self.steer_cur += (steer_in - self.steer_cur) * (12.0 * dt).min(1.0);
 
-        // nitro trigger on button rising edge
+        // nitro: rising edge starts boost, repeated presses stack up to 3 levels
         let pressed = input.nitro && !self.nitro_prev;
         self.nitro_prev = input.nitro;
-        if pressed && !self.nitro_active && self.nitro >= NITRO_MIN_START {
-            self.nitro_active = true;
-            self.nitro_perfect = self.nitro >= PERFECT_ZONE;
-            self.nitro_timer = if self.nitro_perfect { 2.5 } else { 3.2 };
-            let kind = if self.nitro_perfect { EventKind::NitroPerfect } else { EventKind::NitroStart };
-            self.events.push(Event::new(kind, self.nitro));
+        if pressed {
+            if !self.nitro_active && self.nitro >= NITRO_MIN_START {
+                self.nitro_active = true;
+                self.nitro_stage = 1;
+                self.nitro_perfect = self.nitro >= PERFECT_ZONE;
+                self.nitro_timer = if self.nitro_perfect { 4.0 } else { 3.2 };
+                self.drift = false;
+                let kind = if self.nitro_perfect { EventKind::NitroPerfect } else { EventKind::NitroStart };
+                self.events.push(Event::new(kind, self.nitro));
+            } else if self.nitro_active && self.nitro_stage < NITRO_STAGES && self.nitro >= NITRO_MIN_STAGE {
+                self.nitro_stage += 1;
+                self.nitro_timer += if self.nitro_perfect { 1.6 } else { 1.2 };
+                self.events.push(Event::new(EventKind::NitroStart, self.nitro_stage as f32));
+            }
         }
 
         if self.nitro_active {
-            self.nitro -= dt * 0.31;
+            let drain = 0.20 + 0.08 * self.nitro_stage as f32;
+            self.nitro -= dt * drain;
             self.nitro_timer -= dt;
             if self.nitro <= 0.0 || self.nitro_timer <= 0.0 {
                 self.nitro = self.nitro.max(0.0);
                 self.nitro_active = false;
                 self.nitro_perfect = false;
+                self.nitro_stage = 0;
                 self.events.push(Event::new(EventKind::NitroEnd, 0.0));
             }
         }
 
+        // drift: hold brake while steering at speed (nitro exits drift)
+        let can_drift = input.brake
+            && !self.nitro_active
+            && !self.airborne
+            && self.player.v > DRIFT_MIN_SPEED
+            && self.steer_cur.abs() > 0.15;
+        self.drift = can_drift;
+
         // longitudinal
+        let stage_vmax = match self.nitro_stage {
+            2 => NITRO_VMAX + 5.0,
+            3 => NITRO_VMAX + 10.0,
+            _ => NITRO_VMAX,
+        };
         let vmax = if self.nitro_active {
-            NITRO_VMAX * if self.nitro_perfect { 1.02 } else { 1.0 }
+            stage_vmax * if self.nitro_perfect { 1.02 } else { 1.0 }
         } else {
             BASE_VMAX
         };
-        if self.player.v < vmax {
+        if !self.airborne && input.brake && !self.drift {
+            self.player.v = (self.player.v - BRAKE_DECEL * dt).max(0.0);
+        } else if self.drift {
+            self.player.v = (self.player.v - DRIFT_DECEL * dt).max(0.0);
+            self.nitro = (self.nitro + 0.08 * dt).min(1.0);
+        } else if self.player.v < vmax && (!self.airborne || self.nitro_active) {
             let ratio = (self.player.v / vmax).clamp(0.0, 1.0);
             let mut a = 13.0 * (1.0 - ratio).powf(0.55) + 1.2;
             if self.nitro_active {
-                a += if self.nitro_perfect { 11.0 } else { 8.0 };
+                let stage_a = match self.nitro_stage {
+                    2 => 10.5,
+                    3 => 13.0,
+                    _ => 8.0,
+                };
+                a += stage_a * if self.nitro_perfect { 1.25 } else { 1.0 };
             }
             self.player.v = (self.player.v + a * dt).min(vmax);
         } else if self.player.v > vmax {
             self.player.v = (self.player.v - 7.0 * dt).max(vmax);
         }
 
-        // drift
-        let can_drift = input.drift && !self.airborne && self.player.v > 28.0 && self.steer_cur.abs() > 0.15;
-        self.drift = can_drift;
-        if self.drift {
-            self.player.v = (self.player.v - 0.9 * dt).max(0.0);
-            self.nitro = (self.nitro + 0.08 * dt).min(1.0);
-        }
-
         // lateral
         if !self.airborne {
             let speed_k = (self.player.v / 30.0).clamp(0.0, 1.0);
             let steer = if self.drift { self.steer_cur * 1.15 } else { self.steer_cur };
-            let drift_k = if self.drift { 1.28 } else { 1.0 };
+            let drift_k = if self.drift { 1.35 } else { 1.0 };
             let target_vd = steer
                 * (8.6 + 3.2 * (self.player.v / BASE_VMAX).min(1.2))
                 * drift_k
@@ -426,7 +487,7 @@ impl Race {
             if self.player_vd.signum() == sign {
                 self.player_vd = 0.0;
             }
-            self.player.v = (self.player.v - 2.2 * dt).max(0.0);
+            self.player.v = (self.player.v - WALL_SCRAPE_DECEL * dt).max(0.0);
         } else {
             self.player.d = new_d;
         }
@@ -505,35 +566,54 @@ impl Race {
         let p_prev = prev_s;
         let mut crash = false;
         let mut near: Option<f32> = None;
-        for ai in &self.ai {
-            let ds = (ai.s - p_s).abs();
-            let dd = ai.d - p_d;
-            if ds < CAR_HALF_L + CAR_HALF_L + 0.1
-                && dd.abs() < CAR_HALF_W + CAR_HALF_W - 0.15
-                && self.invuln <= 0.0
+        let mut takedown: Option<usize> = None;
+        for i in 0..self.ai.len() {
+            let ai_s = self.ai[i].s;
+            let ai_prev = self.ai[i].prev_s;
+            let dd = self.ai[i].d - p_d;
+            if (ai_s - p_s).abs() < CAR_HALF_L * 2.0 + 0.1
+                && dd.abs() < CAR_HALF_W * 2.0 - 0.15
                 && !(self.airborne && self.player_h > 1.3)
             {
-                crash = true;
-                break;
+                if self.nitro_active {
+                    // Nitro shockwave: rivals are knocked down instead of wrecking the player.
+                    if self.ai[i].stun <= 0.0 {
+                        takedown = Some(i);
+                    }
+                } else if self.invuln <= 0.0 {
+                    crash = true;
+                    break;
+                }
             }
-            if ai.prev_s > p_prev && ai.s <= p_s && dd.abs() < 2.8 {
+            if ai_prev > p_prev && ai_s <= p_s && dd.abs() < 2.8 {
                 near = Some(dd.signum());
             }
         }
         if crash {
             self.wreck_timer = CRASH_LOCK;
-            self.player.v = 0.0;
             self.player_vd = 0.0;
             self.player_vy = 0.0;
             self.airborne = false;
             self.player_h = self.track.ramp_height(self.player.s);
             self.nitro_active = false;
+            self.nitro_perfect = false;
+            self.nitro_stage = 0;
             self.drift = false;
             self.events.push(Event::new(EventKind::Crash, 0.0));
-        } else if let Some(side) = near {
-            self.near_misses += 1;
-            self.nitro = (self.nitro + NEAR_MISS_NITRO).min(1.0);
-            self.events.push(Event::new(EventKind::NearMiss, side));
+        } else {
+            if let Some(i) = takedown {
+                let side = (self.ai[i].d - p_d).signum();
+                self.ai[i].stun = TAKEDOWN_STUN;
+                self.ai[i].v *= 0.2;
+                self.knockdowns += 1;
+                self.nitro = (self.nitro + TAKEDOWN_NITRO).min(1.0);
+                self.events.push(Event::new(EventKind::Takedown, side));
+            }
+            if let Some(side) = near {
+                self.near_misses += 1;
+                self.nitro = (self.nitro + NEAR_MISS_NITRO).min(1.0);
+                self.events.push(Event::new(EventKind::NearMiss, side));
+            }
         }
     }
 }
@@ -703,9 +783,88 @@ mod tests {
         r.player.d = 0.0;
         r.ai.iter_mut().for_each(|a| a.s = 600.0);
         let before = r.nitro;
-        run(&mut r, 0.8, Input { steer: 0.3, drift: true, ..Default::default() });
+        run(&mut r, 0.8, Input { steer: 0.3, brake: true, ..Default::default() });
         assert!(r.nitro > before + 0.04, "nitro {} -> {}", before, r.nitro);
-        assert!(r.drift);
+        assert!(r.drift, "brake while steering at speed enters drift");
+        run(&mut r, 0.2, Input { steer: 0.3, ..Default::default() });
+        assert!(!r.drift, "releasing brake ends drift");
+    }
+
+    #[test]
+    fn brake_slows_to_stop_and_release_reaccelerates() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        run(&mut r, 14.0, Input::default());
+        let fast = r.player.v;
+        assert!(fast > 55.0, "v={fast}");
+        run(&mut r, 1.0, Input { brake: true, ..Default::default() });
+        assert!(r.player.v < fast - 20.0, "brake must slow: {} -> {}", fast, r.player.v);
+        run(&mut r, 3.0, Input { brake: true, ..Default::default() });
+        assert!(r.player.v < 1.0, "brake must stop the car: v={}", r.player.v);
+        run(&mut r, 2.0, Input::default());
+        assert!(r.player.v > 15.0, "release must accelerate again: v={}", r.player.v);
+    }
+
+    #[test]
+    fn nitro_stages_stack_to_max() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.nitro = 0.6;
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        assert_eq!(r.nitro_stage, 1);
+        assert!(!r.nitro_perfect);
+        run(&mut r, 0.05, Input::default());
+        r.nitro = 0.6;
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        assert_eq!(r.nitro_stage, 2, "second press stacks nitro");
+        run(&mut r, 0.05, Input::default());
+        r.nitro = 0.6;
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        assert_eq!(r.nitro_stage, 3, "third press reaches max nitro");
+        run(&mut r, 0.05, Input::default());
+        r.nitro = 0.6;
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        assert_eq!(r.nitro_stage, 3, "stage four does not exist");
+        assert!(r.nitro >= NITRO_MIN_STAGE, "denied press must not drain nitro");
+        r.player.v = 90.0;
+        run(&mut r, 0.2, Input::default());
+        assert!(r.nitro_active && r.player.v >= 90.0, "stage 3 top speed: {}", r.player.v);
+    }
+
+    #[test]
+    fn nitro_knocks_down_rival_without_wreck() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let target_s = r.ai[0].s;
+        let target_d = r.ai[0].d;
+        r.ai[1].s = target_s + 500.0;
+        r.ai[2].s = target_s + 500.0;
+        r.player.s = target_s - 30.0;
+        r.player.d = target_d;
+        r.player.v = 70.0;
+        r.invuln = 0.0;
+        r.nitro = 0.5;
+        r.step(1.0 / 120.0, Input { nitro: true, ..Default::default() });
+        assert!(r.nitro_active);
+        let mut done = false;
+        for _ in 0..(1.0 / (1.0 / 120.0)) as usize {
+            r.step(1.0 / 120.0, Input::default());
+            for e in r.drain_events() {
+                assert_ne!(e.kind, EventKind::Crash, "nitro collision must not wreck the player");
+                if e.kind == EventKind::Takedown {
+                    done = true;
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        assert!(done, "rival should be knocked down");
+        assert_eq!(r.knockdowns, 1);
+        assert!(r.ai[0].stun > 0.0 && r.ai[0].v < 20.0, "stun={} v={}", r.ai[0].stun, r.ai[0].v);
+        assert!(r.wreck_timer <= 0.0);
     }
 
     #[test]
