@@ -19,12 +19,26 @@ import {
   type Hud,
   type MapInfo,
 } from './api';
-import { audioBoot, audioDebug, flushAudio, setMuted, uiCue } from './audio';
+import {
+  audioBoot,
+  audioDebug,
+  flushAudio,
+  playerNext,
+  playerPrev,
+  playerSeek,
+  playerState,
+  playerToggle,
+  setMuted,
+  uiCue,
+} from './audio';
 import { canvas, el, hide, show } from './dom';
 import { clearInputs, computeInput, initInput } from './input';
 import {
   applyMap,
+  buyOrSelect,
+  closeGarage,
   closeMaps,
+  garageState,
   getCurrentMapId,
   getManifest,
   getMaps,
@@ -32,14 +46,16 @@ import {
   isCarLoaded,
   loadCars,
   mapInfo,
+  openGarage,
   openMaps,
   selectCar,
   selectedCarKey,
   syncBackButton,
+  syncMenuUi,
 } from './menu';
 import { minimapInfo, syncMinimapSize } from './minimap';
 import { state } from './state';
-import { readBest, readSavedMap } from './storage';
+import { addCoins, readBest, readCoins, readSavedMap } from './storage';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
   getLastHud,
@@ -123,6 +139,7 @@ function fatal(e: unknown) {
 
 function onBack() {
   if (state.mapsOpen) closeMaps();
+  else if (state.garageOpen) closeGarage();
   else if (state.ui === 'race') pauseRace();
   else if (state.ui === 'paused') resumeRace();
   else if (state.ui === 'finish') toMenu();
@@ -163,8 +180,8 @@ async function boot() {
   } catch (e) {
     console.warn('cars unavailable:', e);
   }
-  await audioBoot();
   const t3 = performance.now();
+  audioBoot().catch((e) => console.warn('audio boot:', e));
   window.addEventListener('resize', applyResize);
   window.addEventListener('orientationchange', () => {
     applyResize();
@@ -225,6 +242,22 @@ async function boot() {
     uiCue,
     plugins: () => JSON.parse(wasmPluginsJson()),
     settings: () => JSON.parse(wasmSettingsJson()),
+    // ---- hub / garage / player ----
+    coins: () => readCoins(),
+    grantCoins: (n: number) => {
+      addCoins(n);
+      syncMenuUi();
+      return readCoins();
+    },
+    openGarage,
+    closeGarage,
+    garage: () => garageState(),
+    buy: () => buyOrSelect(),
+    player: () => playerState(),
+    playerToggle,
+    playerNext,
+    playerPrev,
+    playerSeek,
   };
   requestAnimationFrame((t) => {
     last = t;

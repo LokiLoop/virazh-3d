@@ -82,7 +82,7 @@ pub struct Theme {
 
 impl Theme {
     pub fn preset(id: usize) -> Self {
-        match id % 11 {
+        match id % 23 {
             0 => COAST,
             1 => CITY,
             2 => SNOW,
@@ -93,7 +93,19 @@ impl Theme {
             7 => HARBOR,
             8 => HILLS,
             9 => FOREST,
-            _ => POLAR,
+            10 => POLAR,
+            11 => ALPS,
+            12 => BARCELONA,
+            13 => GREAT_WALL,
+            14 => DUBAI,
+            15 => GUIANA,
+            16 => ICELAND,
+            17 => LONDON,
+            18 => MONACO,
+            19 => NEVADA,
+            20 => SAN_DIEGO,
+            21 => VENICE,
+            _ => TOKYO,
         }
     }
 }
@@ -482,3 +494,293 @@ const POLAR: Theme = Theme {
     accent: [0.5, 0.95, 0.9],
     accent_hex: "#80f2e6",
 };
+
+const ALPS: Theme = Theme {
+    biome: Biome::Snow,
+    night: 0.0,
+    wet: 0.05,
+    clouds: 0.35,
+    aurora: 0.2,
+    sun_power: 1.15,
+    sun_dir: [-0.22, 0.42, 1.0],
+    sky_zen: [0.015, 0.09, 0.36],
+    sky_hi: [0.07, 0.25, 0.62],
+    sky_lo: [0.32, 0.58, 0.86],
+    sky_hor: [0.72, 0.84, 0.94],
+    sun_col: [1.0, 0.97, 0.90],
+    fog_col: [0.62, 0.74, 0.88],
+    fog: [210.0, 1100.0],
+    ground: [0.62, 0.68, 0.78],
+    ground_hi: [0.86, 0.90, 0.96],
+    accent: [0.75, 0.91, 1.0],
+    accent_hex: "#bfe9ff",
+    ..SNOW
+};
+
+const BARCELONA: Theme = Theme {
+    biome: Biome::Coast,
+    night: 0.0,
+    wet: 0.2,
+    clouds: 0.3,
+    synth_sun: 0.6,
+    neon_band: 0.35,
+    sun_power: 1.1,
+    sun_dir: [0.28, 0.30, 1.0],
+    sky_zen: [0.03, 0.12, 0.42],
+    sky_hi: [0.10, 0.32, 0.66],
+    sky_lo: [0.42, 0.58, 0.78],
+    sky_hor: [0.94, 0.62, 0.36],
+    sun_col: [1.0, 0.88, 0.66],
+    fog_col: [0.52, 0.46, 0.46],
+    fog: [170.0, 780.0],
+    ground: [0.58, 0.46, 0.32],
+    ground_hi: [0.74, 0.60, 0.42],
+    prop: [0.03, 0.20, 0.08],
+    prop_hi: [0.12, 0.34, 0.12],
+    accent: [0.96, 0.79, 0.36],
+    accent_hex: "#f4c95d",
+    ..COAST
+};
+
+const GREAT_WALL: Theme = Theme {
+    biome: Biome::Hills,
+    night: 0.04,
+    wet: 0.1,
+    clouds: 0.5,
+    sun_power: 1.05,
+    sun_dir: [-0.26, 0.38, 1.0],
+    sky_zen: [0.03, 0.10, 0.28],
+    sky_hi: [0.10, 0.24, 0.48],
+    sky_lo: [0.34, 0.48, 0.62],
+    sky_hor: [0.82, 0.70, 0.48],
+    sun_col: [1.0, 0.92, 0.76],
+    fog_col: [0.52, 0.54, 0.46],
+    fog: [130.0, 720.0],
+    ground: [0.08, 0.17, 0.07],
+    ground_hi: [0.15, 0.25, 0.10],
+    rock: [0.22, 0.17, 0.12],
+    rock_hi: [0.46, 0.38, 0.26],
+    accent: [0.85, 0.71, 0.35],
+    accent_hex: "#d9b45a",
+    ..HILLS
+};
+
+const DUBAI: Theme = Theme {
+    biome: Biome::Desert,
+    night: 0.35,
+    wet: 0.08,
+    clouds: 0.2,
+    synth_sun: 0.3,
+    neon_band: 0.9,
+    sun_power: 0.8,
+    sun_dir: [0.20, 0.16, 1.0],
+    sky_zen: [0.015, 0.025, 0.12],
+    sky_hi: [0.10, 0.06, 0.26],
+    sky_lo: [0.42, 0.18, 0.34],
+    sky_hor: [0.86, 0.44, 0.26],
+    sun_col: [1.0, 0.72, 0.48],
+    fog_col: [0.42, 0.26, 0.30],
+    fog: [150.0, 760.0],
+    ground: [0.46, 0.32, 0.20],
+    ground_hi: [0.64, 0.46, 0.28],
+    building: [[0.22, 0.18, 0.32], [0.30, 0.22, 0.36], [0.16, 0.18, 0.34]],
+    accent: [1.0, 0.70, 0.28],
+    accent_hex: "#ffb347",
+    ..DESERT
+};
+
+const GUIANA: Theme = Theme {
+    biome: Biome::Forest,
+    night: 0.18,
+    wet: 0.85,
+    clouds: 0.85,
+    neon_band: 0.15,
+    sun_power: 0.85,
+    sky_zen: [0.02, 0.08, 0.10],
+    sky_hi: [0.07, 0.20, 0.20],
+    sky_lo: [0.22, 0.40, 0.34],
+    sky_hor: [0.56, 0.62, 0.46],
+    sun_col: [0.96, 0.94, 0.78],
+    fog_col: [0.24, 0.38, 0.32],
+    fog: [70.0, 520.0],
+    ground: [0.045, 0.13, 0.04],
+    ground_hi: [0.09, 0.20, 0.06],
+    prop: [0.01, 0.07, 0.025],
+    prop_hi: [0.04, 0.14, 0.05],
+    accent: [0.31, 0.88, 0.54],
+    accent_hex: "#4fe08a",
+    ..FOREST
+};
+
+const ICELAND: Theme = Theme {
+    biome: Biome::Snow,
+    night: 0.92,
+    wet: 0.5,
+    clouds: 0.55,
+    aurora: 1.35,
+    lightning: 0.25,
+    sun_power: 0.52,
+    sun_dir: [-0.18, 0.14, 1.0],
+    sky_zen: [0.006, 0.015, 0.05],
+    sky_hi: [0.03, 0.10, 0.20],
+    sky_lo: [0.08, 0.30, 0.36],
+    sky_hor: [0.24, 0.58, 0.62],
+    sun_col: [0.70, 0.90, 1.0],
+    fog_col: [0.14, 0.30, 0.38],
+    fog: [65.0, 440.0],
+    ground: [0.42, 0.52, 0.62],
+    ground_hi: [0.64, 0.74, 0.84],
+    accent: [0.50, 0.94, 0.83],
+    accent_hex: "#7ff0d4",
+    ..SNOW
+};
+
+const LONDON: Theme = Theme {
+    biome: Biome::City,
+    night: 0.72,
+    wet: 1.0,
+    clouds: 0.95,
+    synth_sun: 0.0,
+    neon_band: 0.9,
+    lightning: 0.15,
+    sun_power: 0.42,
+    sky_zen: [0.015, 0.018, 0.05],
+    sky_hi: [0.06, 0.07, 0.15],
+    sky_lo: [0.16, 0.18, 0.30],
+    sky_hor: [0.36, 0.38, 0.52],
+    sun_col: [0.72, 0.78, 1.0],
+    fog_col: [0.20, 0.22, 0.34],
+    fog: [60.0, 400.0],
+    building: [[0.20, 0.20, 0.30], [0.16, 0.18, 0.30], [0.26, 0.22, 0.34]],
+    accent: [0.66, 0.72, 1.0],
+    accent_hex: "#a9b8ff",
+    ..CITY
+};
+
+const MONACO: Theme = Theme {
+    biome: Biome::Harbor,
+    night: 0.04,
+    wet: 0.3,
+    clouds: 0.28,
+    neon_band: 0.35,
+    sun_power: 1.12,
+    sun_dir: [0.34, 0.34, 1.0],
+    sky_zen: [0.02, 0.10, 0.38],
+    sky_hi: [0.08, 0.28, 0.64],
+    sky_lo: [0.36, 0.58, 0.84],
+    sky_hor: [0.90, 0.66, 0.50],
+    sun_col: [1.0, 0.90, 0.74],
+    fog_col: [0.44, 0.52, 0.64],
+    fog: [170.0, 820.0],
+    ground: [0.44, 0.42, 0.40],
+    ground_hi: [0.56, 0.52, 0.48],
+    accent: [1.0, 0.31, 0.55],
+    accent_hex: "#ff4f8b",
+    ..HARBOR
+};
+
+const NEVADA: Theme = Theme {
+    biome: Biome::Desert,
+    night: 0.0,
+    wet: 0.0,
+    clouds: 0.25,
+    synth_sun: 0.55,
+    sun_power: 1.2,
+    sun_dir: [-0.36, 0.24, 1.0],
+    sky_zen: [0.05, 0.07, 0.24],
+    sky_hi: [0.16, 0.14, 0.34],
+    sky_lo: [0.52, 0.28, 0.34],
+    sky_hor: [1.0, 0.48, 0.20],
+    sun_col: [1.0, 0.76, 0.48],
+    fog_col: [0.66, 0.38, 0.28],
+    fog: [170.0, 820.0],
+    ground: [0.54, 0.34, 0.18],
+    ground_hi: [0.74, 0.48, 0.26],
+    accent: [1.0, 0.54, 0.30],
+    accent_hex: "#ff8a4c",
+    ..DESERT
+};
+
+const SAN_DIEGO: Theme = Theme {
+    biome: Biome::Harbor,
+    night: 0.08,
+    wet: 0.3,
+    clouds: 0.4,
+    neon_band: 0.45,
+    sun_power: 1.0,
+    sun_dir: [-0.30, 0.24, 1.0],
+    sky_zen: [0.02, 0.09, 0.30],
+    sky_hi: [0.08, 0.24, 0.52],
+    sky_lo: [0.38, 0.54, 0.74],
+    sky_hor: [1.0, 0.64, 0.38],
+    sun_col: [1.0, 0.86, 0.64],
+    fog_col: [0.46, 0.50, 0.58],
+    fog: [170.0, 840.0],
+    accent: [0.20, 0.84, 0.79],
+    accent_hex: "#33d6c9",
+    ..HARBOR
+};
+
+const VENICE: Theme = Theme {
+    biome: Biome::Harbor,
+    night: 0.06,
+    wet: 0.65,
+    clouds: 0.45,
+    synth_sun: 0.35,
+    neon_band: 0.4,
+    sun_power: 0.98,
+    sun_dir: [0.26, 0.20, 1.0],
+    sky_zen: [0.04, 0.07, 0.24],
+    sky_hi: [0.14, 0.16, 0.40],
+    sky_lo: [0.48, 0.36, 0.52],
+    sky_hor: [1.0, 0.56, 0.34],
+    sun_col: [1.0, 0.80, 0.58],
+    fog_col: [0.52, 0.40, 0.44],
+    fog: [120.0, 680.0],
+    ground: [0.40, 0.36, 0.34],
+    ground_hi: [0.54, 0.46, 0.40],
+    accent: [1.0, 0.60, 0.42],
+    accent_hex: "#ff9a6b",
+    ..HARBOR
+};
+
+const TOKYO: Theme = Theme {
+    biome: Biome::City,
+    night: 1.0,
+    wet: 1.0,
+    clouds: 0.35,
+    synth_sun: 0.4,
+    neon_band: 1.5,
+    lightning: 0.2,
+    sun_power: 0.48,
+    sky_zen: [0.01, 0.006, 0.05],
+    sky_hi: [0.08, 0.025, 0.18],
+    sky_lo: [0.34, 0.05, 0.34],
+    sky_hor: [0.86, 0.14, 0.42],
+    sun_col: [1.0, 0.55, 0.80],
+    fog_col: [0.24, 0.06, 0.28],
+    fog: [65.0, 410.0],
+    building: [[0.22, 0.10, 0.34], [0.12, 0.12, 0.36], [0.30, 0.08, 0.30]],
+    accent: [1.0, 0.18, 0.43],
+    accent_hex: "#ff2f6d",
+    ..CITY
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_presets_are_distinct_and_cyclic() {
+        let mut seen = std::collections::HashSet::new();
+        for id in 0..23 {
+            let th = Theme::preset(id);
+            assert!(seen.insert(format!("{:?}", th)), "duplicate theme preset at {id}");
+            assert!(th.accent_hex.starts_with('#') && th.accent_hex.len() == 7);
+        }
+        assert_eq!(seen.len(), 23);
+        let a = Theme::preset(4);
+        let b = Theme::preset(4 + 23);
+        assert_eq!(a.accent_hex, b.accent_hex);
+    }
+}

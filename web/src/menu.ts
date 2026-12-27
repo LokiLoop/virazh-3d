@@ -1,4 +1,4 @@
-// Menu systems: track select overlay and garage (bases, cars, model loading).
+// Menu systems: hub (car card, coins), track select overlay and the garage screen.
 
 import {
   wasmLoadCar,
@@ -14,7 +14,16 @@ import { uiCue } from './audio';
 import { el, fmtTime, hide, setText, show } from './dom';
 import { loadMapShape } from './minimap';
 import { state } from './state';
-import { readBest, readCoins, readSavedCar, saveCar, saveMap } from './storage';
+import {
+  readBest,
+  readCoins,
+  readGarage,
+  readSavedCar,
+  saveCar,
+  saveMap,
+  spendCoins,
+  writeGarage,
+} from './storage';
 import { setBackVisible } from './telegram';
 
 let maps: MapInfo[] = [];
@@ -61,10 +70,12 @@ function renderMapButton() {
   setText(el.mapName, m.name);
   setText(el.mapMeta, mapTitle(m));
   el.btnMaps.style.setProperty('--map-accent', m.accent);
+  el.btnTrack.style.setProperty('--map-accent', m.accent);
   document.documentElement.style.setProperty('--map-accent', m.accent);
 }
 
 function renderMaps() {
+  if (el.mapsKicker) setText(el.mapsKicker, `ТРАССЫ ЦЕРЕРЫ · ${maps.length}`);
   el.mapsGrid.textContent = '';
   for (const m of maps) {
     const card = document.createElement('button');
@@ -100,7 +111,7 @@ function renderMaps() {
 }
 
 export function syncBackButton() {
-  setBackVisible(state.mapsOpen || state.ui === 'race' || state.ui === 'paused' || state.ui === 'finish');
+  setBackVisible(state.mapsOpen || state.garageOpen || state.ui === 'race' || state.ui === 'paused' || state.ui === 'finish');
 }
 
 export function applyMap(id: number, announce = false) {
@@ -126,14 +137,20 @@ function selectMap(id: number) {
   closeMaps();
 }
 
+function setMapsExpanded(on: boolean) {
+  for (const btn of [el.btnMaps, el.btnTrack]) {
+    if (btn) btn.setAttribute('aria-expanded', String(on));
+  }
+}
+
 function openMaps() {
-  if (state.ui !== 'menu' || !maps.length) return;
+  if (state.ui !== 'menu' || state.garageOpen || !maps.length) return;
   uiCue('click');
   mapsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : el.btnMaps;
   renderMaps();
   state.mapsOpen = true;
   show(el.maps);
-  el.btnMaps.setAttribute('aria-expanded', 'true');
+  setMapsExpanded(true);
   syncBackButton();
   const target = el.mapsGrid.querySelector<HTMLElement>('.map-card.on') ?? el.mapsGrid.querySelector<HTMLElement>('.map-card');
   target?.focus();
@@ -143,13 +160,14 @@ function closeMaps(restoreFocus = true) {
   if (!state.mapsOpen) return;
   state.mapsOpen = false;
   hide(el.maps);
-  el.btnMaps.setAttribute('aria-expanded', 'false');
+  setMapsExpanded(false);
   syncBackButton();
   if (restoreFocus) (mapsReturnFocus ?? el.btnMaps).focus();
   mapsReturnFocus = null;
 }
 
 el.btnMaps.addEventListener('click', openMaps);
+el.btnTrack?.addEventListener('click', openMaps);
 el.btnMapsClose.addEventListener('click', () => closeMaps());
 el.maps.addEventListener('pointerdown', (e) => {
   if (e.target === el.maps) closeMaps();
@@ -190,19 +208,31 @@ el.maps.addEventListener('keydown', (e) => {
 let manifest: CarManifest | null = null;
 const carByKey = new Map<number, CarInfo>();
 const baseByKey = new Map<number, BaseInfo>();
+const owned = new Set<number>();
 const carLoaded = new Set<number>();
 const carLoading = new Set<number>();
 const carJobs = new Map<number, Promise<void>>();
-const prefetchingBases = new Set<string>();
+const prefetchingBases = new Map<string, boolean>();
 const chipByBase = new Map<string, HTMLButtonElement>();
 const modelBtnByKey = new Map<number, HTMLButtonElement>();
 let selectedKey = 0;
+let previewKey = 0;
 let activeBaseId = '';
 let modelsBaseId = '';
+let garageReturnFocus: HTMLElement | null = null;
+let lineupCancel = 0;
 
 export const selectedCarKey = () => selectedKey;
 export const isCarLoaded = (k: number) => carLoaded.has(k);
 export const getManifest = () => manifest;
+export const garageState = () => ({
+  open: state.garageOpen,
+  base: activeBaseId,
+  selected: selectedKey,
+  preview: previewKey,
+  owned: [...owned].sort((a, b) => a - b),
+  coins: readCoins(),
+});
 
 const STAT_LABELS: [keyof CarStats, string][] = [
   ['speed', 'СКОРОСТЬ'],
@@ -211,7 +241,29 @@ const STAT_LABELS: [keyof CarStats, string][] = [
   ['nitro', 'НИТРО'],
 ];
 
-const fmtPrice = (p: number) => (p <= 0 ? 'СТАРТ' : `${p.toLocaleString('ru-RU')} МОНЕТ`);
+const fmtCoins = (n: number) => n.toLocaleString('ru-RU');
+const fmtPrice = (p: number) => (p <= 0 ? 'СТАРТ' : `${fmtCoins(p)} МОНЕТ`);
+
+function renderCoins() {
+  const txt = fmtCoins(readCoins());
+  setText(el.menuCoins, txt);
+  setText(el.garageCoins, txt);
+}
+
+function renderSelectedCar() {
+  const car = carByKey.get(selectedKey);
+  if (!car) return;
+  setText(el.menuCarName, car.name);
+  setText(el.menuCarClass, car.class);
+  el.menuCarCard.style.setProperty('--car-accent', baseByKey.get(car.key)?.accent ?? 'var(--orange)');
+  if (el.menuCarStats.dataset.for !== String(car.key)) {
+    el.menuCarStats.dataset.for = String(car.key);
+    el.menuCarStats.innerHTML = STAT_LABELS.map(([k, label]) => {
+      const v = Math.max(0, Math.min(5, car.stats[k]));
+      return `<span class="cs-stat" title="${label}" aria-label="${label} ${v} из 5"><i style="width:${(v / 5) * 100}%"></i></span>`;
+    }).join('');
+  }
+}
 
 async function loadCarAsset(car: CarInfo): Promise<void> {
   if (carLoaded.has(car.key)) return;
@@ -221,7 +273,7 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
     updateGarage();
     job = (async () => {
       const root = new URL('./assets/cars/', document.baseURI).href;
-      const ver = '?v=3';
+      const ver = '?v=4';
       const detailUrl = car.detail ? root + car.detail + ver : null;
       const [mv, tx, dt] = await Promise.all([
         fetch(root + car.model + ver),
@@ -283,18 +335,51 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
   await job;
 }
 
+function lineupOthers(): CarInfo[] {
+  if (!manifest) return [];
+  const others: CarInfo[] = [];
+  const kb = manifest.bases.find((b) => b.id === 'kestrel');
+  if (kb && !kb.cars.some((c) => c.key === selectedKey)) others.push(kb.cars[0]);
+  const selBase = baseByKey.get(selectedKey)?.id;
+  for (const b of manifest.bases) {
+    if (b.id === 'kestrel' || b.id === selBase) continue;
+    others.push(b.cars[0]);
+  }
+  return others.slice(0, 3);
+}
+
 function applyLineup() {
   if (!manifest || !carLoaded.has(selectedKey)) return;
-  const others: number[] = [];
-  const kb = manifest.bases.find((b) => b.id === 'kestrel');
-  if (kb && !kb.cars.some((c) => c.key === selectedKey)) others.push(kb.cars[0].key);
-  for (const b of manifest.bases) {
-    if (b.id === 'kestrel') continue;
-    if (b.cars.some((c) => c.key === selectedKey)) continue;
-    others.push(b.cars[0].key);
-  }
+  const others = lineupOthers();
   if (others.length < 3) return;
-  wasmSetLineup(selectedKey, others[0], others[1], others[2]);
+  wasmSetLineup(selectedKey, others[0].key, others[1].key, others[2].key);
+}
+
+const idle = (fn: () => void) => {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(fn, { timeout: 2200 });
+  else window.setTimeout(fn, 60);
+};
+
+/** Loads race rivals with real models after the menu is already interactive. */
+function prefetchLineup() {
+  const token = ++lineupCancel;
+  const list = lineupOthers();
+  let i = 0;
+  const step = () => {
+    if (token !== lineupCancel || i >= list.length) return;
+    const car = list[i++];
+    const go = () => {
+      if (token !== lineupCancel) return;
+      loadCarAsset(car)
+        .catch(() => {})
+        .finally(() => {
+          if (token === lineupCancel) idle(step);
+        });
+    };
+    idle(go);
+  };
+  idle(step);
 }
 
 function renderModels() {
@@ -308,26 +393,35 @@ function renderModels() {
     btn.type = 'button';
     btn.className = 'model-btn';
     btn.dataset.key = String(car.key);
-    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', 'false');
+    const tag = document.createElement('span');
+    tag.className = 'model-badge';
+    tag.textContent = car.class;
     const nm = document.createElement('span');
     nm.className = 'model-name';
     nm.textContent = car.name;
-    const badge = document.createElement('span');
-    badge.className = 'model-badge';
-    badge.textContent = car.class;
-    btn.append(nm, badge);
-    btn.addEventListener('click', () => selectCar(car.key));
+    const price = document.createElement('span');
+    price.className = 'model-price';
+    btn.append(tag, nm, price);
+    btn.addEventListener('click', () => pickModel(car.key));
     el.garageModels.append(btn);
     modelBtnByKey.set(car.key, btn);
   }
 }
 
-function updateGarage() {
-  if (!manifest) {
-    hide(el.garage);
-    return;
+function actionState(car: CarInfo): { label: string; disabled: boolean; kind: 'owned' | 'selected' | 'buy' | 'poor' } {
+  if (owned.has(car.key)) {
+    if (car.key === selectedKey) return { label: 'ВЫБРАНО', disabled: true, kind: 'selected' };
+    return { label: 'ВЫБРАТЬ', disabled: false, kind: 'owned' };
   }
-  show(el.garage);
+  const coins = readCoins();
+  if (coins < car.price) return { label: `НЕ ХВАТАЕТ ${fmtCoins(car.price - coins)}`, disabled: true, kind: 'poor' };
+  return { label: `КУПИТЬ ЗА ${fmtCoins(car.price)}`, disabled: false, kind: 'buy' };
+}
+
+function updateGarage() {
+  if (!manifest) return;
   const base = manifest.bases.find((b) => b.id === activeBaseId) ?? manifest.bases[0];
   for (const b of manifest.bases) {
     const chip = chipByBase.get(b.id);
@@ -337,30 +431,56 @@ function updateGarage() {
     chip.setAttribute('aria-selected', String(on));
   }
   el.garage.style.setProperty('--accent', base.accent);
+  const total = carByKey.size;
+  const ownedCount = [...owned].filter((k) => carByKey.has(k)).length;
+  if (el.garageKicker) setText(el.garageKicker, `ГАРАЖ · ${ownedCount} ИЗ ${total} МАШИН`);
+  if (el.garageTitle) setText(el.garageTitle, base.name);
   if (modelsBaseId !== base.id) renderModels();
   for (const [key, btn] of modelBtnByKey) {
-    const on = key === selectedKey;
+    const car = carByKey.get(key);
+    if (!car) continue;
+    const on = key === previewKey;
     btn.classList.toggle('on', on);
-    btn.setAttribute('aria-pressed', String(on));
-    const busy = carLoading.has(key) && !carLoaded.has(key);
-    btn.classList.toggle('loading', busy);
-    const badge = btn.querySelector<HTMLElement>('.model-badge');
-    if (badge) badge.textContent = busy ? '…' : (carByKey.get(key)?.class ?? '');
+    btn.setAttribute('aria-selected', String(on));
+    const has = owned.has(key);
+    btn.classList.toggle('owned', has);
+    btn.classList.toggle('busy', carLoading.has(key) && !carLoaded.has(key));
+    const tag = btn.querySelector<HTMLElement>('.model-badge');
+    if (tag) tag.textContent = carLoading.has(key) && !carLoaded.has(key) ? '…' : car.class;
+    const price = btn.querySelector<HTMLElement>('.model-price');
+    if (price) price.textContent = has ? (key === selectedKey ? 'ВЫБРАНА' : 'В ГАРАЖЕ') : fmtCoins(car.price);
   }
-  const sel = carByKey.get(selectedKey);
-  if (!sel) return;
-  setText(el.garageName, sel.name);
-  setText(el.garageClass, sel.class);
-  setText(el.garagePrice, fmtPrice(sel.price));
-  el.garagePrice.classList.toggle('free', sel.price <= 0);
-  setText(el.garageBlurb, sel.blurb);
-  if (el.garageStats.dataset.for !== String(sel.key)) {
-    el.garageStats.dataset.for = String(sel.key);
-    el.garageStats.innerHTML = STAT_LABELS.map(([k, label]) => {
-      const v = Math.max(0, Math.min(5, sel.stats[k]));
-      const segs = Array.from({ length: 5 }, (_, i) => `<i${i < v ? ' class="on"' : ''}></i>`).join('');
-      return `<span class="stat" role="img" aria-label="${label} ${v} из 5"><small>${label}</small><span class="seg">${segs}</span></span>`;
-    }).join('');
+  const sel = carByKey.get(previewKey);
+  if (sel) {
+    setText(el.garageName, sel.name);
+    setText(el.garageClass, sel.class);
+    const has = owned.has(sel.key);
+    setText(el.garagePrice, has ? 'В ГАРАЖЕ' : fmtPrice(sel.price));
+    el.garagePrice.classList.toggle('free', has || sel.price <= 0);
+    setText(el.garageBlurb, sel.blurb);
+    if (el.garageStats.dataset.for !== String(sel.key)) {
+      el.garageStats.dataset.for = String(sel.key);
+      el.garageStats.innerHTML = STAT_LABELS.map(([k, label]) => {
+        const v = Math.max(0, Math.min(5, sel.stats[k]));
+        const segs = Array.from({ length: 5 }, (_, i) => `<i${i < v ? ' class="on"' : ''}></i>`).join('');
+        return `<span class="stat" role="img" aria-label="${label} ${v} из 5"><small>${label}</small><span class="seg">${segs}</span></span>`;
+      }).join('');
+    }
+    const act = actionState(sel);
+    el.garageAction.textContent = act.label;
+    el.garageAction.disabled = act.disabled;
+    el.garageAction.dataset.kind = act.kind;
+    el.garageAction.classList.toggle('is-selected', act.kind === 'selected');
+    el.garageAction.classList.toggle('is-owned', act.kind === 'owned');
+    el.garageAction.classList.toggle('is-poor', act.kind === 'poor');
+    el.garageAction.setAttribute('aria-disabled', String(act.disabled));
+  }
+  renderCoins();
+}
+
+function cancelBasePrefetch(baseId?: string) {
+  for (const k of [...prefetchingBases.keys()]) {
+    if (!baseId || k === baseId) prefetchingBases.delete(k);
   }
 }
 
@@ -368,26 +488,39 @@ function prefetchBase(baseId: string) {
   if (!manifest || prefetchingBases.has(baseId)) return;
   const base = manifest.bases.find((b) => b.id === baseId);
   if (!base) return;
-  prefetchingBases.add(baseId);
+  prefetchingBases.set(baseId, true);
   void (async () => {
+    // only warm models while the garage stays open on this base
     for (const c of base.cars) {
-      if (activeBaseId !== baseId) {
-        prefetchingBases.delete(baseId);
-        return;
-      }
+      if (!state.garageOpen || activeBaseId !== baseId || !prefetchingBases.get(baseId)) break;
       if (!carLoaded.has(c.key)) await loadCarAsset(c).catch(() => {});
     }
+    prefetchingBases.delete(baseId);
   })();
+}
+
+function pickModel(key: number) {
+  const car = carByKey.get(key);
+  if (!car) return;
+  previewKey = key;
+  if (owned.has(key)) {
+    selectCar(key);
+    return;
+  }
+  uiCue('click');
+  updateGarage();
 }
 
 function selectCar(key: number) {
   const car = carByKey.get(key);
-  if (!car) return;
+  if (!car || !owned.has(key)) return;
   if (selectedKey !== key) uiCue('click');
   selectedKey = key;
+  previewKey = key;
   const b = baseByKey.get(key);
   if (b) activeBaseId = b.id;
   saveCar(key);
+  renderSelectedCar();
   updateGarage();
   if (carLoaded.has(key)) {
     applyLineup();
@@ -398,7 +531,25 @@ function selectCar(key: number) {
       })
       .catch(() => {});
   }
-  if (b) prefetchBase(b.id);
+  if (b && state.garageOpen) prefetchBase(b.id);
+}
+
+function buyOrSelect() {
+  const car = carByKey.get(previewKey);
+  if (!car) return;
+  if (owned.has(car.key)) {
+    if (car.key !== selectedKey) selectCar(car.key);
+    return;
+  }
+  if (readCoins() < car.price || !spendCoins(car.price)) {
+    uiCue('deny');
+    updateGarage();
+    return;
+  }
+  owned.add(car.key);
+  writeGarage([...owned]);
+  uiCue('confirm');
+  selectCar(car.key);
 }
 
 function buildGarage() {
@@ -419,44 +570,117 @@ function buildGarage() {
     nm.textContent = b.name;
     chip.append(dot, nm);
     chip.addEventListener('click', () => {
-      const hero = b.cars[0];
-      if (hero && (b.id !== activeBaseId || selectedKey !== hero.key)) selectCar(hero.key);
+      if (activeBaseId === b.id) return;
+      uiCue('click');
+      activeBaseId = b.id;
+      const keep = owned.has(selectedKey) && baseByKey.get(selectedKey)?.id === b.id;
+      previewKey = keep ? selectedKey : b.cars[0].key;
+      updateGarage();
+      if (state.garageOpen) prefetchBase(b.id);
+      el.garageModels.querySelector<HTMLElement>('.model-btn.on')?.focus();
     });
     el.garageBases.append(chip);
     chipByBase.set(b.id, chip);
   }
 }
 
+export function openGarage() {
+  if (state.ui !== 'menu' || !manifest || state.mapsOpen) return;
+  uiCue('click');
+  garageReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : el.btnGarage;
+  activeBaseId = baseByKey.get(selectedKey)?.id ?? manifest.bases[0].id;
+  previewKey = selectedKey;
+  state.garageOpen = true;
+  updateGarage();
+  show(el.garage);
+  el.btnGarage.setAttribute('aria-expanded', 'true');
+  syncBackButton();
+  prefetchBase(activeBaseId);
+  (el.garageModels.querySelector<HTMLElement>('.model-btn.on') ?? el.garageBases.querySelector<HTMLElement>('.base-chip.on'))?.focus();
+}
+
+export function closeGarage(restoreFocus = true) {
+  if (!state.garageOpen) return;
+  state.garageOpen = false;
+  cancelBasePrefetch();
+  hide(el.garage);
+  el.btnGarage.setAttribute('aria-expanded', 'false');
+  syncBackButton();
+  if (restoreFocus) (garageReturnFocus ?? el.btnGarage).focus();
+  garageReturnFocus = null;
+}
+
+el.btnGarage.addEventListener('click', openGarage);
+el.menuCarCard.addEventListener('click', openGarage);
+el.garageClose.addEventListener('click', () => {
+  uiCue('click');
+  closeGarage();
+});
+el.garageAction.addEventListener('click', buyOrSelect);
+el.garage.addEventListener('pointerdown', (e) => {
+  if (e.target === el.garage) closeGarage();
+});
+el.garage.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const focusables = [...el.garage.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')];
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
+
 export function initMaps(list: MapInfo[]) {
   maps = list;
+  renderMaps();
 }
 
 export async function loadCars(): Promise<number> {
   const t0 = performance.now();
-  const res = await fetch(new URL('./assets/cars/manifest.json?v=3', document.baseURI));
+  const res = await fetch(new URL('./assets/cars/manifest.json?v=4', document.baseURI));
   if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
   manifest = (await res.json()) as CarManifest;
+  let firstFree = 0;
   for (const b of manifest.bases) {
     for (const c of b.cars) {
       carByKey.set(c.key, c);
       baseByKey.set(c.key, b);
+      if (c.price <= 0) {
+        if (!firstFree) firstFree = c.key;
+        owned.add(c.key);
+      }
     }
   }
+  // restore garage; migrate legacy saves (previously selected car counts as owned)
+  const stored = readGarage();
+  if (stored) for (const k of stored) if (carByKey.has(k)) owned.add(k);
   const saved = readSavedCar();
-  selectedKey = carByKey.has(saved) ? saved : manifest.bases[0].cars[0].key;
+  if (carByKey.has(saved)) owned.add(saved);
+  writeGarage([...owned]);
+  selectedKey = carByKey.has(saved) && owned.has(saved) ? saved : firstFree || manifest.bases[0].cars[0].key;
+  previewKey = selectedKey;
   activeBaseId = baseByKey.get(selectedKey)?.id ?? manifest.bases[0].id;
   buildGarage();
+  renderSelectedCar();
+  renderCoins();
   updateGarage();
-  const need = new Map<number, CarInfo>();
-  for (const b of manifest.bases) need.set(b.cars[0].key, b.cars[0]);
   const sel = carByKey.get(selectedKey);
-  if (sel) need.set(sel.key, sel);
-  await Promise.all(
-    [...need.values()].map((c) => loadCarAsset(c).catch((e) => console.warn('car failed:', c.id, e))),
-  );
+  if (sel) await loadCarAsset(sel).catch((e) => console.warn('car failed:', sel.id, e));
   applyLineup();
-  prefetchBase(activeBaseId);
+  prefetchLineup();
   return performance.now() - t0;
 }
 
-export { openMaps, closeMaps, selectCar };
+export function syncMenuUi() {
+  renderCoins();
+  renderSelectedCar();
+  renderBest();
+  updateGarage();
+}
+
+export { openMaps, closeMaps, selectCar, buyOrSelect };

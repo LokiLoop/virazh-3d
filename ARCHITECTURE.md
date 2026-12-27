@@ -17,77 +17,101 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 23 экспорта)
 
 | Крейт | Файлы | Ответственность |
 | --- | --- | --- |
-| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика, трамплины, соперники, монеты, события `EventKind`, сектора; темы и генерация трасс. 18 тестов. Не изменялся при рефакторинге (эталон). |
+| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика, трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 19 тестов. |
 | `virazh-core` | `config.rs`, `scene.rs` | `Settings { music, sfx, muted, music_vol, sfx_vol }` (громкости 0–100) с толерантным JSON (`to_json`/`from_json`, значения зажимаются в диапазон); `Screen { Menu, Race, Paused, Finish }` и `SceneManager` с допустимыми переходами (`enter_menu`, `start_race`, `pause`, `resume`, `finish`, `in_race`, `race_live`). 3 теста. |
-| `virazh-assets` | `vcar.rs`, `vprop.rs`, `lib.rs` | `Vertex` (+`STRIDE`), парсер машин `.vcar` (`parse_vcar` → `CarData`/`CarPart`), библиотека окружения `.vprop` (`PropLib`, `PropModel`, `with_model`). Раньше жили в `crates/render`. 6 тестов. |
+| `virazh-assets` | `vcar.rs`, `vprop.rs`, `lib.rs` | `Vertex` (+`STRIDE`), парсер машин `.vcar` (`parse_vcar` → `CarData`/`CarPart`), библиотека окружения `.vprop` (`PropLib`, `PropModel`, `with_model`). 6 тестов. |
 | `virazh-audio` | `lib.rs` | `Mixer`: маппинг `EventKind` → cue, UI-cue, состояние двигателя (`set_engine(speed_kmh, nitro, on)`), `drain_json()` → `{cues:[{id,gain,pitch}], engine:{on,rpm,gain,nitro}, music, sfx, muted}`. При `muted`, `sfx=false` или `sfx_vol=0` cue не ставятся и двигатель выключен. 4 теста. |
 | `virazh-plugins` | `lib.rs` | `Plugin` (`id`, `on_event`, `on_frame`, `audio`, `audio_ref`), `FrameInfo { dt, screen, speed_kmh, nitro, active }`, `AudioPlugin`, `PluginHost` (регистрация, раздача событий/кадра, доступ к микшеру, `drain_audio_json`, настройки). 3 теста. |
 | `virazh-game` | `lib.rs`, `fx.rs` | Состояние игры и склейка: `screens: SceneManager`, `plugins: PluginHost`; `frame`, `fast_forward`, `hud_json`, события; мост настроек/аудио/плагинов (`set_settings(json)`, `settings_json`, `audio_json`, `audio_cue`, `plugins_json`). |
 | `virazh-render` | `lib.rs`, `mesh.rs`, `shaders.wgsl` и др. | wgpu-рендерер: PBR-машины, трасса, окружение, постобработка. Реэкспортирует `Vertex` из `virazh-assets`. |
 | `virazh-wasm` | `lib.rs` | Экспорты wasm-bindgen: `init`, `frame`, `fast_forward`, `resize`, `set_input`, `start_race`, `pause`, `resume`, `to_menu`, `hud_json`, `events_json`, `info`, `dbg_json`, `load_car`, `load_props`, `select_map`, `maps_json`, `map_shape_json`, `set_lineup`, `audio_json`, `audio_cue`, `set_settings`, `settings_json`, `plugins_json`. |
 
-Сборка WASM: nightly `2026-11-08`, `build-std`, `panic=immediate-abort`, `-Z location-detail=none`, профиль release `opt-level="z"`, LTO. Бинарь ~1.93 МБ raw / ~795 КБ gzip.
+Сборка WASM: nightly `2026-11-08`, `build-std`, `panic=immediate-abort`, `-Z location-detail=none`, профиль release `opt-level="z"`, LTO. Бинарь 1 934 220 Б raw / ~797 КБ gzip; JS 78.8 КБ / 24.4 КБ gzip; CSS 44.8 КБ / 9.9 КБ gzip (`dist` ≈ 74 МБ статики, грузится лениво).
 
 ## Поток кадра
 
 1. `main.ts` (`requestAnimationFrame`) при `state.ui === 'race'` вызывает `computeInput()` → `wasmFrame(dt)`; в остальных экранах — только `wasmFrame(dt)`.
 2. `frame` в `virazh-game` обновляет симуляцию, `screens`, шлёт `FrameInfo` во все плагины (`AudioPlugin` → `Mixer::set_engine`), события гонки (`EventKind`) — в `PluginHost::on_event`.
-3. `flushAudio()` забирает `audio_json()` и применяет: mp3-cue из `web/public/assets/audio/` через WebAudio `AudioBufferSourceNode`, синтезированный двигатель (sawtooth + square → lowpass → gain), музыкальную петлю `<audio loop>`.
+3. `flushAudio()` забирает `audio_json()` и применяет: mp3-cue из `web/public/assets/audio/` через WebAudio `AudioBufferSourceNode`, синтезированный двигатель (sawtooth + square → lowpass → gain), музыку через один `HTMLAudioElement` (плейлист, не WebAudio-буферы — экономия памяти в Mini App).
 4. `main.ts` читает `hud_json()`/`events_json()`, `ui.ts` обновляет HUD, тосты, сплиты, финиш; `handleEvent` дублирует события в звуке не сам — звук идёт из Rust-микшера.
 
 ## Сцены и настройки
 
-- `SceneManager` — единственный источник правды о текущем экране; TS-зеркало `state.ui` (`loading | menu | race | paused | finish`) синхронизируется вызовами `setUi`.
-- `Settings` хранится в `localStorage['virazh3d.audio']`, при загрузке отправляется в WASM (`set_settings`); mute-кнопки `#btn-sound` / `#btn-sound-pause` и ползунки `#vol-music` / `#vol-sfx` в панели паузы синхронизируются с WASM и WebAudio (общий mute-гейт, шина SFX `0.9 × sfx_vol/100`, музыка `0.42 × music_vol/100`).
-- Плагины: `PluginHost::new()` регистрирует `AudioPlugin`; `plugins_json()` возвращает JSON-массив id зарегистрированных плагинов (`["audio"]`), доступен через `window.__virazh.plugins()` — точка расширения для будущих плагинов.
+- `SceneManager` — единственный источник правды о текущем экране; TS-зеркало `state.ui` (`loading | menu | race | paused | finish`) синхронизируется вызовами `setUi`. Оверлеи `state.mapsOpen`, `state.garageOpen` — только TS.
+- `Settings` хранится в `localStorage['virazh3d.audio']`, при загрузке отправляется в WASM (`set_settings`); mute-кнопки `#pl-mute` (меню-плеер) / `#btn-sound-pause` (пауза) и ползунки `#vol-music` / `#vol-sfx` в паузе синхронизируются с WASM и WebAudio (общий mute-гейт, шина SFX `0.9 × sfx_vol/100`, музыка `0.42 × music_vol/100`).
+- Аудио-разблокировка: `unlockAudio(autoPlay)` вызывается из capture-обработчиков `pointerdown`/`keydown`; `autoPlay = !fromPlayer(e)` — тап по `#player` разблокирует WebAudio без запуска/переключения музыки, чтобы клик по `#pl-toggle` не конфликтовал с автозапуском. Первый тап в любом другом месте меню запускает музыку.
+- Плагины: `PluginHost::new()` регистрирует `AudioPlugin`; `plugins_json()` возвращает JSON-массив id зарегистрированных плагинов (`["audio"]`), доступен через `window.__virazh.plugins()`.
+
+## Поток запуска и Telegram
+
+1. `index.html` подключает `telegram-web-app.js` с `defer`; `telegram.ts` на верхнем уровне модуля вызывает `tg.ready()/expand()/disableVerticalSwipes()/setHeaderColor()/setBackgroundColor()` до тяжёлых загрузок; `setupTelegram(...)` дозаполняет обработчики без дублей.
+2. `boot()`: WASM → `loadCars()` (только `manifest.json?v=4`) → ассет выбранной машины (`r9`/сохранённая) → `initGame` → `ready = true`. `audioBoot()` не блокирует меню.
+3. После `ready`: `prefetchLineup()` (3 машины соперников через `requestIdleCallback`, таймаут 2200 мс), `prefetchBase()` (только пока открыт гараж) — в фоне; недостающие модели соперников рендерятся шаблоном `car_tpl` до догрузки. Музыкальный манифест тянется сразу, `.m4a` — по нажатию play.
+4. До `ready` ~11 запросов / ~3.3 МБ: WASM (~1.9 МБ), JS/CSS, манифест, выбранная машина 316 КБ (`.vcar` + 2 `.webp`).
+
+## Гараж, карты, плеер
+
+- Гараж `#garage.garage-screen` — оверлей (z-index 28): `.garage-wrap` → `.garage-head`, `.garage-bases` (8 чипов, горизонтальный скролл), `.garage-body` (`.garage-models` + `.garage-info` с `#garage-name/#garage-class/#garage-stats/#garage-blurb` и `.garage-buy` `#garage-action`). Владение — `localStorage['virazh3d.garage']` (массив ключей машин); бесплатные (цена 0) и ранее выбранная машина считаются купленными; клик по купленной — выбор, по некупленной — превью с кнопкой «КУПИТЬ ЗА N» (`spendCoins`, при нехватке `.is-poor` и `uiCue('deny')`). Выбор сохраняется в `virazh3d.car`, `applyLineup()` передаёт `wasmSetLineup(selected, 3 соперника)`.
+- Карты `#maps` — 23 карточки, выбор сохраняется в `virazh3d.map`, рекорд по карте — `bestKey(id)`.
+- Плеер `#player.player` внизу меню: `#pl-prev`, `#pl-toggle`, `#pl-next`, `.pl-info` (`#pl-title/#pl-artist`), `#pl-seek` (0..1000), `#pl-time` (`min-width: 9.5ch`), `#pl-mute`. Плейлист — `audio.ts`, один `HTMLAudioElement`, загрузка по одному треку, `playerState()` для отладки.
+- Вёрстка `#menu`, `#garage`, `.maps-overlay` — `container-type: size`, размеры через `cqh/cqw` + `clamp()`, `@container` для компактных экранов (640×360, 784×360, 844×390, portrait `force-land`). Внутри `#app` нельзя использовать `vw/vh`/media orientation: при `force-land` `#app` повёрнут на 90°.
 
 ## Форматы ассетов
 
 | Ассет | Формат | Где |
 | --- | --- | --- |
-| Машины | `.vcar` v2 (меши + материал, квантизация) + basecolor/detail `.webp` | `web/public/assets/cars/` |
-| Окружение | `.vprop` (вершины `pos/normal/color/uv(material,roughness)/kind`) | `web/public/assets/sculta/props.bin` |
+| Машины | `.vcar` v2 (меши + материал, квантизация) + basecolor/detail `.webp` | `web/public/assets/cars/` (8 баз, 44 машины, 28 МБ) |
+| Окружение | `.vprop` (вершины `pos/normal/color/uv(material,roughness)/kind`) | `web/public/assets/sculta/props.bin` (1.1 МБ) |
 | Трасса/карта | `map_shape_json`, `maps_json` (длина, половина, трамплины, полилиния) | генерируется в `virazh-sim` |
-| Звук | `manifest.json` + `music.mp3` + 22 cue `.mp3` (mono, 64–80 kbps, 2.0 МБ) | `web/public/assets/audio/` |
+| Музыка | `manifest.json` `{tracks:[{id,title,artist,file}]}` + 37 `.m4a` AAC-LC 32 кГц 48 кбит/с | `web/public/assets/music/` (41 МБ) |
+| SFX | `manifest.json` + 22 cue `.mp3` (mono, 64–80 kbps, 2.0 МБ) | `web/public/assets/audio/` |
 
-Звуковые файлы собраны `scripts/build_audio.py` из предоставленных пользователем OBB/APK Asphalt 8 (в репозиторий исходные архивы не входят). Маппинг cue — в `crates/audio/src/lib.rs` и `scripts/build_audio.py` (таблицы совпадают по id).
+- Машины A8 (ключи 26–43): PIG-меши (`models/car_*_low.pig`, LZ4, квантизация i16/f32) → `.vcar`, `(x,y,z) → (x,z,−y)`, меши вне bbox chassis+margin отбрасываются/клипаются; текстуры KTY11 (ETC1, HQ-блоки пропускаются) → RGBA → `.webp`. Скрипт `scripts/build_a8_cars.py`.
+- Музыка: `.mpc` (Musepack SV8) → `ffmpeg` AAC-LC 32 кГц 48 kbps `.m4a` `+faststart`; названия — из `ru_texts` (`STR_SONG_*`), для 11 треков без ключа артист из префикса файла, заголовок из имени. Скрипт `scripts/build_music.py`.
+- Звук SFX собран `scripts/build_audio.py` из OBB/APK Asphalt 8 (в репозиторий исходники не входят). Маппинг cue — в `crates/audio/src/lib.rs` и `scripts/build_audio.py`.
 
 ## TypeScript-модули (`web/src/`)
 
 | Модуль | Ответственность |
 | --- | --- |
 | `api.ts` | Типизированные обёртки 23 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…). |
-| `storage.ts` | `localStorage`: рекорды по картам, монеты, выбранная карта/машина, аудио-настройки (толерантное чтение). |
-| `dom.ts` | `$`, `canvas`, `el` (включая кнопки звука), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
-| `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen }`. |
-| `telegram.ts` | Интеграция Telegram WebApp: `tg`, `inTelegram`, `syncView`, BackButton, `setupTelegram({applyResize,onBack,onDeactivate})`. |
-| `audio.ts` | WebAudio-бэкенд: загрузка `manifest.json` и mp3, пул буферов, движок, музыка, `flushAudio`, `uiCue`, `toggleSound/setMuted/setVolume`, ползунки громкости, `audioDebug`. |
+| `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
+| `dom.ts` | `$`, `canvas`, `el` (меню, гараж, карты, плеер, пауза), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
+| `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
+| `telegram.ts` | Интеграция Telegram WebApp: ранняя инициализация на верхнем уровне, `tg`, `inTelegram`, `syncView`/`syncBackButton`, `setupTelegram({applyResize,onBack,onDeactivate})`. |
+| `audio.ts` | WebAudio SFX/движок + плейлист на `HTMLAudioElement`: `audioBoot`, `flushAudio`, `uiCue`, `unlockAudio`, `playerToggle/Next/Prev/Seek`, `syncSoundUi`, `toggleSound/setMuted/setVolume`, `playerState`, `audioDebug`. |
 | `input.ts` | Клавиатура, тач-руление, кнопки нитро/дрифт; `computeInput`, `clearInputs`, `initInput`. |
 | `minimap.ts` | Загрузка формы трассы, отрисовка миникарты на canvas, размеры. |
-| `menu.ts` | Меню карт и гараж: `initMaps`, `applyMap`, `openMaps/closeMaps`, `renderBest`, `loadCars`, выбор машины, BackButton. |
+| `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, покупка, выбор, `prefetchBase`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
 | `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
-| `style.css` | Стили интерфейса, адаптив, `prefers-reduced-motion`, кнопки звука. |
+| `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
 
-`window.__virazh` сохраняет исходный набор методов (`ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info`) и добавляет `audio()`, `setSound(muted)`, `uiCue(name)`, `plugins()`, `settings()`.
+`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, player, playerToggle, playerNext, playerPrev, playerSeek`.
 
 ## Проверка
 
-- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 34 теста.
+- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 35 тестов (sim 19, core 3, assets 6, audio 4, plugins 3).
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
-- Браузерные сценарии Playwright (Chromium + SwiftShader): мобильный 784×360 DPR2 touch и десктоп 1280×720 — все 11 трасс, HUD/оверлеи, гараж, карты, пауза, финиш; отдельные сценарии — звук/громкости (`audio()`, `settings()`, `plugins()`, кнопки звука, ползунки, localStorage, персистентность `music_vol`/`sfx_vol`, countdown/engine cue в гонке).
+- Playwright (Chromium + SwiftShader) в `/tmp/opencode`:
+  - `hub-layout.mjs`, `hub-mobile.mjs` — меню/гараж/карты на 1280×720, 640×360, 784×360, 844×390 и portrait `force-land`: без выходов за экран и пересечений, все 8 баз/23 карточки доступны;
+  - `hub-flow.mjs` — десктоп: плеер, гараж (покупка LaFerrari, загрузка ассета, синхронизация с меню), карты (Альпы/Токио), старт гонки, пауза, возврат;
+  - `hub-touch.mjs` — тач 640×360: тапы по гаражу/покупке/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками, пауза, меню;
+  - `hub-perf.mjs` — запросы и КБ до `ready` и через 4.5 с (машины, соперники, аудио, музыка);
+  - `finish-check.mjs`, `pause-btns.mjs`, `vol-check.mjs`, `mobile-check.mjs` — финиш, кнопки паузы, громкости, мобильный HUD.
 
 ## Зависимости
 
 - Rust: `wgpu 31.0.1`, `wasm-bindgen 0.2`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `bytemuck`, `glam 0.34`. Тулчейн `nightly-2026-11-08` + `wasm32-unknown-unknown` + `rust-src`, `wasm-pack`.
 - Web: Node 22, `vite ^6`, `typescript ^5.6`. Playwright — только для локальных проверок (в `package.json` не входит).
-- Python-скрипты ассетов: стандартная библиотека + `ffmpeg` (аудио) + CLI Sculta (окружение).
+- Python-скрипты ассетов: стандартная библиотека + `ffmpeg` (аудио/музыка) + CLI Sculta (окружение); для машин A8 — `numpy`, `Pillow`.
 
 ## Что требует доработки
 
-- Отдельной панели настроек в меню нет: mute-кнопка в меню/паузе, громкость музыки и эффектов — ползунки в паузе.
-- Покупка машин за монеты: цены в гараже отображаются («N МОНЕТ» / «СТАРТ»), но списания и блокировки недоступных моделей нет — все 26 машин доступны сразу, как в исходной игре.
-- Новые плагины помимо `AudioPlugin` (например, телеметрия/ачивки) — API готов, потребителей нет.
+- Машины и музыка Asphalt 8 — demo-ассеты Gameloft: перед публичным релизом заменить на лицензионно чистые.
+- Соперники до догрузки используют шаблон-заглушку; при медленной сети это заметно первые секунды после старта.
+- Отдельной панели настроек в меню нет: mute в плеере и паузе, громкости — в паузе.
+- Новые плагины помимо `AudioPlugin` (телеметрия/ачивки) — API готов, потребителей нет.
 - PWA/офлайн-режим и standalone-сборка вне Telegram.
-- Проприетарные ассеты Asphalt 8 (`.vxvs`, 3D-модели, трассы) не интегрированы — закрытый формат, несовместимый с VCAR и процедурными трассами.
+- `dist` ≈ 74 МБ: при публикации стоит вынести музыку/машины на CDN или включить более сильное сжатие.

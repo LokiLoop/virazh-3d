@@ -25,6 +25,20 @@ type TgWebApp = {
 export const tg = (window as unknown as { Telegram?: { WebApp?: TgWebApp } }).Telegram?.WebApp;
 export const inTelegram = !!tg && !!tg.initData;
 
+// Signal readiness as early as possible: before WASM, assets and DOM work.
+if (inTelegram && tg) {
+  try {
+    tg.ready();
+    tg.expand();
+    tg.disableVerticalSwipes?.();
+    tg.setHeaderColor?.('#07040f');
+    tg.setBackgroundColor?.('#07040f');
+    tg.setBottomBarColor?.('#07040f');
+  } catch (e) {
+    console.warn('tg early init:', e);
+  }
+}
+
 export type TgHandlers = {
   applyResize: () => void;
   onBack: () => void;
@@ -56,10 +70,6 @@ export function setupTelegram(h: TgHandlers) {
   try {
     tg.ready();
     tg.expand();
-    tg.setHeaderColor?.(bg);
-    tg.setBackgroundColor?.(bg);
-    tg.setBottomBarColor?.(bg);
-    tg.disableVerticalSwipes?.();
   } catch (e) {
     console.warn('tg init:', e);
   }

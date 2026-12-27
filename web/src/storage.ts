@@ -98,3 +98,36 @@ export function saveAudioSettings(s: AudioSettings) {
     /* ignore */
   }
 }
+
+// ---------- garage ----------
+export function readGarage(): number[] | null {
+  try {
+    const raw = localStorage.getItem('virazh3d.garage');
+    if (!raw) return null;
+    const list = JSON.parse(raw) as unknown;
+    return Array.isArray(list) ? list.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeGarage(keys: number[]) {
+  try {
+    localStorage.setItem('virazh3d.garage', JSON.stringify([...new Set(keys)].sort((a, b) => a - b)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Deducts coins if enough are available; returns false when the balance is too low. */
+export function spendCoins(n: number): boolean {
+  if (n < 0) return false;
+  const have = readCoins();
+  if (have < n) return false;
+  try {
+    localStorage.setItem('virazh3d.coins', String(have - n));
+  } catch {
+    return false;
+  }
+  return true;
+}

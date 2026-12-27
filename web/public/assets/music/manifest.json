@@ -1,0 +1,226 @@
+{
+ "tracks": [
+  {
+   "id": 0,
+   "title": "Burn It Down",
+   "artist": "AWOLNATION",
+   "file": "awolnation_burn_it_down.m4a"
+  },
+  {
+   "id": 1,
+   "title": "Asleep at the Wheel",
+   "artist": "Band of Skulls",
+   "file": "band_of_skulls_asleep_at_the_wheel.m4a"
+  },
+  {
+   "id": 2,
+   "title": "Ares",
+   "artist": "Bloc Party",
+   "file": "bloc_party_ares_edit.m4a"
+  },
+  {
+   "id": 3,
+   "title": "The Commission",
+   "artist": "Breton",
+   "file": "breton_the_commission.m4a"
+  },
+  {
+   "id": 4,
+   "title": "Pulsar",
+   "artist": "Celldweller",
+   "file": "celldweller_pulsar.m4a"
+  },
+  {
+   "id": 5,
+   "title": "Through the Gates",
+   "artist": "Celldweller",
+   "file": "celldweller_through_the_gates.m4a"
+  },
+  {
+   "id": 6,
+   "title": "Professional Griefers",
+   "artist": "deadmau5 ft. Gerard Way",
+   "file": "deadmau5_professional_griefers.m4a"
+  },
+  {
+   "id": 7,
+   "title": "Vodka Aspirin",
+   "artist": "DJ Dubai",
+   "file": "dj_dubai_vodka_aspirin.m4a"
+  },
+  {
+   "id": 8,
+   "title": "Burning",
+   "artist": "DJ Gontran",
+   "file": "dj_gontran_burning.m4a"
+  },
+  {
+   "id": 9,
+   "title": "Chemistry",
+   "artist": "DJ Gontran",
+   "file": "dj_gontran_chemistry.m4a"
+  },
+  {
+   "id": 10,
+   "title": "Moby Glitch",
+   "artist": "DJ Gontran",
+   "file": "dj_gontran_moby_glitch.m4a"
+  },
+  {
+   "id": 11,
+   "title": "Outrun",
+   "artist": "DJ Gontran",
+   "file": "dj_gontran_outrun.m4a"
+  },
+  {
+   "id": 12,
+   "title": "Phantasmagorical",
+   "artist": "DJ Gontran",
+   "file": "dj_gontran_phantasmagorical.m4a"
+  },
+  {
+   "id": 13,
+   "title": "Lightbringer",
+   "artist": "Far Too Loud",
+   "file": "far_too_loud_lightbringer.m4a"
+  },
+  {
+   "id": 14,
+   "title": "Fire Inside",
+   "artist": "Gemini",
+   "file": "gemini_fire_inside.m4a"
+  },
+  {
+   "id": 15,
+   "title": "Mic Check",
+   "artist": "Hadouken!",
+   "file": "hadouken_mic_check_camo_krooked_remix.m4a"
+  },
+  {
+   "id": 16,
+   "title": "Underdog",
+   "artist": "Kasabian",
+   "file": "kasabian_underdog.m4a"
+  },
+  {
+   "id": 17,
+   "title": "Bad Weekend",
+   "artist": "Krubb Wenkroist",
+   "file": "krubb_wenkroist_bad_weekend.m4a"
+  },
+  {
+   "id": 18,
+   "title": "Bleach",
+   "artist": "Krubb Wenkroist",
+   "file": "krubb_wenkroist_bleach.m4a"
+  },
+  {
+   "id": 19,
+   "title": "Animals",
+   "artist": "Martin Garrix",
+   "file": "martin_garrix_animals.m4a"
+  },
+  {
+   "id": 20,
+   "title": "Arc",
+   "artist": "Mind Vortex",
+   "file": "mind_vortex_arc.m4a"
+  },
+  {
+   "id": 21,
+   "title": "Holdin' On",
+   "artist": "MONSTA",
+   "file": "monsta_holdin_on.m4a"
+  },
+  {
+   "id": 22,
+   "title": "Windwaker",
+   "artist": "Mord Fustang",
+   "file": "mord_fustang_windwaker.m4a"
+  },
+  {
+   "id": 23,
+   "title": "Blood Pressure",
+   "artist": "Mutemath",
+   "file": "mutemath_blood_pressure.m4a"
+  },
+  {
+   "id": 24,
+   "title": "Etude",
+   "artist": "Nero",
+   "file": "nero_etude_edit.m4a"
+  },
+  {
+   "id": 25,
+   "title": "Go with the Flow",
+   "artist": "Queens of the Stone Age",
+   "file": "queen_of_the_stone_age_go_with_the_flow.m4a"
+  },
+  {
+   "id": 26,
+   "title": "Cannibal",
+   "artist": "Silversun Pickups",
+   "file": "silversun_pickups_cannibal.m4a"
+  },
+  {
+   "id": 27,
+   "title": "We Are",
+   "artist": "Svidden",
+   "file": "svidden_we_are.m4a"
+  },
+  {
+   "id": 28,
+   "title": "Rocksteady",
+   "artist": "The Bloody Beetroots",
+   "file": "the_bloody_beetroots_rocksteady.m4a"
+  },
+  {
+   "id": 29,
+   "title": "Over it",
+   "artist": "The Crystal Method",
+   "file": "the_crystal_method_over_it.m4a"
+  },
+  {
+   "id": 30,
+   "title": "Play For Real",
+   "artist": "The Crystal Method",
+   "file": "the_crystal_method_play_for_real_edit.m4a"
+  },
+  {
+   "id": 31,
+   "title": "Be Electric",
+   "artist": "The Qemists",
+   "file": "the_qemists_be_electric.m4a"
+  },
+  {
+   "id": 32,
+   "title": "Silver Surfer, Ghost Rider Go!!!",
+   "artist": "Trentemøller",
+   "file": "trentemoller_silver_surfer_ghost_rider_go.m4a"
+  },
+  {
+   "id": 33,
+   "title": "Bluebird",
+   "artist": "Two Mics",
+   "file": "two_mics_bluebird.m4a"
+  },
+  {
+   "id": 34,
+   "title": "Phoenix",
+   "artist": "Two Mics",
+   "file": "two_mics_phoenix.m4a"
+  },
+  {
+   "id": 35,
+   "title": "Vulture",
+   "artist": "Two Mics",
+   "file": "two_mics_vulture.m4a"
+  },
+  {
+   "id": 36,
+   "title": "Stamina",
+   "artist": "Vitalic",
+   "file": "vitalic_stamina.m4a"
+  }
+ ]
+}
