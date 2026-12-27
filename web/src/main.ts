@@ -33,6 +33,7 @@ import {
   loadCars,
   mapInfo,
   openMaps,
+  selectCar,
   selectedCarKey,
   syncBackButton,
 } from './menu';
@@ -181,6 +182,7 @@ async function boot() {
     cars: () => getManifest(),
     selectedCar: () => selectedCarKey(),
     carLoaded: (k: number) => isCarLoaded(k),
+    selectCar,
     info: () => wasmInfo(),
     hud: () => JSON.parse(wasmHudJson()),
     events: () => JSON.parse(wasmEventsJson()),
