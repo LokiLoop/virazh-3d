@@ -5,5 +5,7 @@ edition.workspace = true
 
 [dependencies]
 virazh-sim = { path = "../sim" }
+virazh-core = { path = "../core" }
+virazh-plugins = { path = "../plugins" }
 virazh-render = { path = "../render" }
 glam.workspace = true

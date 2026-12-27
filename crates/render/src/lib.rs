@@ -1,10 +1,9 @@
 //! wgpu (WebGL2) renderer for ВИРАЖ 3D.
 
-pub mod car;
 pub mod mesh;
-pub mod props;
+pub use virazh_assets::vprop as props;
 
-use car::parse_vcar;
+use virazh_assets::vcar::parse_vcar;
 use glam::{Mat4, Vec3, Vec4};
 use mesh::{Mesh, Vertex};
 use virazh_sim::theme::Theme;

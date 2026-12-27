@@ -1,0 +1,8 @@
+[package]
+name = "virazh-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+virazh-core = { path = "../core" }
+virazh-sim = { path = "../sim" }

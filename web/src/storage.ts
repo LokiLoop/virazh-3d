@@ -1,0 +1,96 @@
+// localStorage persistence: records, coins, selected map/car, audio settings.
+
+export type Best = { time: number; place: number; splits?: number[] };
+export type AudioSettings = { music: boolean; sfx: boolean; muted: boolean };
+
+export const bestKey = (id: number) => (id === 0 ? 'virazh3d.best' : `virazh3d.best.${id}`);
+
+export function readBest(mapId: number): Best | null {
+  try {
+    const raw = localStorage.getItem(bestKey(mapId));
+    if (!raw) return null;
+    const b = JSON.parse(raw) as Best;
+    return typeof b.time === 'number' && b.time > 0 ? b : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeBest(mapId: number, best: Best) {
+  try {
+    localStorage.setItem(bestKey(mapId), JSON.stringify(best));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readCoins(): number {
+  try {
+    return Number(localStorage.getItem('virazh3d.coins') || 0) | 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function addCoins(n: number) {
+  try {
+    localStorage.setItem('virazh3d.coins', String(readCoins() + n));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readSavedMap(): number {
+  try {
+    return Number(localStorage.getItem('virazh3d.map') || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export function saveMap(id: number) {
+  try {
+    localStorage.setItem('virazh3d.map', String(id));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readSavedCar(): number {
+  try {
+    return Number(localStorage.getItem('virazh3d.car'));
+  } catch {
+    return NaN;
+  }
+}
+
+export function saveCar(key: number) {
+  try {
+    localStorage.setItem('virazh3d.car', String(key));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readAudioSettings(): AudioSettings {
+  const out: AudioSettings = { music: true, sfx: true, muted: false };
+  try {
+    const raw = localStorage.getItem('virazh3d.audio');
+    if (!raw) return out;
+    const p = JSON.parse(raw) as Partial<AudioSettings>;
+    if (typeof p.music === 'boolean') out.music = p.music;
+    if (typeof p.sfx === 'boolean') out.sfx = p.sfx;
+    if (typeof p.muted === 'boolean') out.muted = p.muted;
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+export function saveAudioSettings(s: AudioSettings) {
+  try {
+    localStorage.setItem('virazh3d.audio', JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
+}

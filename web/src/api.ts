@@ -1,0 +1,102 @@
+// Typed wrappers around the Rust/WASM exports and shared DTOs.
+
+import init, {
+  init as startGame,
+  frame as wasmFrame,
+  fast_forward as wasmFastForward,
+  resize as wasmResize,
+  set_input as wasmSetInput,
+  start_race as wasmStartRace,
+  pause as wasmPause,
+  resume as wasmResume,
+  to_menu as wasmToMenu,
+  hud_json as wasmHudJson,
+  events_json as wasmEventsJson,
+  info as wasmInfo,
+  dbg_json as wasmDbgJson,
+  load_car as wasmLoadCar,
+  load_props as wasmLoadProps,
+  set_lineup as wasmSetLineup,
+  select_map as wasmSelectMap,
+  maps_json as wasmMapsJson,
+  map_shape_json as wasmMapShapeJson,
+  audio_json as wasmAudioJson,
+  audio_cue as wasmAudioCue,
+  set_settings as wasmSetSettings,
+  settings_json as wasmSettingsJson,
+  plugins_json as wasmPluginsJson,
+} from './wasm/virazh.js';
+
+export {
+  init,
+  startGame,
+  wasmFrame,
+  wasmFastForward,
+  wasmResize,
+  wasmSetInput,
+  wasmStartRace,
+  wasmPause,
+  wasmResume,
+  wasmToMenu,
+  wasmHudJson,
+  wasmEventsJson,
+  wasmInfo,
+  wasmDbgJson,
+  wasmLoadCar,
+  wasmLoadProps,
+  wasmSetLineup,
+  wasmSelectMap,
+  wasmMapsJson,
+  wasmMapShapeJson,
+  wasmAudioJson,
+  wasmAudioCue,
+  wasmSetSettings,
+  wasmSettingsJson,
+  wasmPluginsJson,
+};
+
+export type Hud = {
+  scene: 'menu' | 'race';
+  paused?: boolean;
+  phase?: 'countdown' | 'racing' | 'finished';
+  speed?: number;
+  nitro?: number;
+  nitroActive?: boolean;
+  nitroPerfect?: boolean;
+  drift?: boolean;
+  airborne?: boolean;
+  place?: number;
+  total?: number;
+  progress?: number;
+  time?: number;
+  coins?: number;
+  countdown?: number;
+  finishPlace?: number;
+  finishTime?: number;
+  wreck?: boolean;
+  nearMisses?: number;
+  bestAir?: number;
+  invuln?: number;
+  s?: number;
+  d?: number;
+  rivals?: [number, number][];
+};
+
+export type MapShape = { id: number; length: number; half: number; ramps: number[]; pts: number[] };
+export type GameEvent = { k: string; v: number };
+export type MapInfo = { id: number; name: string; tagline: string; length: number; biome: string; accent: string; ramps: number[] };
+export type CarStats = { speed: number; accel: number; handling: number; nitro: number };
+export type CarInfo = {
+  id: string;
+  key: number;
+  name: string;
+  class: string;
+  price: number;
+  stats: CarStats;
+  blurb: string;
+  model: string;
+  tex: string;
+  detail?: string | null;
+};
+export type BaseInfo = { id: string; name: string; tagline: string; accent: string; cars: CarInfo[] };
+export type CarManifest = { bases: BaseInfo[] };

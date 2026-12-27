@@ -75,3 +75,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Звук: Asphalt 8 (Gameloft)
+
+22 звуковых эффекта и музыкальная петля (`web/public/assets/audio/`) собраны скриптом `scripts/build_audio.py` из предоставленных пользователем файлов Asphalt 8: Airborne (APK и OBB, в репозиторий не входят): wav-эффекты из OBB конвертированы `ffmpeg` в mono mp3 64–80 кбит/с, для длинных сэмплов сделана обрезка с fade-out; музыка — `wenkroist_bleach_krubb_asphalt_8_airborne_ost.mp3` из APK. Состав и исходные имена файлов — в `web/public/assets/audio/manifest.json` и таблице `SFX` в `scripts/build_audio.py`. Права на исходные звуки и музыку принадлежат Gameloft; в проекте они используются как пользовательские ассеты и подлежат замене на лицензионно чистые перед публичным релизом.
+
+Проприетарные материалы Asphalt 8 (`.vxvs`, 3D-модели, трассы) не интегрированы: закрытый формат и несовместимость с форматом VCAR/процедурными трассами. Движок, звук двигателя (WebAudio-синтез), UI и озвучка меню — собственные.

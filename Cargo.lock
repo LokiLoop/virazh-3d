@@ -638,11 +638,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "virazh-assets"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+]
+
+[[package]]
+name = "virazh-audio"
+version = "0.1.0"
+dependencies = [
+ "virazh-core",
+ "virazh-sim",
+]
+
+[[package]]
+name = "virazh-core"
+version = "0.1.0"
+
+[[package]]
 name = "virazh-game"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "virazh-core",
+ "virazh-plugins",
  "virazh-render",
+ "virazh-sim",
+]
+
+[[package]]
+name = "virazh-plugins"
+version = "0.1.0"
+dependencies = [
+ "virazh-audio",
+ "virazh-core",
  "virazh-sim",
 ]
 
@@ -653,6 +684,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "js-sys",
+ "virazh-assets",
  "virazh-sim",
  "wasm-bindgen",
  "web-sys",

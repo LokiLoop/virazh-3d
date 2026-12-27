@@ -4,6 +4,8 @@ mod fx;
 use fx::Fx;
 use glam::{Mat4, Vec3};
 use virazh_render::mesh::{self, Mesh};
+use virazh_core::{SceneManager, Settings};
+use virazh_plugins::{FrameInfo, PluginHost};
 use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer, Sprite};
 use virazh_sim::{EventKind, Input, Phase, Race, Track, BASE_VMAX};
 
@@ -17,18 +19,11 @@ pub const CAR_COLORS: [[f32; 4]; 4] = [
     [0.56, 0.95, 0.24, 1.0], // lime
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Scene {
-    Menu,
-    Race,
-}
-
 pub struct Game {
     pub renderer: Renderer,
     pub track: Track,
-    pub scene: Scene,
+    pub screens: SceneManager,
     race: Option<Race>,
-    pub paused: bool,
     input: Input,
     acc: f32,
     time: f32,
@@ -52,6 +47,7 @@ pub struct Game {
     fx: Fx,
     sprites: Vec<Sprite>,
     bursts: Vec<(EventKind, f32)>,
+    plugins: PluginHost,
 }
 
 fn ramp_pitch(track: &Track, s: f32) -> f32 {
@@ -94,9 +90,8 @@ impl Game {
         Self {
             renderer,
             track,
-            scene: Scene::Menu,
+            screens: SceneManager::new(),
             race: None,
-            paused: false,
             input: Input::default(),
             acc: 0.0,
             time: 0.0,
@@ -119,6 +114,7 @@ impl Game {
             fx: Fx::new(),
             sprites: Vec::new(),
             bursts: Vec::new(),
+            plugins: PluginHost::new(),
         }
     }
 
@@ -182,8 +178,7 @@ impl Game {
             self.push_race_event(ev.kind, ev.value);
         }
         self.race = Some(race);
-        self.scene = Scene::Race;
-        self.paused = false;
+        self.screens.start_race();
         self.acc = 0.0;
         self.cam_ready = false;
         self.shake = 0.0;
@@ -195,9 +190,8 @@ impl Game {
     }
 
     pub fn to_menu(&mut self) {
-        self.scene = Scene::Menu;
+        self.screens.enter_menu();
         self.race = None;
-        self.paused = false;
         self.cam_ready = false;
         self.shake = 0.0;
         self.time = 0.0;
@@ -209,13 +203,33 @@ impl Game {
     }
 
     pub fn pause(&mut self) {
-        if self.scene == Scene::Race {
-            self.paused = true;
-        }
+        self.screens.pause();
     }
 
     pub fn resume(&mut self) {
-        self.paused = false;
+        self.screens.resume();
+    }
+
+    pub fn set_settings(&mut self, json: &str) -> String {
+        let settings = Settings::from_json(json);
+        self.plugins.set_settings(settings);
+        settings.to_json()
+    }
+
+    pub fn settings_json(&self) -> String {
+        self.plugins.settings().to_json()
+    }
+
+    pub fn audio_json(&mut self) -> String {
+        self.plugins.drain_audio_json()
+    }
+
+    pub fn audio_cue(&mut self, id: &str) -> bool {
+        self.plugins.audio_cue(id)
+    }
+
+    pub fn plugins_json(&self) -> String {
+        self.plugins.ids_json()
     }
 
     fn push_race_event(&mut self, kind: EventKind, value: f32) {
@@ -237,6 +251,10 @@ impl Game {
         if kind == EventKind::Respawn {
             self.cam_ready = false;
         }
+        if kind == EventKind::Finish {
+            self.screens.finish();
+        }
+        self.plugins.on_event(kind, value);
         if shake > 0.0 {
             self.shake = (self.shake + shake).min(1.2);
         }
@@ -272,62 +290,56 @@ impl Game {
         self.time += dt;
         self.shake = (self.shake - dt * 1.9).max(0.0);
 
-        match self.scene {
-            Scene::Menu => {
-                self.attract_t += dt;
-                self.update_attract_camera(dt);
-            }
-            Scene::Race => {
-                if !self.paused {
-                    self.acc = (self.acc + dt).min(0.25);
-                    if let Some(mut race) = self.race.take() {
-                        while self.acc >= STEP {
-                            race.step(STEP, self.input);
-                            self.acc -= STEP;
-                        }
-                        for ev in race.drain_events() {
-                            self.push_race_event(ev.kind, ev.value);
-                        }
-                        self.race = Some(race);
-                    }
-                    self.update_race_camera(dt);
+        if self.screens.menu() {
+            self.attract_t += dt;
+            self.update_attract_camera(dt);
+        } else if self.screens.in_race() && !self.screens.paused() {
+            self.acc = (self.acc + dt).min(0.25);
+            if let Some(mut race) = self.race.take() {
+                while self.acc >= STEP {
+                    race.step(STEP, self.input);
+                    self.acc -= STEP;
                 }
+                for ev in race.drain_events() {
+                    self.push_race_event(ev.kind, ev.value);
+                }
+                self.race = Some(race);
             }
+            self.update_race_camera(dt);
         }
 
-        let paused_now = self.scene == Scene::Race && self.paused;
+        let paused_now = self.screens.in_race() && self.screens.paused();
         let visual_dt = if paused_now { 0.0 } else { dt };
-        match self.scene {
-            Scene::Race => {
-                self.flush_bursts();
-                if !paused_now {
-                    self.emit_continuous(visual_dt);
-                }
+        if self.screens.in_race() {
+            self.flush_bursts();
+            if !paused_now {
+                self.emit_continuous(visual_dt);
             }
-            Scene::Menu => {
-                if visual_dt > 0.0 {
-                    self.fx.ambient_motes(visual_dt, self.cam.target);
-                }
-            }
+        } else if visual_dt > 0.0 {
+            self.fx.ambient_motes(visual_dt, self.cam.target);
         }
         self.fx.update(visual_dt);
         self.sprites.clear();
         self.fx.sprites(&mut self.sprites);
         self.build_dynamic(visual_dt);
-        let (nitro_k, tint) = match &self.race {
-            Some(race) if self.scene == Scene::Race && race.nitro_active => {
-                let k = if race.nitro_perfect { 1.0 } else { 0.65 };
-                (k, k)
+        let (nitro_k, speed, speed_kmh, nitro_active, nitro_perfect) = match &self.race {
+            Some(race) if self.screens.in_race() => {
+                let k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.65 } } else { 0.0 };
+                (k, (race.player.v / BASE_VMAX).clamp(0.0, 1.2), race.speed_kmh(), race.nitro_active, race.nitro_perfect)
             }
-            _ => (0.0, 0.0),
-        };
-        let speed = match &self.race {
-            Some(race) if self.scene == Scene::Race => (race.player.v / BASE_VMAX).clamp(0.0, 1.2),
-            _ => 0.0,
+            _ => (0.0, 0.0, 0.0, false, false),
         };
         self.renderer
-            .render(&self.cam, self.time, tint, speed, &self.dyn_mesh, &self.car_draws, &self.sprites);
-        let _ = nitro_k;
+            .render(&self.cam, self.time, nitro_k, speed, &self.dyn_mesh, &self.car_draws, &self.sprites);
+        let _ = nitro_perfect;
+        let frame_info = FrameInfo {
+            dt,
+            screen: self.screens.screen(),
+            speed_kmh,
+            nitro: nitro_active,
+            active: self.screens.in_race() && !self.screens.paused(),
+        };
+        self.plugins.on_frame(&frame_info);
     }
 
     /// Advances simulation without rendering (used by automated checks).
@@ -338,31 +350,37 @@ impl Game {
             left -= dt;
             self.time += dt;
             self.shake = (self.shake - dt * 1.9).max(0.0);
-            match self.scene {
-                Scene::Menu => {
-                    self.attract_t += dt;
-                    self.update_attract_camera(dt);
-                }
-                Scene::Race => {
-                    if !self.paused {
-                        self.acc = (self.acc + dt).min(0.25);
-                        if let Some(mut race) = self.race.take() {
-                            while self.acc >= STEP {
-                                race.step(STEP, self.input);
-                                self.acc -= STEP;
-                            }
-                            for ev in race.drain_events() {
-                                self.push_race_event(ev.kind, ev.value);
-                            }
-                            self.race = Some(race);
-                        }
-                        self.update_race_camera(dt);
+            if self.screens.menu() {
+                self.attract_t += dt;
+                self.update_attract_camera(dt);
+            } else if self.screens.in_race() && !self.screens.paused() {
+                self.acc = (self.acc + dt).min(0.25);
+                if let Some(mut race) = self.race.take() {
+                    while self.acc >= STEP {
+                        race.step(STEP, self.input);
+                        self.acc -= STEP;
                     }
+                    for ev in race.drain_events() {
+                        self.push_race_event(ev.kind, ev.value);
+                    }
+                    self.race = Some(race);
                 }
+                self.update_race_camera(dt);
             }
             self.fx.update(dt);
         }
         self.bursts.clear();
+        let (speed_kmh, nitro) = match &self.race {
+            Some(race) if self.screens.in_race() => (race.speed_kmh(), race.nitro_active),
+            _ => (0.0, false),
+        };
+        self.plugins.on_frame(&FrameInfo {
+            dt: 0.0,
+            screen: self.screens.screen(),
+            speed_kmh,
+            nitro,
+            active: self.screens.in_race() && !self.screens.paused(),
+        });
     }
 
     /// Car pose for particle emission: pos, fw, right, up.
@@ -546,8 +564,8 @@ impl Game {
         self.dyn_mesh.verts.clear();
         self.dyn_mesh.idx.clear();
         self.car_draws.clear();
-        match self.scene {
-            Scene::Menu => {
+        if self.screens.menu() {
+            {
                 for i in 0..4 {
                     let (s, d, yaw) = self.attract_car(i);
                     let pitch = ramp_pitch(&self.track, s);
@@ -555,7 +573,8 @@ impl Game {
                     self.append_car(s, d, 0.0, yaw, pitch, roll, i, 0.0, 27.0, dt, 0.0);
                 }
             }
-            Scene::Race => {
+        } else if self.screens.in_race() {
+            {
                 if let Some(race) = self.race.take() {
                     // coins
                     let ps = race.player.s;
@@ -615,8 +634,8 @@ impl Game {
     }
 
     pub fn hud_json(&self) -> String {
-        match (self.scene, &self.race) {
-            (Scene::Race, Some(race)) => {
+        match (self.screens.in_race(), &self.race) {
+            (true, Some(race)) => {
                 let phase = match race.phase {
                     Phase::Countdown => "countdown",
                     Phase::Racing => "racing",
@@ -629,7 +648,7 @@ impl Game {
                     .collect();
                 format!(
                     "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"rivals\":[{}]}}",
-                    self.paused,
+                    self.screens.paused(),
                     phase,
                     race.speed_kmh(),
                     race.nitro,
