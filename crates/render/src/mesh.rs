@@ -35,12 +35,6 @@ impl Mesh {
         self.idx.is_empty()
     }
 
-    fn push_vert(&mut self, v: Vertex) -> u32 {
-        let i = self.verts.len() as u32;
-        self.verts.push(v);
-        i
-    }
-
     pub fn quad(
         &mut self,
         a: Vec3,
@@ -464,16 +458,6 @@ fn smooth01(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn sat3(c: [f32; 3]) -> f32 {
-    let mx = c[0].max(c[1]).max(c[2]);
-    let mn = c[0].min(c[1]).min(c[2]);
-    if mx <= 1e-5 { 0.0 } else { (mx - mn) / mx }
-}
-
-fn rgba3(c: [f32; 3], a: f32) -> [f32; 4] {
-    [c[0], c[1], c[2], a]
-}
-
 /// Emits a smooth-shaded grid of vertices (row-major, rows x cols) with
 /// neighbour-averaged normals. Winding does not matter (culling is off);
 /// normals are flipped upward when they point below the horizon.
@@ -668,7 +652,6 @@ fn palm(mesh: &mut Mesh, base: Vec3, height: f32, seed: u32, th: &Theme) {
     let mut prev_center = base;
     let mut prev_r = 0.27;
     for seg in 0..segs {
-        let t0 = seg as f32 / segs as f32;
         let t1 = (seg + 1) as f32 / segs as f32;
         let c1 = base + Vec3::Y * (height * t1) + bend_dir * (bend * t1 * t1) * 0.55;
         let r1 = 0.27 - 0.13 * t1;
@@ -845,7 +828,6 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let c = p0 + r * d + Vec3::Y * base_y;
     let (hw, hd) = (w * 0.5, dep * 0.5);
     let p = |x: f32, y: f32, z: f32| c + r * x + Vec3::Y * y + fw * z;
-    let uv_f = |u0: f32, v0: f32, u1: f32, v1: f32| [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
     m.quad_uv(
         p(-hw, -h * 0.5, hd), p(hw, -h * 0.5, hd), p(hw, h * 0.5, hd), p(-hw, h * 0.5, hd),
         fw, col, BUILDING_KIND,
@@ -1219,7 +1201,7 @@ fn crystal(m: &mut Mesh, base: Vec3, s: f32, seed: u32, th: &Theme) {
         let dz = a.sin() * off;
         let hh = s * (1.1 + hash(seed + k * 5 + 2) * 1.3);
         let rr = s * (0.26 + hash(seed + k * 11 + 4) * 0.14);
-        let col = cols[((seed as usize + k as usize) % 3)];
+        let col = cols[(seed as usize + k as usize) % 3];
         cone(m, Vec3::new(base.x + dx, base.y, base.z + dz), rr, hh, col, 5);
         let top = Vec3::new(base.x + dx, base.y + hh, base.z + dz);
         // small tip highlight

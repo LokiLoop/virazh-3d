@@ -1,7 +1,7 @@
 // localStorage persistence: records, coins, selected map/car, audio settings.
 
 export type Best = { time: number; place: number; splits?: number[] };
-export type AudioSettings = { music: boolean; sfx: boolean; muted: boolean };
+export type AudioSettings = { music: boolean; sfx: boolean; muted: boolean; music_vol: number; sfx_vol: number };
 
 export const bestKey = (id: number) => (id === 0 ? 'virazh3d.best' : `virazh3d.best.${id}`);
 
@@ -73,7 +73,9 @@ export function saveCar(key: number) {
 }
 
 export function readAudioSettings(): AudioSettings {
-  const out: AudioSettings = { music: true, sfx: true, muted: false };
+  const out: AudioSettings = { music: true, sfx: true, muted: false, music_vol: 100, sfx_vol: 100 };
+  const vol = (v: unknown, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : fallback;
   try {
     const raw = localStorage.getItem('virazh3d.audio');
     if (!raw) return out;
@@ -81,6 +83,8 @@ export function readAudioSettings(): AudioSettings {
     if (typeof p.music === 'boolean') out.music = p.music;
     if (typeof p.sfx === 'boolean') out.sfx = p.sfx;
     if (typeof p.muted === 'boolean') out.muted = p.muted;
+    out.music_vol = vol(p.music_vol, 100);
+    out.sfx_vol = vol(p.sfx_vol, 100);
   } catch {
     /* ignore */
   }

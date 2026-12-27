@@ -177,7 +177,7 @@ mod tests {
     fn settings_and_ui_cues() {
         let mut host = PluginHost::new();
         assert_eq!(host.settings(), Settings::default());
-        host.set_settings(Settings { music: false, sfx: true, muted: true });
+        host.set_settings(Settings { music: false, sfx: true, muted: true, ..Settings::default() });
         assert!(host.settings().muted);
         assert!(host.audio_cue("click"));
         assert!(!host.audio_cue("nope"));
