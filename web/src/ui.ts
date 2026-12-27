@@ -11,13 +11,14 @@ import {
 import { uiCue } from './audio';
 import { $, el, fmtTime, hide, isTouch, setText, show, toggle } from './dom';
 import { clearInputs } from './input';
-import { closeMaps, getCurrentMapId, renderBest, syncBackButton } from './menu';
+import { closeGarage, closeMaps, getCurrentMapId, renderBest, syncBackButton, syncMenuUi } from './menu';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { state, type Ui } from './state';
 import { addCoins, readBest, writeBest } from './storage';
 
 export function setUi(next: Ui) {
   if (next !== 'menu' && state.mapsOpen) closeMaps(false);
+  if (next !== 'menu' && state.garageOpen) closeGarage(false);
   state.ui = next;
   hide(el.menu);
   hide(el.pause);
@@ -27,6 +28,7 @@ export function setUi(next: Ui) {
   el.tint.style.opacity = '0';
   if (next === 'menu') {
     renderBest();
+    syncMenuUi();
     show(el.menu);
   } else if (next === 'race' || next === 'paused' || next === 'finish') {
     show(el.hud);
@@ -123,6 +125,7 @@ export function resumeRace() {
 
 export function handleEscape() {
   if (state.mapsOpen) closeMaps();
+  else if (state.garageOpen) closeGarage();
   else if (state.ui === 'race') pauseRace();
   else if (state.ui === 'paused') resumeRace();
 }

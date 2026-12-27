@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#07040f" />
   <link rel="icon" href="data:," />
   <title>Back to the Future: Трассы Цереры</title>
-  <script src="https://telegram.org/js/telegram-web-app.js?64"></script>
+  <script defer src="https://telegram.org/js/telegram-web-app.js?64"></script>
 </head>
 <body>
 <div id="app">
@@ -27,56 +27,107 @@
 
   <!-- MAIN MENU -->
   <section id="menu" class="screen hidden" aria-label="Главное меню">
-    <button id="btn-sound" class="sound-btn" type="button" aria-pressed="true" title="Выключить звук">ЗВУК ВКЛ</button>
-    <div class="menu-top">
-      <div class="logo">
-        <span class="logo-kicker">АРКАДНАЯ ГОНКА</span>
-        <h1 class="logo-title" aria-label="Back to the Future: Трассы Цереры">
-          <span class="logo-line logo-back" data-text="BACK" aria-hidden="true">BACK</span>
-          <span class="logo-line logo-to" data-text="TO THE" aria-hidden="true">TO THE</span>
-          <span class="logo-line logo-future" data-text="FUTURE" aria-hidden="true">FUTURE</span>
-          <svg class="logo-swoosh" viewBox="0 0 320 44" aria-hidden="true" focusable="false">
-            <defs>
-              <linearGradient id="swooshGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#fff07a"/>
-                <stop offset=".5" stop-color="#ff8a1f"/>
-                <stop offset="1" stop-color="#d81f2a"/>
-              </linearGradient>
-            </defs>
-            <path d="M8 24 C 80 40, 198 36, 262 15 L 250 4 L 310 13 L 264 36 L 265 24 C 198 47, 84 49, 8 31 Z" fill="url(#swooshGrad)" stroke="#17328f" stroke-width="3.2" stroke-linejoin="round"/>
-          </svg>
-        </h1>
-        <span class="logo-sub">Трассы Цереры</span>
-        <button id="btn-maps" class="logo-tag" type="button" aria-haspopup="dialog" aria-controls="maps" aria-expanded="false">
-          <span id="map-name">Закатное побережье</span>
+   <div class="menu-grid">
+    <div class="logo menu-logo">
+      <span class="logo-kicker">АРКАДНАЯ ГОНКА</span>
+      <h1 class="logo-title" aria-label="Back to the Future: Трассы Цереры">
+        <span class="logo-line logo-back" data-text="BACK" aria-hidden="true">BACK</span>
+        <span class="logo-line logo-to" data-text="TO THE" aria-hidden="true">TO THE</span>
+        <span class="logo-line logo-future" data-text="FUTURE" aria-hidden="true">FUTURE</span>
+        <svg class="logo-swoosh" viewBox="0 0 320 44" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="swooshGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#fff07a"/>
+              <stop offset=".5" stop-color="#ff8a1f"/>
+              <stop offset="1" stop-color="#d81f2a"/>
+            </linearGradient>
+          </defs>
+          <path d="M8 24 C 80 40, 198 36, 262 15 L 250 4 L 310 13 L 264 36 L 265 24 C 198 47, 84 49, 8 31 Z" fill="url(#swooshGrad)" stroke="#17328f" stroke-width="3.2" stroke-linejoin="round"/>
+        </svg>
+      </h1>
+      <span class="logo-sub">Трассы Цереры</span>
+    </div>
+
+    <div class="menu-side">
+      <div class="menu-status">
+        <span class="coin-pill"><i class="coin" aria-hidden="true"></i><span id="menu-coins-val">0</span></span>
+      </div>
+      <button id="btn-track" class="track-chip" type="button" aria-haspopup="dialog" aria-controls="maps" aria-expanded="false">
+        <span class="track-dot" aria-hidden="true"></span>
+        <span class="track-text">
+          <small>ТРАССА</small>
+          <b id="map-name">Закатное побережье</b>
           <span class="map-meta" id="map-meta">2400 М · 3 ТРАМПЛИНА</span>
-          <span class="map-caret" aria-hidden="true">▾</span>
-        </button>
-      </div>
+        </span>
+        <span class="map-caret" aria-hidden="true">▾</span>
+      </button>
     </div>
-    <div id="garage" class="garage hidden" aria-label="Гараж">
-      <div class="garage-bases" id="garage-bases" role="tablist" aria-label="Базы машин"></div>
-      <div class="garage-models" id="garage-models" role="group" aria-label="Модели базы"></div>
-      <div class="garage-info" id="garage-info" aria-live="polite">
-        <div class="garage-line">
-          <b id="garage-name"></b>
-          <span class="garage-class" id="garage-class"></span>
-          <span class="garage-price" id="garage-price"></span>
-        </div>
-        <div class="garage-stats" id="garage-stats"></div>
-        <p class="garage-blurb" id="garage-blurb"></p>
-      </div>
-    </div>
-    <div class="menu-bottom">
-      <div id="menu-best" class="best-card hidden"></div>
+
+    <div class="menu-rail">
+      <button id="btn-car-card" class="car-card" type="button" aria-label="Открыть гараж">
+        <span class="car-card-top"><small>ТВОЯ МАШИНА</small><em class="car-card-class" id="menu-car-class">—</em></span>
+        <b id="menu-car-name">Загрузка…</b>
+        <span class="car-card-stats" id="menu-car-stats" aria-hidden="true"></span>
+      </button>
       <div class="menu-actions">
         <button id="btn-start" class="btn btn-primary" type="button">СТАРТ</button>
-        <div class="menu-hint">
-          <span><kbd>←</kbd><kbd>→</kbd> руль</span>
-          <span><kbd>Shift</kbd> дрифт</span>
-          <span><kbd>Space</kbd> нитро</span>
-          <span><kbd>Esc</kbd> пауза</span>
+        <div class="menu-sub">
+          <button id="btn-garage" class="btn btn-ghost" type="button">ГАРАЖ</button>
+          <button id="btn-maps" class="btn btn-ghost" type="button" aria-haspopup="dialog" aria-controls="maps" aria-expanded="false">КАРТЫ</button>
         </div>
+      </div>
+      <div id="menu-best" class="best-card hidden"></div>
+      <div class="menu-hint">
+        <span><kbd>←</kbd><kbd>→</kbd> руль</span>
+        <span><kbd>Shift</kbd> дрифт</span>
+        <span><kbd>Space</kbd> нитро</span>
+        <span><kbd>Esc</kbd> пауза</span>
+      </div>
+    </div>
+
+    <div id="player" class="player" role="group" aria-label="Музыкальный плеер">
+      <button id="pl-prev" class="pl-btn" type="button" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
+      <button id="pl-toggle" class="pl-btn pl-toggle" type="button" aria-label="Играть" aria-pressed="false" title="Играть / пауза">▶</button>
+      <button id="pl-next" class="pl-btn" type="button" aria-label="Следующий трек" title="Следующий">⏭</button>
+      <div class="pl-info">
+        <b id="pl-title">Плейлист загружается</b>
+        <small id="pl-artist"></small>
+      </div>
+      <input id="pl-seek" class="pl-seek" type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Перемотка трека" />
+      <span id="pl-time" class="pl-time">—</span>
+      <button id="pl-mute" class="pl-btn pl-mute" type="button" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
+    </div>
+   </div>
+  </section>
+
+  <!-- GARAGE -->
+  <section id="garage" class="screen garage-screen hidden" role="dialog" aria-modal="true" aria-labelledby="garage-title">
+    <div class="garage-wrap">
+      <header class="garage-head">
+        <div class="garage-heading">
+          <span class="garage-kicker" id="garage-kicker">ГАРАЖ</span>
+          <h2 class="garage-title" id="garage-title">Выбери машину</h2>
+        </div>
+        <div class="garage-head-side">
+          <span class="coin-pill"><i class="coin" aria-hidden="true"></i><span id="garage-coins-val">0</span></span>
+          <button id="garage-close" class="icon-btn" type="button" aria-label="Закрыть гараж">✕</button>
+        </div>
+      </header>
+      <div class="garage-bases" id="garage-bases" role="tablist" aria-label="Коллекции машин"></div>
+      <div class="garage-body">
+        <div class="garage-models" id="garage-models" role="listbox" aria-label="Машины"></div>
+        <aside class="garage-info" id="garage-info" aria-live="polite">
+          <div class="garage-info-head">
+            <h3 id="garage-name"></h3>
+            <span class="garage-class" id="garage-class"></span>
+          </div>
+          <div class="garage-stats" id="garage-stats"></div>
+          <p class="garage-blurb" id="garage-blurb"></p>
+          <div class="garage-buy">
+            <div class="garage-price-wrap"><small>ЦЕНА</small><span class="garage-price" id="garage-price"></span></div>
+            <button id="garage-action" class="btn btn-buy" type="button">ВЫБРАТЬ</button>
+          </div>
+        </aside>
       </div>
     </div>
   </section>
@@ -194,7 +245,7 @@
     <div class="maps-panel">
       <header class="maps-head">
         <div>
-          <span class="maps-kicker">ТРАССЫ ЦЕРЕРЫ · 11</span>
+          <span class="maps-kicker" id="maps-kicker">ТРАССЫ ЦЕРЕРЫ · 23</span>
           <h2 class="maps-title" id="maps-title">Выбери трассу</h2>
         </div>
         <button id="btn-maps-close" class="icon-btn maps-close" type="button" aria-label="Закрыть выбор трассы">✕</button>
