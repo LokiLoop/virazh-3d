@@ -3,7 +3,7 @@
 Игра — статический сайт: Rust-ядро компилируется в WASM (wgpu 31 / WebGL2), фронтенд на TypeScript/Vite отвечает за DOM, ввод, Telegram Mini App и WebAudio. Логика гонки, сцены, настройки, ассет-парсеры и микшер живут в Rust; браузерные API — в TS.
 
 ```
-web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
+web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 26 экспортов)
                         │
                         ▼
                    crates/game  ──► crates/plugins ──► crates/audio ──► crates/core
@@ -107,7 +107,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 24 экспорта)
 
 ## Проверка
 
-- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 39 тестов (sim 23, core 3, assets 6, audio 4, plugins 3).
+- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 40 тестов (sim 24, core 3, assets 6, audio 4, plugins 3).
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
 - Playwright (Chromium + SwiftShader) в `/tmp/opencode`:
