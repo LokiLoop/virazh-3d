@@ -7,7 +7,7 @@ use virazh_render::mesh::{self, Mesh};
 use virazh_core::{SceneManager, Settings};
 use virazh_plugins::{FrameInfo, PluginHost};
 use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer, Sprite};
-use virazh_sim::{EventKind, Input, Phase, Race, Track, BASE_VMAX};
+use virazh_sim::{CarTuning, EventKind, Input, Phase, Race, Track, BASE_VMAX};
 
 const STEP: f32 = 1.0 / 120.0;
 const TAU: f32 = std::f32::consts::TAU;
@@ -42,12 +42,21 @@ pub struct Game {
     last_d: [f32; 4],
     last_ok: [bool; 4],
     lineup: [u32; 4],
+    tuning: CarTuning,
+    showroom: bool,
+    showroom_id: u32,
+    showroom_t: f32,
+    podium_tpl: Mesh,
     spin: [f32; 4],
     car_draws: Vec<CarRender>,
     fx: Fx,
     sprites: Vec<Sprite>,
     bursts: Vec<(EventKind, f32)>,
     plugins: PluginHost,
+}
+
+fn showroom_s(track: &Track) -> f32 {
+    12.0f32.min(track.length * 0.25)
 }
 
 fn ramp_pitch(track: &Track, s: f32) -> f32 {
@@ -109,6 +118,11 @@ impl Game {
             last_d: [0.0; 4],
             last_ok: [false; 4],
             lineup: [0, 2, 4, 6],
+            tuning: CarTuning::default(),
+            showroom: false,
+            showroom_id: 0,
+            showroom_t: 0.0,
+            podium_tpl: mesh::showroom_podium(),
             spin: [0.0; 4],
             car_draws: Vec::new(),
             fx: Fx::new(),
@@ -153,6 +167,22 @@ impl Game {
         self.lineup = ids;
     }
 
+    pub fn set_tuning(&mut self, speed: f32, accel: f32, handling: f32, nitro: f32, brake: f32) {
+        self.tuning = CarTuning { speed, accel, handling, nitro, brake }.clamped();
+    }
+
+    /// Enables the 3D showroom for `car_id` (or leaves it with a negative id).
+    pub fn set_showroom(&mut self, car_id: i32) {
+        if car_id >= 0 {
+            self.showroom = true;
+            self.showroom_id = car_id as u32;
+            self.lineup[0] = self.showroom_id;
+            self.showroom_t = 0.0;
+        } else {
+            self.showroom = false;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn load_car(&mut self, id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8], dw: u32, dh: u32) -> Result<(), String> {
         self.renderer.load_car(id, vcar, rgba, w, h, detail, dw, dh)
@@ -172,7 +202,7 @@ impl Game {
     }
 
     pub fn start_race(&mut self) {
-        let mut race = Race::new(self.track.clone());
+        let mut race = Race::with_tuning(self.track.clone(), self.tuning);
         self.events.clear();
         for ev in race.drain_events() {
             self.push_race_event(ev.kind, ev.value);
@@ -294,6 +324,9 @@ impl Game {
 
         if self.screens.menu() {
             self.attract_t += dt;
+            if self.showroom {
+                self.showroom_t += dt;
+            }
             self.update_attract_camera(dt);
         } else if self.screens.in_race() && !self.screens.paused() {
             self.acc = (self.acc + dt).min(0.25);
@@ -354,6 +387,9 @@ impl Game {
             self.shake = (self.shake - dt * 1.9).max(0.0);
             if self.screens.menu() {
                 self.attract_t += dt;
+                if self.showroom {
+                    self.showroom_t += dt;
+                }
                 self.update_attract_camera(dt);
             } else if self.screens.in_race() && !self.screens.paused() {
                 self.acc = (self.acc + dt).min(0.25);
@@ -459,7 +495,27 @@ impl Game {
         (s, d, yaw)
     }
 
+    fn update_showroom_camera(&mut self) {
+        let s = showroom_s(&self.track);
+        let f = self.track.frame(s);
+        let center = self.track.point(s, 0.0) + Vec3::Y * 0.12;
+        let orbit = 0.62 + (self.showroom_t * 0.16).sin() * 0.28;
+        let dir = f.tangent * orbit.cos() + f.right * orbit.sin();
+        let portrait = self.renderer.aspect() < 0.8;
+        let dist = if portrait { 7.4 } else { 6.4 };
+        self.cam.eye = center + dir * dist + Vec3::Y * if portrait { 1.35 } else { 1.3 };
+        self.cam.target = center + Vec3::Y * 0.75;
+        self.cam.fov_y = 38f32.to_radians();
+        self.cam.roll = 0.0;
+        self.cam.aspect = self.renderer.aspect();
+        self.cam_ready = true;
+    }
+
     fn update_attract_camera(&mut self, _dt: f32) {
+        if self.showroom {
+            self.update_showroom_camera();
+            return;
+        }
         let (s, d, _) = self.attract_car(0);
         let f = self.track.frame(s);
         let car_pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + 0.4);
@@ -567,7 +623,16 @@ impl Game {
         self.dyn_mesh.idx.clear();
         self.car_draws.clear();
         if self.screens.menu() {
-            {
+            if self.showroom {
+                let s = showroom_s(&self.track);
+                let f = self.track.frame(s);
+                let base = self.track.point(s, 0.0);
+                self.lineup[0] = self.showroom_id;
+                let podium = Mat4::from_translation(Vec3::new(base.x, base.y + 0.02, base.z));
+                self.dyn_mesh.append(&self.podium_tpl, &podium, None);
+                self.append_car(s, 0.0, 0.06, self.showroom_t * 0.42, 0.0, 0.0, 0, 0.0, 0.0, dt, 0.0);
+                let _ = f;
+            } else {
                 for i in 0..4 {
                     let (s, d, yaw) = self.attract_car(i);
                     let pitch = ramp_pitch(&self.track, s);

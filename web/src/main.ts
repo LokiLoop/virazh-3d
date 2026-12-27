@@ -52,10 +52,12 @@ import {
   selectedCarKey,
   syncBackButton,
   syncMenuUi,
+  tryUpgrade,
 } from './menu';
 import { minimapInfo, syncMinimapSize } from './minimap';
 import { state } from './state';
 import { addCoins, readBest, readCoins, readSavedMap } from './storage';
+import { readBook, tunedCar, type UpgradeKey } from './upgrades';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
   getLastHud,
@@ -253,6 +255,17 @@ async function boot() {
     closeGarage,
     garage: () => garageState(),
     buy: () => buyOrSelect(),
+    upgrades: () => readBook(),
+    upgrade: (axis: UpgradeKey) => tryUpgrade(axis),
+    tuning: () => {
+      const m = getManifest();
+      const sel = selectedCarKey();
+      for (const b of m?.bases ?? []) {
+        const car = b.cars.find((c) => c.key === sel);
+        if (car) return tunedCar(car, sel);
+      }
+      return null;
+    },
     player: () => playerState(),
     playerToggle,
     playerNext,

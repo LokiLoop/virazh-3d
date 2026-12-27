@@ -121,6 +121,16 @@ pub fn set_lineup(a: u32, b: u32, c: u32, d: u32) {
 }
 
 #[wasm_bindgen]
+pub fn set_tuning(speed: f32, accel: f32, handling: f32, nitro: f32, brake: f32) {
+    with_game(|g| g.set_tuning(speed, accel, handling, nitro, brake), ());
+}
+
+#[wasm_bindgen]
+pub fn set_showroom(car_id: i32) {
+    with_game(|g| g.set_showroom(car_id), ());
+}
+
+#[wasm_bindgen]
 pub fn audio_json() -> String {
     with_game(|g| g.audio_json(), "{}".to_string())
 }

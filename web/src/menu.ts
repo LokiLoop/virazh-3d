@@ -4,6 +4,8 @@ import {
   wasmLoadCar,
   wasmSelectMap,
   wasmSetLineup,
+  wasmSetShowroom,
+  wasmSetTuning,
   type BaseInfo,
   type CarInfo,
   type CarManifest,
@@ -25,6 +27,21 @@ import {
   writeGarage,
 } from './storage';
 import { setBackVisible } from './telegram';
+import {
+  MAX_LEVEL,
+  UPGRADE_KEYS,
+  UPGRADE_LABELS,
+  buyUpgrade,
+  levelOf,
+  levelsOf,
+  performanceRating,
+  readBook,
+  tunedCar,
+  tunedStats,
+  upgradeCost,
+  type UpgradeKey,
+  type UpgradeLevels,
+} from './upgrades';
 
 let maps: MapInfo[] = [];
 let currentMapId = 0;
@@ -69,13 +86,14 @@ function renderMapButton() {
   if (!m) return;
   setText(el.mapName, m.name);
   setText(el.mapMeta, mapTitle(m));
+  if (el.mapStage) setText(el.mapStage, String(m.id + 1).padStart(2, '0'));
   el.btnMaps.style.setProperty('--map-accent', m.accent);
   el.btnTrack.style.setProperty('--map-accent', m.accent);
   document.documentElement.style.setProperty('--map-accent', m.accent);
 }
 
 function renderMaps() {
-  if (el.mapsKicker) setText(el.mapsKicker, `ТРАССЫ ЦЕРЕРЫ · ${maps.length}`);
+  if (el.mapsKicker) setText(el.mapsKicker, `WORLD TOUR · ТРАССЫ ЦЕРЕРЫ · ${maps.length}`);
   el.mapsGrid.textContent = '';
   for (const m of maps) {
     const card = document.createElement('button');
@@ -223,6 +241,9 @@ let activeBaseId = '';
 let modelsBaseId = '';
 let garageReturnFocus: HTMLElement | null = null;
 let lineupCancel = 0;
+let showroomKey = -1;
+type GarageTab = 'performance' | 'nitro' | 'tuning' | 'paint' | 'rims' | 'body';
+let activeTab: GarageTab = 'performance';
 
 export const selectedCarKey = () => selectedKey;
 export const isCarLoaded = (k: number) => carLoaded.has(k);
@@ -257,14 +278,140 @@ function renderSelectedCar() {
   if (!car) return;
   setText(el.menuCarName, car.name);
   setText(el.menuCarClass, car.class);
+  const levels = levelsOf(readBook(), car.key);
+  if (el.menuCarPr) setText(el.menuCarPr, `PR ${performanceRating(car.stats, levels)}`);
   el.menuCarCard.style.setProperty('--car-accent', baseByKey.get(car.key)?.accent ?? 'var(--orange)');
-  if (el.menuCarStats.dataset.for !== String(car.key)) {
-    el.menuCarStats.dataset.for = String(car.key);
+  const tuned = tunedStats(car.stats, levels);
+  const sig = `${car.key}:${UPGRADE_KEYS.map((k) => levelOf(levels, k)).join('')}`;
+  if (el.menuCarStats.dataset.for !== sig) {
+    el.menuCarStats.dataset.for = sig;
     el.menuCarStats.innerHTML = STAT_LABELS.map(([k, label]) => {
-      const v = Math.max(0, Math.min(5, car.stats[k]));
-      return `<span class="cs-stat" title="${label}" aria-label="${label} ${v} из 5"><i style="width:${(v / 5) * 100}%"></i></span>`;
+      const v = Math.max(0, Math.min(5, tuned[k]));
+      return `<span class="cs-stat" title="${label}" aria-label="${label} ${v.toFixed(1)} из 5"><i style="width:${(v / 5) * 100}%"></i></span>`;
     }).join('');
   }
+}
+
+/** Pushes the selected car's tuned multipliers into the Rust physics. */
+function applySelectedTuning() {
+  const car = carByKey.get(selectedKey);
+  if (!car) return;
+  const t = tunedCar(car, selectedKey);
+  wasmSetTuning(t.speed, t.accel, t.handling, t.nitro, t.brake);
+}
+
+/** Keeps the 3D showroom turntable in sync with the previewed car while the garage is open. */
+function syncShowroom() {
+  if (!state.garageOpen) return;
+  if (showroomKey === previewKey) return;
+  showroomKey = previewKey;
+  wasmSetShowroom(previewKey);
+  const car = carByKey.get(previewKey);
+  if (car && !carLoaded.has(car.key)) loadCarAsset(car).catch(() => {});
+}
+
+// ---------- upgrade UI ----------
+const paneOf: Record<UpgradeKey, GarageTab> = {
+  speed: 'performance',
+  accel: 'performance',
+  handling: 'performance',
+  nitro: 'nitro',
+  brake: 'tuning',
+};
+const COSMETIC_PANES: { tab: GarageTab; title: string; note: string; swatches?: string[] }[] = [
+  { tab: 'paint', title: 'КУЗОВНЫЕ КРАСКИ', note: 'Неоновые лаки откроются в следующем сезоне.', swatches: ['#ff2d95', '#ff7a1a', '#2de2ff', '#ffd44d', '#7c4dff', '#e8edf7'] },
+  { tab: 'rims', title: 'ДИСКИ', note: 'Кованые диски и карбон — скоро.', swatches: ['#c9d3e3', '#1b1e2a', '#ffb347', '#5ad1ff'] },
+  { tab: 'body', title: 'BODY KITS', note: 'Обвесы, спойлеры и неон-подсветка — скоро.', swatches: ['#ff2d95', '#2de2ff', '#ffd44d'] },
+];
+
+function buildUpgradeUi() {
+  if (el.garagePanes) {
+    for (const axis of UPGRADE_KEYS) {
+      const pane = el.garagePanes.querySelector<HTMLElement>(`[data-pane="${paneOf[axis]}"]`);
+      if (!pane || pane.querySelector(`[data-axis="${axis}"]`)) continue;
+      const row = document.createElement('div');
+      row.className = 'upg-row';
+      row.dataset.axis = axis;
+      const pips = Array.from({ length: MAX_LEVEL }, () => '<i></i>').join('');
+      row.innerHTML =
+        `<div class="upg-head"><span class="upg-name">${UPGRADE_LABELS[axis]}</span><span class="upg-lv">УР. 0/${MAX_LEVEL}</span></div>` +
+        `<div class="upg-control"><span class="upg-pips">${pips}</span><button class="upg-btn" type="button"></button></div>`;
+      row.querySelector<HTMLButtonElement>('.upg-btn')!.addEventListener('click', () => tryUpgrade(axis));
+      pane.append(row);
+    }
+    for (const c of COSMETIC_PANES) {
+      const pane = el.garagePanes.querySelector<HTMLElement>(`[data-pane="${c.tab}"]`);
+      if (!pane || pane.dataset.built) continue;
+      pane.dataset.built = '1';
+      const sw = (c.swatches ?? []).map((col) => `<i style="--sw:${col}"></i>`).join('');
+      pane.innerHTML =
+        `<div class="cosmetic-card"><b>${c.title}</b><p>${c.note}</p>` +
+        `<div class="swatches" aria-hidden="true">${sw}</div><span class="soon-badge">СКОРО</span></div>`;
+    }
+  }
+  el.garageTabs?.querySelectorAll<HTMLButtonElement>('.garage-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab as GarageTab | undefined;
+      if (!tab || tab === activeTab) return;
+      uiCue('click');
+      activeTab = tab;
+      renderTab();
+    });
+  });
+  renderTab();
+}
+
+function renderTab() {
+  el.garageTabs?.querySelectorAll<HTMLButtonElement>('.garage-tab').forEach((btn) => {
+    const on = btn.dataset.tab === activeTab;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  el.garagePanes?.querySelectorAll<HTMLElement>('.garage-pane').forEach((pane) => {
+    pane.classList.toggle('hidden', pane.dataset.pane !== activeTab);
+  });
+}
+
+function renderUpgrades(car: CarInfo) {
+  if (!el.garagePanes) return;
+  const levels = levelsOf(readBook(), car.key);
+  const coins = readCoins();
+  el.garagePanes.querySelectorAll<HTMLElement>('.upg-row').forEach((row) => {
+    const axis = row.dataset.axis as UpgradeKey;
+    const lv = levelOf(levels, axis);
+    const lvEl = row.querySelector<HTMLElement>('.upg-lv');
+    if (lvEl) lvEl.textContent = `УР. ${lv}/${MAX_LEVEL}`;
+    row.querySelectorAll<HTMLElement>('.upg-pips i').forEach((pip, i) => pip.classList.toggle('on', i < lv));
+    const btn = row.querySelector<HTMLButtonElement>('.upg-btn');
+    if (!btn) return;
+    const cost = upgradeCost(axis, lv);
+    if (cost === null) {
+      btn.textContent = 'МАКС.';
+      btn.disabled = true;
+      btn.dataset.state = 'max';
+    } else {
+      const poor = coins < cost;
+      btn.innerHTML = `УЛУЧШИТЬ <b>${fmtCoins(cost)}</b>`;
+      btn.disabled = poor;
+      btn.dataset.state = poor ? 'poor' : 'ok';
+      btn.title = poor ? `Нужно ${fmtCoins(cost)} монет` : `Улучшить: ${UPGRADE_LABELS[axis]}`;
+    }
+  });
+}
+
+export function tryUpgrade(axis: UpgradeKey): boolean {
+  const car = carByKey.get(previewKey);
+  if (!car) return false;
+  const before = upgradeCost(axis, levelOf(levelsOf(readBook(), car.key), axis));
+  if (before === null || !buyUpgrade(car.key, axis)) {
+    uiCue('deny');
+    return false;
+  }
+  uiCue('confirm');
+  updateGarage();
+  renderSelectedCar();
+  applySelectedTuning();
+  return true;
 }
 
 async function loadCarAsset(car: CarInfo): Promise<void> {
@@ -460,14 +607,22 @@ function updateGarage() {
     setText(el.garagePrice, has ? 'В ГАРАЖЕ' : fmtPrice(sel.price));
     el.garagePrice.classList.toggle('free', has || sel.price <= 0);
     setText(el.garageBlurb, sel.blurb);
-    if (el.garageStats.dataset.for !== String(sel.key)) {
-      el.garageStats.dataset.for = String(sel.key);
+    const levels = levelsOf(readBook(), sel.key);
+    const pr = performanceRating(sel.stats, levels);
+    const basePr = performanceRating(sel.stats, {});
+    if (el.garagePr) setText(el.garagePr, String(pr));
+    if (el.garagePrDelta) setText(el.garagePrDelta, pr > basePr ? `+${pr - basePr} PR` : '');
+    const tuned = tunedStats(sel.stats, levels);
+    const statSig = `${sel.key}:${UPGRADE_KEYS.map((k) => levelOf(levels, k)).join('')}`;
+    if (el.garageStats.dataset.for !== statSig) {
+      el.garageStats.dataset.for = statSig;
       el.garageStats.innerHTML = STAT_LABELS.map(([k, label]) => {
-        const v = Math.max(0, Math.min(5, sel.stats[k]));
-        const segs = Array.from({ length: 5 }, (_, i) => `<i${i < v ? ' class="on"' : ''}></i>`).join('');
-        return `<span class="stat" role="img" aria-label="${label} ${v} из 5"><small>${label}</small><span class="seg">${segs}</span></span>`;
+        const v = Math.max(0, Math.min(5, tuned[k]));
+        const segs = Array.from({ length: 5 }, (_, i) => `<i${i < Math.round(v) ? ' class="on"' : ''}></i>`).join('');
+        return `<span class="stat" role="img" aria-label="${label} ${v.toFixed(1)} из 5"><small>${label}</small><span class="seg">${segs}</span><em>${v.toFixed(1)}</em></span>`;
       }).join('');
     }
+    renderUpgrades(sel);
     const act = actionState(sel);
     el.garageAction.textContent = act.label;
     el.garageAction.disabled = act.disabled;
@@ -478,6 +633,7 @@ function updateGarage() {
     el.garageAction.setAttribute('aria-disabled', String(act.disabled));
   }
   renderCoins();
+  syncShowroom();
 }
 
 function cancelBasePrefetch(baseId?: string) {
@@ -522,6 +678,7 @@ function selectCar(key: number) {
   const b = baseByKey.get(key);
   if (b) activeBaseId = b.id;
   saveCar(key);
+  applySelectedTuning();
   renderSelectedCar();
   updateGarage();
   if (carLoaded.has(key)) {
@@ -584,6 +741,7 @@ function buildGarage() {
     el.garageBases.append(chip);
     chipByBase.set(b.id, chip);
   }
+  buildUpgradeUi();
 }
 
 export function openGarage() {
@@ -594,7 +752,9 @@ export function openGarage() {
   previewKey = selectedKey;
   state.garageOpen = true;
   updateGarage();
+  el.menu.classList.add('garage-behind');
   show(el.garage);
+  syncMenuUi();
   el.btnGarage.setAttribute('aria-expanded', 'true');
   syncBackButton();
   prefetchBase(activeBaseId);
@@ -605,7 +765,12 @@ export function closeGarage(restoreFocus = true) {
   if (!state.garageOpen) return;
   state.garageOpen = false;
   cancelBasePrefetch();
+  if (showroomKey >= 0) {
+    wasmSetShowroom(-1);
+    showroomKey = -1;
+  }
   hide(el.garage);
+  el.menu.classList.remove('garage-behind');
   el.btnGarage.setAttribute('aria-expanded', 'false');
   syncBackButton();
   if (restoreFocus) (garageReturnFocus ?? el.btnGarage).focus();
@@ -668,6 +833,7 @@ export async function loadCars(): Promise<number> {
   previewKey = selectedKey;
   activeBaseId = baseByKey.get(selectedKey)?.id ?? manifest.bases[0].id;
   buildGarage();
+  applySelectedTuning();
   renderSelectedCar();
   renderCoins();
   updateGarage();
@@ -679,6 +845,7 @@ export async function loadCars(): Promise<number> {
 }
 
 export function syncMenuUi() {
+  applySelectedTuning();
   renderCoins();
   renderSelectedCar();
   renderBest();

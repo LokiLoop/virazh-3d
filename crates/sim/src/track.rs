@@ -462,6 +462,17 @@ impl Track {
         a * f * (s * f + p).cos() + a2 * f2 * (s * f2 + p2).cos()
     }
 
+    /// Water plane height: always at least 3 m below the lowest road point so the
+    /// road never dips into the sea and embankments meet the water below the track.
+    pub fn sea_level(&self) -> f32 {
+        let mut min = f32::MAX;
+        for i in 0..512 {
+            let s = i as f32 / 512.0 * self.length;
+            min = min.min(self.elev(s));
+        }
+        min - 3.0
+    }
+
     /// Extra road height from kickers (ramps). The car uses this as ground height.
     pub fn ramp_height(&self, s: f32) -> f32 {
         self.ramps.iter().map(|r| r.height_at(s)).sum()
@@ -757,6 +768,18 @@ mod tests {
         for expected in ["Альпы", "Барселона", "Китайская стена", "Токио"] {
             let t = (0..MAP_COUNT).map(Track::map).find(|t| t.name == expected);
             assert!(t.is_some(), "missing track {expected}");
+        }
+    }
+
+    #[test]
+    fn sea_stays_below_every_road_point() {
+        for id in 0..MAP_COUNT {
+            let t = Track::map(id);
+            let sea = t.sea_level();
+            for i in 0..512 {
+                let p = t.center(i as f32 / 512.0 * t.length);
+                assert!(p.y >= sea + 3.0 - 1e-3, "map {id} road dips to {:.2}, sea {:.2}", p.y, sea);
+            }
         }
     }
 }

@@ -408,10 +408,10 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
 
     // checkered finish line near the finish arch
     let fs = s - (g.extra_c.x - 2.0);
-    if (fs > 0.0 && fs < 3.0 && ax < 0.90) {
-        let chk = abs(fract(x * 9.0) - 0.5) + abs(fract(fs * 1.5) - 0.5);
-        let sq = step(0.5, chk);
-        col = mix(vec3<f32>(0.025), vec3<f32>(0.86, 0.86, 0.83), sq);
+    if (fs > 0.0 && fs < 2.6 && ax < 0.90) {
+        let chk = abs(fract(x * 16.0) - 0.5) + abs(fract(fs * 4.0) - 0.5);
+        let sq = smoothstep(0.42, 0.58, chk);
+        col = mix(col, mix(vec3<f32>(0.035), vec3<f32>(0.62, 0.62, 0.59), sq), 0.72);
     }
     return col;
 }
@@ -442,10 +442,19 @@ fn sea_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     // breaking foam streaks
     let foam = smoothstep(0.84, 0.98, spread(m1.a * 0.6 + m2.a * 0.4, 2.1)) * smoothstep(0.55, 0.90, wv);
     col = mix(col, (g.sky_hi.rgb * 0.6 + vec3<f32>(0.5)) * 0.9, foam * 0.24);
-    col = mix(col, refl * 0.92, clamp(fres * 0.9, 0.0, 1.0));
+    col = mix(col, refl * 1.02, clamp(fres * 0.94, 0.0, 1.0));
+    // depth tint: richer teal in troughs, lighter crests catch more sky
+    col = mix(col, col * (0.86 + 0.30 * wv) + g.water_s.rgb * 0.05 * wv, 0.35);
     let sparkle = smoothstep(0.84, 0.97, spread(m2.b, 2.2)) * smoothstep(0.60, 0.92, spread(wb.b, 2.0));
-    col += sun_glow() * sparkle * 0.50 * (0.35 + 0.65 * sun_pow()) * vis;
-    col += sun_glow() * pow(max(dot(r, sun), 0.0), 90.0) * 2.1 * (0.3 + 0.7 * sun_pow()) * vis;
+    let sun_vis = 0.35 + 0.65 * sun_pow();
+    // wide sun road across the waves plus crisp glints
+    let sun_road = pow(max(dot(r, sun), 0.0), 6.0);
+    col += sun_glow() * sun_road * 0.42 * sun_vis * vis * (0.55 + 0.45 * fres);
+    col += sun_glow() * sparkle * 0.62 * sun_vis * vis;
+    col += sun_glow() * pow(max(dot(r, sun), 0.0), 140.0) * 3.0 * sun_vis * vis;
+    // horizon haze blends the far water into the sky
+    let far_haze = smoothstep(220.0, 650.0, length(g.cam_pos.xyz - in.world));
+    col = mix(col, g.sky_hor.rgb * 1.25 + g.sky_lo.rgb * 0.2, far_haze * 0.45);
     return col;
 }
 

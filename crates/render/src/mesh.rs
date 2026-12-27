@@ -1835,6 +1835,7 @@ fn guiana_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
 }
 
 fn iceland_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let sea_y = track.sea_level();
     let len = track.length;
     let half = track.half_width;
     let steam = [0.88, 0.94, 0.98, 1.0];
@@ -1849,8 +1850,8 @@ fn iceland_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
         if !clear_of_track(track, p.x, p.z, 16.0) {
             continue;
         }
-        let top = f.pos.y - 6.0 + 8.6;
-        cliff(m, Vec3::new(p.x, -6.0, p.z), 13.0 + hash(i * 3 + 1) * 4.0, 9.4, i * 17 + 4, th, false);
+        let top = sea_y + 8.6;
+        cliff(m, Vec3::new(p.x, sea_y, p.z), 13.0 + hash(i * 3 + 1) * 4.0, 9.4, i * 17 + 4, th, false);
         let gh = 1.4 + hash(i * 5 + 2) * 1.6;
         let gbase = Vec3::new(p.x, top - 0.3, p.z);
         tube(m, gbase, gbase + Vec3::Y * 2.0, 4.2, 1.1, c3(th.rock, 0.85), c3(mix3(th.rock_hi, [0.7, 0.78, 0.85], 0.4), 1.0), 10, ROCK_KIND, 0.0);
@@ -2051,6 +2052,7 @@ fn monaco_tunnel_section(m: &mut Mesh, track: &Track, th: &Theme, s0: f32, s1: f
 }
 
 fn monaco_yachts(m: &mut Mesh, track: &Track) {
+    let sea_y = track.sea_level();
     let len = track.length;
     let half = track.half_width;
     let white = c3([0.94, 0.95, 0.97], 1.0);
@@ -2064,7 +2066,7 @@ fn monaco_yachts(m: &mut Mesh, track: &Track) {
         let mut l = Mesh::new();
         let big = 10.0 + hash(i * 5 + 1) * 9.0;
         let w = 2.6 + big * 0.08;
-        let y0 = -6.0f32;
+        let y0 = sea_y - f.pos.y;
         l.box_at(Vec3::new(0.0, y0 + 1.1, 0.0), Vec3::new(w, 1.5, big), white, 0.0, false);
         l.box_at(Vec3::new(0.0, y0 + 2.65, 0.0), Vec3::new(w * 0.96, 0.22, big * 1.03), wood, 0.0, false);
         l.tri(Vec3::new(-w, y0 + 2.6, big), Vec3::new(w, y0 + 2.6, big), Vec3::new(0.0, y0 + 2.6, big + w * 1.8), Vec3::Y, white, 0.0, false);
@@ -2187,6 +2189,7 @@ fn nevada_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
 }
 
 fn san_diego_carrier(m: &mut Mesh, track: &Track) {
+    let sea_y = track.sea_level();
     let len = track.length;
     let half = track.half_width;
     let mut picked = None;
@@ -2247,7 +2250,7 @@ fn san_diego_carrier(m: &mut Mesh, track: &Track) {
         let am2 = Mat4::from_translation(Vec3::new(x, 8.35, z)) * Mat4::from_rotation_y(yaw);
         l.append(&a, &am2, None);
     }
-    put_local(m, &l, &f, half + 40.0, 0.0);
+    put_local(m, &l, &f, half + 40.0, sea_y - f.pos.y);
 }
 
 fn san_diego_bridge(m: &mut Mesh, track: &Track, th: &Theme) {
@@ -2318,6 +2321,7 @@ fn san_diego_bridge(m: &mut Mesh, track: &Track, th: &Theme) {
 }
 
 fn venice_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
+    let sea_y = track.sea_level();
     let len = track.length;
     let half = track.half_width;
     // St Mark's Campanile + Doge's palace
@@ -2392,7 +2396,7 @@ fn venice_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
         let extra = 11.0 + hash(i * 11 + 2) * 16.0;
         let d = half + extra;
         let mut l = Mesh::new();
-        let y0 = -6.0f32;
+        let y0 = sea_y - f.pos.y;
         l.box_at(Vec3::new(0.0, y0 + 0.55, 0.0), Vec3::new(0.62, 0.42, 4.2), black_h, 0.0, false);
         l.tri(Vec3::new(-0.62, y0 + 0.97, 4.2), Vec3::new(0.62, y0 + 0.97, 4.2), Vec3::new(0.0, y0 + 1.45, 5.5), Vec3::Y, black_h, 0.0, false);
         l.tri(Vec3::new(-0.62, y0 + 0.97, -4.2), Vec3::new(0.62, y0 + 0.97, -4.2), Vec3::new(0.0, y0 + 1.25, -5.0), Vec3::Y, black_h, 0.0, false);
@@ -2409,7 +2413,8 @@ fn venice_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
             let px = (k as f32 - 1.0) * 1.7 + 1.8;
             let pz = -5.5 + hash(i * 13 + k * 5 + 1) * 11.0;
             let col = if (i + k) % 2 == 0 { red } else { blue };
-            let base = f.pos + hright(&f) * (d + px) + hfwd(&f) * pz + Vec3::Y * (-6.0);
+            let q = f.pos + hright(&f) * (d + px) + hfwd(&f) * pz;
+            let base = Vec3::new(q.x, sea_y, q.z);
             tube(m, base, base + Vec3::Y * 4.2, 0.16, 0.16, white, white, 5, 0.0, 0.0);
             tube(m, base + Vec3::Y * 2.8, base + Vec3::Y * 4.2, 0.19, 0.19, col, col, 5, 0.0, 0.0);
         }
@@ -2747,6 +2752,7 @@ pub fn build_world(track: &Track) -> Mesh {
     let look = look_of(th);
     let half = track.half_width;
     let len = track.length;
+    let sea_y = track.sea_level();
     let road_col = rgba(0.09, 0.085, 0.12, 1.0);
     // Coarse centreline samples used to keep far scenery clear of every track leg.
     let cl: Vec<(f32, f32)> = (0..160)
@@ -2765,7 +2771,7 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- sea plane (kind -2): covers the whole loop with a wide horizon margin
     {
-        let y = -6.0;
+        let y = sea_y;
         let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
         for i in 0..64 {
             let p = track.center(i as f32 / 64.0 * len);
@@ -2850,6 +2856,10 @@ pub fn build_world(track: &Track) -> Mesh {
                 let cap_extra = cap.clamp(0.0, max_extra);
                 for (off, drop, c) in &prof {
                     let extra_raw = off - half;
+                    // Deepest profile row lands below the water plane regardless of road elevation.
+                    let sea_rel = sea_y - 0.5 - f.pos.y;
+                    let deep_row = *drop <= -5.5;
+                    let drop = if deep_row { sea_rel.min(*drop) } else { *drop };
                     let (extra, h) = if extra_raw <= cap {
                         let roll = if shelf { terrain_roll(look, extra_raw, s, len) } else { 0.0 };
                         (extra_raw, drop + roll)
@@ -2859,8 +2869,10 @@ pub fn build_world(track: &Track) -> Mesh {
                         let y0 = if shelf { shelf_base(look, cap_extra) } else { natural_drop(cap_extra, shallow) };
                         let t = ((extra_raw - cap) / (max_extra - cap).max(0.05)).clamp(0.0, 1.0);
                         let roll = if shelf { terrain_roll(look, cap_extra, s, len) * (1.0 - t) } else { 0.0 };
-                        (cap_extra, y0 + (-6.0 - y0) * t * t + roll)
+                        (cap_extra, y0 + (sea_y - 0.4 - f.pos.y - y0) * t * t + roll)
                     };
+                    let edge = extra_raw >= max_extra - 0.01;
+                    let h = if edge { sea_y - 0.5 - f.pos.y } else if deep_row { h.min(sea_rel) } else { h };
                     let p = f.pos + f.right * (side * (half + extra)) + f.up * h;
                     pos.push(p);
                     let tint = 0.94 + 0.12 * hash(row as u32 * 131 + (extra_raw * 10.0) as u32 * 7 + if side < 0.0 { 1 } else { 2 });
@@ -2924,19 +2936,19 @@ pub fn build_world(track: &Track) -> Mesh {
                 let r = 3.2 + hash(i * 13 + 1) * 4.6;
                 let h = 4.0 + hash(i * 5 + 8) * 10.0;
                 let p = f.pos + f.right * d;
-                let base = Vec3::new(p.x, -6.0, p.z);
+                let base = Vec3::new(p.x, sea_y, p.z);
                 if clear_of_track(p.x, p.z, r + 11.0) {
                     cliff(&mut m, base, r, h, i * 19 + 5, th, snowy);
                     if hash(i * 17 + 3) > 0.45 {
                         let d2 = d + r * 1.5 + 2.0;
                         let p2 = f.pos + f.right * d2 - f.tangent * 3.0;
                         if clear_of_track(p2.x, p2.z, r * 0.75 + 9.0) {
-                            let base2 = Vec3::new(p2.x, -6.0, p2.z);
+                            let base2 = Vec3::new(p2.x, sea_y, p2.z);
                             cliff(&mut m, base2, r * 0.65, h * 0.6, i * 23 + 9, th, snowy);
                         }
                     }
                     if h > 9.0 && hash(i * 29 + 4) > 0.3 {
-                        let pc = Vec3::new(base.x, -6.0 + h * 0.92, base.z);
+                        let pc = Vec3::new(base.x, sea_y + h * 0.92, base.z);
                         match look {
                             Look::Coast | Look::Coral | Look::Harbor => palm(&mut m, pc, 4.4 + hash(i * 3 + 7) * 1.8, i * 31 + 2, th),
                             Look::Snow | Look::Polar | Look::Storm => pine(&mut m, pc, 4.5 + hash(i * 3 + 7) * 2.0, i * 31 + 2, th, snowy),
@@ -3330,9 +3342,9 @@ pub fn build_world(track: &Track) -> Mesh {
             if !clear_of_track(p.x, p.z, 26.0) {
                 continue;
             }
-            let base = Vec3::new(p.x, -6.0, p.z);
+            let base = Vec3::new(p.x, sea_y, p.z);
             cliff(&mut m, base, 9.0, 15.0, 31 + i as u32 * 7, th, snowy);
-            let top = Vec3::new(p.x, -6.0 + 15.0 * 0.92, p.z);
+            let top = Vec3::new(p.x, sea_y + 15.0 * 0.92, p.z);
             if !lighthouse_prop(&mut m, top, 19.0) {
                 lighthouse(&mut m, top, 19.0, th);
             }
@@ -3402,7 +3414,8 @@ pub fn build_world(track: &Track) -> Mesh {
             let h = 26.0 + hash(i * 11 + 4) * 46.0;
             let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
             for side in [pref, -pref] {
-                let base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                let q = f.pos + f.right * (side * d);
+                let base = Vec3::new(q.x, sea_y, q.z);
                 if !clear_of_track(base.x, base.z, r + 26.0) {
                     continue;
                 }
@@ -3429,10 +3442,12 @@ pub fn build_world(track: &Track) -> Mesh {
             let h = (36.0 + hash(i * 11 + 4) * 50.0) * if look == Look::Hills { 0.6 } else { 1.0 };
             let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
             let mut side = pref;
-            let mut base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+            let q = f.pos + f.right * (side * d);
+            let mut base = Vec3::new(q.x, sea_y, q.z);
             if !clear_of_track(base.x, base.z, r + 28.0) {
                 side = -side;
-                base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                let q = f.pos + f.right * (side * d);
+                base = Vec3::new(q.x, sea_y, q.z);
                 if !clear_of_track(base.x, base.z, r + 28.0) {
                     continue;
                 }
@@ -3458,7 +3473,8 @@ pub fn build_world(track: &Track) -> Mesh {
                 let pref = if f.curvature.abs() > 0.003 { -f.curvature.signum() } else { 1.0 };
                 let r = if look == Look::Crystal { 12.0 + hash(i * 3 + 2) * 10.0 } else { 26.0 + hash(i * 3 + 1) * 18.0 };
                 for side in [pref, -pref] {
-                    let base = f.pos + f.right * (side * d) + Vec3::Y * (-6.0);
+                    let q = f.pos + f.right * (side * d);
+                    let base = Vec3::new(q.x, sea_y, q.z);
                     if !clear_of_track(base.x, base.z, r + 22.0) {
                         continue;
                     }
@@ -3475,6 +3491,7 @@ pub fn build_world(track: &Track) -> Mesh {
 
     // ---- landmarks, grandstand and corner chevrons
     landmarks(&mut m, track, th, look, len);
+    decor_props(&mut m, track, th, look, sea_y, &clear_of_track);
 
     // ---- start / finish arch: a closed lap starts and finishes at the same gate
     {
@@ -3484,5 +3501,380 @@ pub fn build_world(track: &Track) -> Mesh {
         }
     }
 
+    m
+}
+
+
+// ============================================================================
+// Extra PBR / glass / emissive set dressing: sailboats, motor yachts, buoys,
+// lattice radio towers and hilltop observatories.
+// ============================================================================
+
+fn pbr_box(l: &mut Mesh, c: Vec3, h: Vec3, col: [f32; 4], metal: f32, rough: f32) {
+    let uv = [metal.clamp(0.0, 1.0), rough.clamp(0.04, 1.0)];
+    let (x0, x1, y0, y1, z0, z1) = (c.x - h.x, c.x + h.x, c.y - h.y, c.y + h.y, c.z - h.z, c.z + h.z);
+    let mut q = |a: Vec3, b: Vec3, cc: Vec3, d: Vec3, n: Vec3| {
+        l.quad_uv(a, b, cc, d, n, col, PROP_KIND, [uv; 4]);
+    };
+    q(Vec3::new(x0, y0, z1), Vec3::new(x1, y0, z1), Vec3::new(x1, y1, z1), Vec3::new(x0, y1, z1), Vec3::Z);
+    q(Vec3::new(x1, y0, z0), Vec3::new(x0, y0, z0), Vec3::new(x0, y1, z0), Vec3::new(x1, y1, z0), Vec3::NEG_Z);
+    q(Vec3::new(x1, y0, z1), Vec3::new(x1, y0, z0), Vec3::new(x1, y1, z0), Vec3::new(x1, y1, z1), Vec3::X);
+    q(Vec3::new(x0, y0, z0), Vec3::new(x0, y0, z1), Vec3::new(x0, y1, z1), Vec3::new(x0, y1, z0), Vec3::NEG_X);
+    q(Vec3::new(x0, y1, z0), Vec3::new(x1, y1, z0), Vec3::new(x1, y1, z1), Vec3::new(x0, y1, z1), Vec3::Y);
+    q(Vec3::new(x0, y0, z1), Vec3::new(x1, y0, z1), Vec3::new(x1, y0, z0), Vec3::new(x0, y0, z0), Vec3::NEG_Y);
+}
+
+fn sailboat(m: &mut Mesh, base: Vec3, yaw: f32, scale: f32, hull: [f32; 4], sail: [f32; 4], seed: u32) {
+    let mut l = Mesh::new();
+    let white = [0.92, 0.94, 0.96, 1.0];
+    let deck = [0.72, 0.52, 0.32, 1.0];
+    let glass = [0.07, 0.12, 0.18, 1.0];
+    pbr_box(&mut l, Vec3::new(0.0, 0.22, 0.0), Vec3::new(0.78, 0.46, 2.0), hull, 0.18, 0.16);
+    // bow wedge
+    let zf = 2.0;
+    let bow = 2.5;
+    l.tri(Vec3::new(-0.78, 0.68, zf), Vec3::new(0.78, 0.68, zf), Vec3::new(0.0, 0.68, bow), Vec3::Y, hull, PROP_KIND, false);
+    l.tri(Vec3::new(-0.78, -0.24, zf), Vec3::new(0.78, -0.24, zf), Vec3::new(0.0, -0.10, bow), Vec3::NEG_Y, hull, PROP_KIND, false);
+    l.tri(Vec3::new(-0.78, -0.24, zf), Vec3::new(0.0, -0.10, bow), Vec3::new(-0.78, 0.68, zf), Vec3::NEG_X, hull, PROP_KIND, false);
+    l.tri(Vec3::new(0.78, -0.24, zf), Vec3::new(0.78, 0.68, zf), Vec3::new(0.0, -0.10, bow), Vec3::X, hull, PROP_KIND, false);
+    pbr_box(&mut l, Vec3::new(0.0, 0.70, -0.15), Vec3::new(0.84, 0.05, 2.05), deck, 0.1, 0.55);
+    // cabin + glass strip
+    pbr_box(&mut l, Vec3::new(0.0, 0.98, -0.55), Vec3::new(0.5, 0.26, 0.85), white, 0.15, 0.22);
+    for sx in [-1.0f32, 1.0] {
+        l.quad_uv(
+            Vec3::new(sx * 0.505, 1.0, -1.15),
+            Vec3::new(sx * 0.505, 1.0, 0.05),
+            Vec3::new(sx * 0.505, 1.17, 0.05),
+            Vec3::new(sx * 0.505, 1.17, -1.15),
+            Vec3::new(sx, 0.0, 0.0), glass, GLASS_KIND, [[0.0, 0.0]; 4],
+        );
+    }
+    // mast, boom, sails
+    let mast_c = [0.82, 0.84, 0.88, 1.0];
+    pbr_box(&mut l, Vec3::new(0.0, 4.2, 0.15), Vec3::new(0.06, 3.5, 0.06), mast_c, 0.85, 0.28);
+    pbr_box(&mut l, Vec3::new(0.0, 1.62, -0.92), Vec3::new(0.045, 0.045, 1.1), mast_c, 0.85, 0.28);
+    let s1 = sail;
+    let s2 = [sail[0] * 0.86, sail[1] * 0.88, sail[2] * 0.92, 1.0];
+    l.tri(Vec3::new(0.0, 7.55, 0.13), Vec3::new(0.0, 1.70, 0.13), Vec3::new(0.0, 1.70, -1.95), Vec3::NEG_X, s1, 0.0, false);
+    l.tri(Vec3::new(0.0, 7.3, 0.2), Vec3::new(0.0, 1.2, 0.95), Vec3::new(0.0, 1.2, 0.25), Vec3::NEG_X, s2, 0.0, false);
+    // nav lights
+    pbr_box(&mut l, Vec3::new(0.0, 7.72, 0.15), Vec3::new(0.07, 0.07, 0.07), [1.0, 0.86, 0.55, 1.0], 0.0, 0.3);
+    let _ = seed;
+    let mat = Mat4::from_translation(base) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::splat(scale));
+    m.append(&l, &mat, None);
+}
+
+fn motor_yacht(m: &mut Mesh, base: Vec3, yaw: f32, scale: f32, hull: [f32; 4], accent: [f32; 4], seed: u32) {
+    let mut l = Mesh::new();
+    let white = [0.93, 0.94, 0.96, 1.0];
+    let deck = [0.28, 0.19, 0.11, 1.0];
+    let glass = [0.05, 0.10, 0.16, 1.0];
+    let steel = [0.7, 0.73, 0.78, 1.0];
+    // hull + bow
+    pbr_box(&mut l, Vec3::new(0.0, 0.35, -0.4), Vec3::new(1.25, 0.72, 3.2), hull, 0.35, 0.12);
+    let zf = 2.8;
+    let bow = 4.2;
+    l.tri(Vec3::new(-1.25, 1.07, zf), Vec3::new(1.25, 1.07, zf), Vec3::new(0.0, 1.07, bow), Vec3::Y, hull, PROP_KIND, false);
+    l.tri(Vec3::new(-1.25, -0.37, zf), Vec3::new(1.25, -0.37, zf), Vec3::new(0.0, -0.12, bow), Vec3::NEG_Y, hull, PROP_KIND, false);
+    l.tri(Vec3::new(-1.25, -0.37, zf), Vec3::new(0.0, -0.12, bow), Vec3::new(-1.25, 1.07, zf), Vec3::NEG_X, hull, PROP_KIND, false);
+    l.tri(Vec3::new(1.25, -0.37, zf), Vec3::new(1.25, 1.07, zf), Vec3::new(0.0, -0.12, bow), Vec3::X, hull, PROP_KIND, false);
+    // accent rubbing strake
+    pbr_box(&mut l, Vec3::new(0.0, 0.86, -0.4), Vec3::new(1.29, 0.06, 3.24), accent, 0.5, 0.2);
+    pbr_box(&mut l, Vec3::new(0.0, 1.10, -0.55), Vec3::new(1.28, 0.05, 3.05), deck, 0.1, 0.5);
+    // main saloon
+    pbr_box(&mut l, Vec3::new(0.0, 1.62, -0.9), Vec3::new(1.0, 0.5, 1.8), white, 0.2, 0.14);
+    for sx in [-1.0f32, 1.0] {
+        l.quad_uv(
+            Vec3::new(sx * 1.005, 1.42, -2.5),
+            Vec3::new(sx * 1.005, 1.42, 0.72),
+            Vec3::new(sx * 1.005, 1.78, 0.72),
+            Vec3::new(sx * 1.005, 1.78, -2.5),
+            Vec3::new(sx, 0.0, 0.0), glass, GLASS_KIND, [[0.0, 0.0]; 4],
+        );
+    }
+    // flybridge
+    pbr_box(&mut l, Vec3::new(0.0, 2.45, -1.35), Vec3::new(0.72, 0.38, 1.25), white, 0.2, 0.14);
+    for sx in [-1.0f32, 1.0] {
+        l.quad_uv(
+            Vec3::new(sx * 0.725, 2.28, -2.42),
+            Vec3::new(sx * 0.725, 2.28, -0.25),
+            Vec3::new(sx * 0.725, 2.58, -0.25),
+            Vec3::new(sx * 0.725, 2.58, -2.42),
+            Vec3::new(sx, 0.0, 0.0), glass, GLASS_KIND, [[0.0, 0.0]; 4],
+        );
+    }
+    // radar arch, mast, antennas
+    pbr_box(&mut l, Vec3::new(0.0, 3.25, -2.1), Vec3::new(0.55, 0.12, 0.10), white, 0.3, 0.2);
+    for sx in [-1.0f32, 1.0] {
+        pbr_box(&mut l, Vec3::new(sx * 0.52, 2.96, -2.1), Vec3::new(0.08, 0.34, 0.12), white, 0.3, 0.2);
+        pbr_box(&mut l, Vec3::new(sx * 0.38, 4.0, -2.1), Vec3::new(0.025, 0.65, 0.025), steel, 0.8, 0.3);
+    }
+    pbr_box(&mut l, Vec3::new(0.0, 3.72, -2.1), Vec3::new(0.28, 0.16, 0.28), white, 0.3, 0.18);
+    pbr_box(&mut l, Vec3::new(0.0, 3.95, -2.1), Vec3::new(0.07, 0.07, 0.07), [1.0, 0.88, 0.62, 1.0], 0.0, 0.3);
+    let _ = seed;
+    let mat = Mat4::from_translation(base) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::splat(scale));
+    m.append(&l, &mat, None);
+}
+
+fn buoy(m: &mut Mesh, base: Vec3, scale: f32, col: [f32; 4]) {
+    let mut l = Mesh::new();
+    let white = [0.9, 0.92, 0.94, 1.0];
+    let dark = [0.12, 0.13, 0.16, 1.0];
+    pbr_box(&mut l, Vec3::new(0.0, 0.18, 0.0), Vec3::new(0.62, 0.28, 0.62), col, 0.2, 0.35);
+    tube(&mut l, Vec3::new(0.0, 0.46, 0.0), Vec3::new(0.0, 1.45, 0.0), 0.44, 0.30, white, white, 8, 0.0, 0.0);
+    pbr_box(&mut l, Vec3::new(0.0, 1.15, 0.0), Vec3::new(0.47, 0.10, 0.47), col, 0.3, 0.3);
+    pbr_box(&mut l, Vec3::new(0.0, 1.72, 0.0), Vec3::new(0.10, 0.22, 0.10), dark, 0.7, 0.35);
+    pbr_box(&mut l, Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.13, 0.13, 0.13), col.map(|v| v * 1.6).map(|v| v.min(1.0)), 0.0, 0.3);
+    let mat = Mat4::from_translation(base) * Mat4::from_scale(Vec3::splat(scale));
+    m.append(&l, &mat, None);
+}
+
+fn radio_tower(m: &mut Mesh, base: Vec3, h: f32, th: &Theme) {
+    let mut l = Mesh::new();
+    let steel = [0.58, 0.60, 0.64, 1.0];
+    let red = [0.85, 0.16, 0.12, 1.0];
+    let beacon = [1.0, 0.22, 0.16, 1.0];
+    let segs = 9u32;
+    for k in 0..segs {
+        let t0 = k as f32 / segs as f32;
+        let t1 = (k + 1) as f32 / segs as f32;
+        let w0 = 1.9 - 1.45 * t0;
+        let w1 = 1.9 - 1.45 * t1;
+        let y0 = h * t0;
+        let y1 = h * t1;
+        for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let mid = Vec3::new(sx * (w0 + w1) * 0.5, (y0 + y1) * 0.5, sz * (w0 + w1) * 0.5);
+            pbr_box(&mut l, mid, Vec3::new(0.09, (y1 - y0) * 0.5, 0.09), steel, 0.82, 0.34);
+        }
+        for s in [-1.0f32, 1.0] {
+            // horizontal ring + X-brace approximations
+            pbr_box(&mut l, Vec3::new(0.0, y1, s * w1), Vec3::new(w1, 0.045, 0.045), steel, 0.82, 0.34);
+            pbr_box(&mut l, Vec3::new(s * w1, y1, 0.0), Vec3::new(0.045, 0.045, w1), steel, 0.82, 0.34);
+            let diag = ((y1 - y0).powi(2) + (w0 + w1).powi(2)).sqrt() * 0.5;
+            let ang = ((w0 + w1) / (y1 - y0)).atan();
+            let rot = Mat4::from_translation(Vec3::new(0.0, (y0 + y1) * 0.5, s * (w0 + w1) * 0.5)) * Mat4::from_rotation_z(ang * s);
+            let mut d = Mesh::new();
+            pbr_box(&mut d, Vec3::ZERO, Vec3::new(0.035, diag, 0.035), steel, 0.82, 0.34);
+            l.append(&d, &rot, None);
+        }
+        if k % 3 == 1 {
+            pbr_box(&mut l, Vec3::new(w0, y0 + 0.5, 0.0), Vec3::new(0.15, 0.15, 0.15), beacon, 0.0, 0.4);
+        }
+        let _ = red;
+    }
+    pbr_box(&mut l, Vec3::new(0.0, h + 2.2, 0.0), Vec3::new(0.10, 2.2, 0.10), steel, 0.85, 0.28);
+    pbr_box(&mut l, Vec3::new(0.0, h + 4.5, 0.0), Vec3::new(0.26, 0.26, 0.26), beacon, 0.0, 0.3);
+    let _ = th;
+    let mat = Mat4::from_translation(base);
+    m.append(&l, &mat, None);
+}
+
+fn observatory(m: &mut Mesh, base: Vec3, scale: f32, th: &Theme) {
+    let mut l = Mesh::new();
+    let white = c3([0.88, 0.90, 0.93], 1.0);
+    let trim = c3(mix3(th.building[1], [0.75, 0.78, 0.84], 0.4), 1.0);
+    let dark = [0.05, 0.06, 0.09, 1.0];
+    let glow = [1.0, 0.78, 0.42, 1.0];
+    tube(&mut l, Vec3::ZERO, Vec3::Y * 4.2, 5.4, 4.7, white, white, 18, 0.0, 0.02);
+    pbr_box(&mut l, Vec3::new(0.0, 4.35, 0.0), Vec3::new(5.0, 0.22, 5.0), trim, 0.45, 0.4);
+    // dome rings
+    let rings = 6u32;
+    for k in 0..rings {
+        let t0 = k as f32 / rings as f32;
+        let t1 = (k + 1) as f32 / rings as f32;
+        let r0 = 4.5 * (1.0 - t0 * t0).sqrt();
+        let r1 = 4.5 * (1.0 - t1 * t1).sqrt();
+        let y0 = 4.5 + 4.0 * t0;
+        let y1 = 4.5 + 4.0 * t1;
+        tube(&mut l, Vec3::new(0.0, y0, 0.0), Vec3::new(0.0, y1, 0.0), r0.max(0.2), r1.max(0.15), white, white, 18, 0.0, 0.03);
+    }
+    // observation slit
+    pbr_box(&mut l, Vec3::new(0.0, 8.35, 0.0), Vec3::new(0.62, 0.16, 4.6), dark, 0.5, 0.25);
+    pbr_box(&mut l, Vec3::new(0.0, 8.55, 0.0), Vec3::new(0.34, 0.12, 4.4), [0.10, 0.14, 0.22, 1.0], 0.6, 0.2);
+    // entrance + windows
+    pbr_box(&mut l, Vec3::new(0.0, 1.25, 5.36), Vec3::new(0.85, 1.25, 0.12), dark, 0.3, 0.25);
+    for k in 0..4 {
+        let a = (k as f32 + 0.5) * TAU_2 / 4.0 + 0.4;
+        let p = Vec3::new(a.cos() * 5.2, 2.6, a.sin() * 5.2);
+        pbr_box(&mut l, p, Vec3::new(0.42, 0.42, 0.2), glow, 0.0, 0.4);
+    }
+    let _ = th;
+    let mat = Mat4::from_translation(base) * Mat4::from_scale(Vec3::splat(scale));
+    m.append(&l, &mat, None);
+}
+
+fn decor_props(
+    m: &mut Mesh,
+    track: &Track,
+    th: &Theme,
+    look: Look,
+    sea_y: f32,
+    clear_of_track: &dyn Fn(f32, f32, f32) -> bool,
+) {
+    let len = track.length;
+    let half = track.half_width;
+    let (ls, rs) = shelf_sides(look);
+    let water_sides: Vec<f32> = match look {
+        Look::Coast => vec![1.0],
+        Look::Harbor => vec![1.0],
+        Look::Snow | Look::Polar | Look::Coral | Look::Storm => vec![-1.0, 1.0],
+        _ => vec![],
+    };
+    let _ = (ls, rs);
+    let hull_cols = [
+        [0.92, 0.94, 0.96, 1.0],
+        [0.06, 0.16, 0.30, 1.0],
+        [0.62, 0.10, 0.14, 1.0],
+        [0.86, 0.88, 0.90, 1.0],
+        [0.08, 0.30, 0.28, 1.0],
+    ];
+    let sail_cols = [
+        [0.94, 0.94, 0.92, 1.0],
+        [0.98, 0.84, 0.52, 1.0],
+        [0.90, 0.36, 0.30, 1.0],
+        [0.86, 0.92, 1.0, 0.98],
+    ];
+    // ---- buoys marking the water edge
+    for &side in &water_sides {
+        let count = (len / 145.0).round().max(1.0) as u32;
+        let step = len / count as f32;
+        for i in 0..count {
+            let s = i as f32 * step + hash(i * 3 + 11 + side as u32 * 7) * step * 0.5;
+            let f = track.frame(s);
+            let extra = 29.0 + hash(i * 7 + 5) * 15.0;
+            let q = f.pos + f.right * (side * (half + extra));
+            if !clear_of_track(q.x, q.z, 12.0) {
+                continue;
+            }
+            let col = if i % 3 == 0 { [0.05, 0.55, 0.36, 1.0] } else { [0.86, 0.12, 0.10, 1.0] };
+            buoy(m, Vec3::new(q.x, sea_y, q.z), 0.85 + hash(i * 5 + 2) * 0.35, col);
+        }
+    }
+    // ---- sailboats and motor yachts further offshore
+    let big_water = matches!(look, Look::Coast | Look::Harbor | Look::Coral | Look::Storm);
+    if big_water {
+        for &side in &water_sides {
+            let count = (len / 190.0).round().max(1.0) as u32;
+            let step = len / count as f32;
+            for i in 0..count {
+                let s = i as f32 * step + hash(i * 13 + 7 + side as u32 * 5) * step * 0.6;
+                let f = track.frame(s);
+                let extra = 52.0 + hash(i * 11 + 3) * 78.0;
+                let q = f.pos + f.right * (side * (half + extra));
+                if !clear_of_track(q.x, q.z, 24.0) {
+                    continue;
+                }
+                let base = Vec3::new(q.x, sea_y, q.z);
+                let yaw = hash(i * 19 + 4) * TAU_2;
+                let hull = hull_cols[(i as usize * 3 + side as usize) % hull_cols.len()];
+                if i % 3 == 1 {
+                    motor_yacht(m, base, yaw, 1.15 + hash(i * 5 + 1) * 0.5, hull, c3(th.accent, 1.0), i * 17 + 3);
+                } else {
+                    let sail = sail_cols[(i as usize + side as usize) % sail_cols.len()];
+                    sailboat(m, base, yaw, 0.95 + hash(i * 7 + 2) * 0.45, hull, sail, i * 23 + 5);
+                }
+            }
+        }
+    } else if matches!(look, Look::Snow | Look::Polar) {
+        // a lone fishing trawler near the ice
+        for i in 0..3u32 {
+            let s = len * (0.24 + i as f32 * 0.27);
+            let f = track.frame(s);
+            let q = f.pos + f.right * (half + 60.0 + i as f32 * 12.0);
+            if clear_of_track(q.x, q.z, 22.0) {
+                motor_yacht(m, Vec3::new(q.x, sea_y, q.z), 0.6 + i as f32 * 1.4, 1.05, [0.18, 0.24, 0.30, 1.0], c3(th.accent, 1.0), i * 31 + 9);
+            }
+        }
+    }
+
+    // ---- lattice radio towers on high ground
+    let tower_looks = matches!(look, Look::Hills | Look::Forest | Look::Snow | Look::Polar | Look::Desert | Look::Coast | Look::Storm);
+    if tower_looks {
+        let has_shelf = ls || rs;
+        for i in 0..4u32 {
+            let s = len * (0.14 + i as f32 * 0.24) + hash(i * 7 + 2) * 60.0;
+            let f = track.frame(s % len);
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let extra = if has_shelf { 36.0 + hash(i * 5 + 1) * 26.0 } else { 34.0 + hash(i * 5 + 1) * 10.0 };
+            if has_shelf {
+                if !(if side < 0.0 { ls } else { rs }) || extra > shelf_cap(f.curvature, side) - 4.0 {
+                    continue;
+                }
+            }
+            let q = f.pos + f.right * (side * (half + extra));
+            if !clear_of_track(q.x, q.z, 18.0) {
+                continue;
+            }
+            let gy = if has_shelf {
+                f.pos.y + shelf_height(look, extra, s % len, len) - 0.2
+            } else {
+                sea_y - 0.5
+            };
+            let h = 34.0 + hash(i * 11 + 6) * 26.0 + if look == Look::Desert { 12.0 } else { 0.0 };
+            radio_tower(m, Vec3::new(q.x, gy, q.z), h, th);
+        }
+    }
+
+    // ---- hilltop observatories
+    if matches!(look, Look::Hills | Look::Forest | Look::Snow) && (ls || rs) {
+        for i in 0..2u32 {
+            let s = len * (0.33 + i as f32 * 0.36);
+            let f = track.frame(s);
+            let side = if i == 0 { 1.0 } else { -1.0 };
+            if !(if side < 0.0 { ls } else { rs }) {
+                continue;
+            }
+            let extra = 58.0 + hash(i * 9 + 3) * 22.0;
+            if extra > shelf_cap(f.curvature, side) - 8.0 {
+                continue;
+            }
+            let q = f.pos + f.right * (side * (half + extra));
+            if !clear_of_track(q.x, q.z, 34.0) {
+                continue;
+            }
+            let gy = f.pos.y + shelf_height(look, extra, s, len) - 0.3;
+            observatory(m, Vec3::new(q.x, gy, q.z), 0.85 + hash(i * 7 + 1) * 0.3, th);
+        }
+    }
+}
+
+/// Circular showroom turntable: glossy dark platform with a neon rim.
+pub fn showroom_podium() -> Mesh {
+    let mut m = Mesh::new();
+    let seg = 48usize;
+    let r_in = 2.55f32;
+    let r_out = 3.20f32;
+    let r_rim = 3.34f32;
+    let y = 0.01f32;
+    let dark = [0.035, 0.038, 0.055, 1.0];
+    let band = [0.085, 0.09, 0.115, 1.0];
+    let glow = [1.0, 0.24, 0.62, 1.0];
+    for i in 0..seg {
+        let a0 = i as f32 / seg as f32 * TAU_2;
+        let a1 = (i + 1) as f32 / seg as f32 * TAU_2;
+        let (s0, c0) = a0.sin_cos();
+        let (s1, c1) = a1.sin_cos();
+        let d = |a: f32, b: f32, rr: f32| Vec3::new(a * rr, y, b * rr);
+        // inner glossy disc (fan as degenerate quad pairs)
+        let o = Vec3::new(0.0, y, 0.0);
+        m.quad_uv(o, o, d(c0, s0, r_in), d(c1, s1, r_in), Vec3::Y, dark, PROP_KIND, [[0.92, 0.16]; 4]);
+        // brushed outer band
+        m.quad_uv(
+            d(c0, s0, r_in), d(c1, s1, r_in), d(c1, s1, r_out), d(c0, s0, r_out),
+            Vec3::Y, band, PROP_KIND, [[0.78, 0.38]; 4],
+        );
+        // neon rim strip
+        m.quad_uv(
+            d(c0, s0, r_out), d(c1, s1, r_out), d(c1, s1, r_rim), d(c0, s0, r_rim),
+            Vec3::Y, glow, EMIT_KIND, [[0.0, 0.0]; 4],
+        );
+        // side skirt down to the road
+        let top0 = d(c0, s0, r_rim);
+        let top1 = d(c1, s1, r_rim);
+        let bot0 = Vec3::new(top0.x, -0.22, top0.z);
+        let bot1 = Vec3::new(top1.x, -0.22, top1.z);
+        let n = Vec3::new(c0 + c1, 0.0, s0 + s1).normalize_or_zero();
+        m.quad_uv(bot0, bot1, top1, top0, n, band, PROP_KIND, [[0.65, 0.4]; 4]);
+    }
     m
 }

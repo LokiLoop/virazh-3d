@@ -25,6 +25,8 @@ import init, {
   set_settings as wasmSetSettings,
   settings_json as wasmSettingsJson,
   plugins_json as wasmPluginsJson,
+  set_tuning as wasmSetTuning,
+  set_showroom as wasmSetShowroom,
 } from './wasm/virazh.js';
 
 export {
@@ -53,6 +55,8 @@ export {
   wasmSetSettings,
   wasmSettingsJson,
   wasmPluginsJson,
+  wasmSetTuning,
+  wasmSetShowroom,
 };
 
 export type Hud = {

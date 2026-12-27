@@ -28,6 +28,30 @@ pub const PERFECT_ZONE: f32 = 0.70;
 /// Sector split checkpoints split the track into three equal thirds.
 pub const SECTOR_COUNT: usize = 2;
 
+/// Performance multipliers derived from the car model and its upgrade levels.
+/// Neutral (all 1.0) reproduces the base handling so tests and AI stay unchanged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarTuning {
+    pub speed: f32,
+    pub accel: f32,
+    pub handling: f32,
+    pub nitro: f32,
+    pub brake: f32,
+}
+
+impl Default for CarTuning {
+    fn default() -> Self {
+        Self { speed: 1.0, accel: 1.0, handling: 1.0, nitro: 1.0, brake: 1.0 }
+    }
+}
+
+impl CarTuning {
+    pub fn clamped(self) -> Self {
+        let c = |v: f32| if v.is_finite() { v.clamp(0.6, 1.6) } else { 1.0 };
+        Self { speed: c(self.speed), accel: c(self.accel), handling: c(self.handling), nitro: c(self.nitro), brake: c(self.brake) }
+    }
+}
+
 pub fn sector_split(index: usize, length: f32) -> f32 {
     length * (index as f32 + 1.0) / 3.0
 }
@@ -108,6 +132,7 @@ pub struct Race {
     pub time: f32,
     pub countdown: f32,
     last_count: i32,
+    pub tuning: CarTuning,
     pub player: Racer,
     pub ai: Vec<Racer>,
     pub coins: Vec<Coin>,
@@ -143,6 +168,11 @@ pub struct Race {
 
 impl Race {
     pub fn new(track: Track) -> Self {
+        Self::with_tuning(track, CarTuning::default())
+    }
+
+    pub fn with_tuning(track: Track, tuning: CarTuning) -> Self {
+        let tuning = tuning.clamped();
         let length = track.length;
         let mut race = Self {
             track,
@@ -150,11 +180,12 @@ impl Race {
             time: 0.0,
             countdown: 3.0,
             last_count: 3,
+            tuning,
             player: Racer {
                 s: 0.0,
                 d: 0.0,
                 v: 0.0,
-                vmax: BASE_VMAX,
+                vmax: BASE_VMAX * tuning.speed,
                 color: 0,
                 lane_phase: 0.0,
                 lane_freq: 0.0,
@@ -412,7 +443,7 @@ impl Race {
         }
 
         if self.nitro_active {
-            let drain = 0.20 + 0.08 * self.nitro_stage as f32;
+            let drain = (0.20 + 0.08 * self.nitro_stage as f32) * (2.0 - self.tuning.nitro).clamp(0.35, 1.4);
             self.nitro -= dt * drain;
             self.nitro_timer -= dt;
             if self.nitro <= 0.0 || self.nitro_timer <= 0.0 {
@@ -433,31 +464,34 @@ impl Race {
         self.drift = can_drift;
 
         // longitudinal
+        let tun = self.tuning;
+        let base_vmax = BASE_VMAX * tun.speed;
+        let nitro_k = 1.0 + (tun.nitro - 1.0) * 0.45;
         let stage_vmax = match self.nitro_stage {
-            2 => NITRO_VMAX + 5.0,
-            3 => NITRO_VMAX + 10.0,
-            _ => NITRO_VMAX,
+            2 => NITRO_VMAX * tun.speed * nitro_k + 5.0,
+            3 => NITRO_VMAX * tun.speed * nitro_k + 10.0,
+            _ => NITRO_VMAX * tun.speed * nitro_k,
         };
         let vmax = if self.nitro_active {
             stage_vmax * if self.nitro_perfect { 1.02 } else { 1.0 }
         } else {
-            BASE_VMAX
+            base_vmax
         };
         if !self.airborne && input.brake && !self.drift {
-            self.player.v = (self.player.v - BRAKE_DECEL * dt).max(0.0);
+            self.player.v = (self.player.v - BRAKE_DECEL * tun.brake * dt).max(0.0);
         } else if self.drift {
             self.player.v = (self.player.v - DRIFT_DECEL * dt).max(0.0);
             self.nitro = (self.nitro + 0.08 * dt).min(1.0);
         } else if self.player.v < vmax && (!self.airborne || self.nitro_active) {
             let ratio = (self.player.v / vmax).clamp(0.0, 1.0);
-            let mut a = 13.0 * (1.0 - ratio).powf(0.55) + 1.2;
+            let mut a = (13.0 * (1.0 - ratio).powf(0.55) + 1.2) * tun.accel;
             if self.nitro_active {
                 let stage_a = match self.nitro_stage {
                     2 => 10.5,
                     3 => 13.0,
                     _ => 8.0,
                 };
-                a += stage_a * if self.nitro_perfect { 1.25 } else { 1.0 };
+                a += stage_a * tun.accel * if self.nitro_perfect { 1.25 } else { 1.0 };
             }
             self.player.v = (self.player.v + a * dt).min(vmax);
         } else if self.player.v > vmax {
@@ -468,9 +502,10 @@ impl Race {
         if !self.airborne {
             let speed_k = (self.player.v / 30.0).clamp(0.0, 1.0);
             let steer = if self.drift { self.steer_cur * 1.15 } else { self.steer_cur };
-            let drift_k = if self.drift { 1.35 } else { 1.0 };
+            let drift_k = if self.drift { 1.35 * (1.0 + (tun.handling - 1.0) * 0.5) } else { 1.0 };
             let target_vd = steer
-                * (8.6 + 3.2 * (self.player.v / BASE_VMAX).min(1.2))
+                * (8.6 + 3.2 * (self.player.v / base_vmax).min(1.2))
+                * tun.handling
                 * drift_k
                 * speed_k;
             let resp = if self.drift { 5.0 } else { 10.0 };
