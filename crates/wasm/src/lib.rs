@@ -119,3 +119,28 @@ pub fn map_shape_json(id: u32) -> String {
 pub fn set_lineup(a: u32, b: u32, c: u32, d: u32) {
     with_game(|g| g.set_lineup([a, b, c, d]), ());
 }
+
+#[wasm_bindgen]
+pub fn audio_json() -> String {
+    with_game(|g| g.audio_json(), "{}".to_string())
+}
+
+#[wasm_bindgen]
+pub fn audio_cue(id: &str) -> bool {
+    with_game(|g| g.audio_cue(id), false)
+}
+
+#[wasm_bindgen]
+pub fn set_settings(json: &str) -> String {
+    with_game(|g| g.set_settings(json), "{}".to_string())
+}
+
+#[wasm_bindgen]
+pub fn settings_json() -> String {
+    with_game(|g| g.settings_json(), "{}".to_string())
+}
+
+#[wasm_bindgen]
+pub fn plugins_json() -> String {
+    with_game(|g| g.plugins_json(), "[]".to_string())
+}

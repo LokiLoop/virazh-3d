@@ -1,0 +1,4 @@
+[package]
+name = "virazh-core"
+version.workspace = true
+edition.workspace = true

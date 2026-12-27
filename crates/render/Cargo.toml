@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 virazh-sim = { path = "../sim" }
+virazh-assets = { path = "../assets" }
 wgpu.workspace = true
 wasm-bindgen.workspace = true
 js-sys.workspace = true

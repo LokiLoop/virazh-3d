@@ -1,28 +1,12 @@
 //! Procedural low-poly geometry. Everything is built on the CPU; the static
 //! world becomes one vertex/index buffer, moving objects are merged each frame.
 
-use crate::props;
+pub use virazh_assets::Vertex;
+use virazh_assets::vprop as props;
 use glam::{Mat4, Vec3};
 use virazh_sim::theme::{Biome, Theme};
 use virazh_sim::track::ROAD_HALF;
 use virazh_sim::Track;
-
-/// Vertex shared by every pipeline.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Vertex {
-    pub pos: [f32; 3],
-    pub normal: [f32; 3],
-    pub color: [f32; 4],
-    /// uv.x == 1 marks "paintable" body panels; uv is otherwise free (road uses [x, s]).
-    pub uv: [f32; 2],
-    /// >= 0: lit with emissive blend. -1: road paint shader. -2: sea shader.
-    pub kind: f32,
-}
-
-impl Vertex {
-    pub const STRIDE: u64 = std::mem::size_of::<Vertex>() as u64;
-}
 
 pub const ROAD_KIND: f32 = -1.0;
 pub const SEA_KIND: f32 = -2.0;

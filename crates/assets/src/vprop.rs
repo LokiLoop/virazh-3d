@@ -3,15 +3,17 @@
 //! shader kinds: -9 PBR, -10 glass, -11 emissive; vertices with colour alpha
 //! below 0.5 are facade-tintable.
 
-use crate::mesh::Vertex;
+use crate::Vertex;
 use std::sync::Mutex;
 
+#[derive(Debug)]
 pub struct PropModel {
     pub name: String,
     pub verts: Vec<Vertex>,
     pub idx: Vec<u32>,
 }
 
+#[derive(Debug)]
 pub struct PropLib {
     pub models: Vec<PropModel>,
 }
@@ -123,4 +125,70 @@ pub fn with_model<R>(name: &str, f: impl FnOnce(&PropModel) -> R) -> Option<R> {
     let guard = LIB.lock().ok()?;
     let lib = guard.as_ref()?;
     lib.get(name).map(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack(models: &[(&str, Vec<(u16, [u8; 14])>, Vec<u16>)], ver: u32) -> Vec<u8> {
+        let mut d = b"VPRP".to_vec();
+        d.extend_from_slice(&ver.to_le_bytes());
+        d.extend_from_slice(&(models.len() as u32).to_le_bytes());
+        for (name, verts, idx) in models {
+            d.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            d.extend_from_slice(name.as_bytes());
+            d.extend_from_slice(&(verts.len() as u32).to_le_bytes());
+            d.extend_from_slice(&(idx.len() as u32).to_le_bytes());
+            for v in [-2.0f32, 0.0, 1.0] { d.extend_from_slice(&v.to_le_bytes()); }
+            for v in [4.0f32, 2.0, 3.0] { d.extend_from_slice(&v.to_le_bytes()); }
+            for (qx, rest) in verts {
+                d.extend_from_slice(&qx.to_le_bytes());
+                d.extend_from_slice(rest);
+            }
+            for i in idx { d.extend_from_slice(&i.to_le_bytes()); }
+        }
+        d
+    }
+
+    fn vtx(qx: u16) -> (u16, [u8; 14]) {
+        (qx, [0, 0, 0, 0, 0, 127, 0, 0, 255, 128, 255, 0, 0, 247])
+    }
+
+    #[test]
+    fn parses_pack() {
+        let data = pack(&[("tower", vec![vtx(0), vtx(65535), vtx(32768)], vec![0, 1, 2])], 2);
+        let lib = PropLib::parse(&data).unwrap();
+        assert_eq!(lib.models.len(), 1);
+        let m = lib.get("tower").unwrap();
+        assert_eq!(m.verts.len(), 3);
+        assert_eq!(m.idx, vec![0, 1, 2]);
+        assert!((m.verts[0].pos[0] + 2.0).abs() < 1e-4);
+        assert!((m.verts[1].pos[0] - 2.0).abs() < 1e-4);
+        assert!((m.verts[2].pos[0]).abs() < 1e-3);
+        assert_eq!(m.verts[0].color, [0.0, 1.0, 128.0 / 255.0, 1.0]);
+        assert_eq!(m.verts[0].uv, [0.0, 0.0]);
+        assert_eq!(m.verts[0].kind, -9.0);
+    }
+
+    #[test]
+    fn rejects_bad_packs() {
+        assert!(PropLib::parse(b"VPRP").is_err());
+        assert!(PropLib::parse(&pack(&[], 1)).unwrap_err().contains("version"));
+        assert!(PropLib::parse(&pack(&[("", vec![], vec![])], 2)).is_err());
+        let bad_idx = pack(&[("a", vec![vtx(0)], vec![1])], 2);
+        assert!(PropLib::parse(&bad_idx).unwrap_err().contains("out of range"));
+        let trunc = &pack(&[("a", vec![vtx(0), vtx(1), vtx(2)], vec![0, 1, 2])], 2)[..30];
+        assert!(PropLib::parse(trunc).is_err());
+    }
+
+    #[test]
+    fn installs_global_library() {
+        assert!(with_model("missing", |m| m.idx.len()).is_none());
+        let data = pack(&[("palm", vec![vtx(0), vtx(65535), vtx(1000)], vec![0, 1, 2])], 2);
+        assert_eq!(set_props(&data).unwrap(), 1);
+        assert_eq!(with_model("palm", |m| m.verts.len()), Some(3));
+        assert!(set_props(b"bad").is_err());
+        assert_eq!(with_model("palm", |m| m.verts.len()), Some(3));
+    }
 }

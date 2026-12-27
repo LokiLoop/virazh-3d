@@ -1,0 +1,28 @@
+{
+  "source": "Asphalt 8: Airborne (Gameloft) — user-provided APK/OBB",
+  "music": "music.mp3",
+  "cues": {
+    "countdown_3": "countdown_3.mp3",
+    "countdown_2": "countdown_2.mp3",
+    "countdown_1": "countdown_1.mp3",
+    "countdown_go": "countdown_go.mp3",
+    "coin": "coin.mp3",
+    "near_miss": "near_miss.mp3",
+    "sector": "sector.mp3",
+    "nitro_start": "nitro_start.mp3",
+    "nitro_perfect": "nitro_perfect.mp3",
+    "jump": "jump.mp3",
+    "car_land": "car_land.mp3",
+    "crash": "crash.mp3",
+    "respawn": "respawn.mp3",
+    "finish_1st": "finish_1st.mp3",
+    "finish_2nd": "finish_2nd.mp3",
+    "finish_3rd": "finish_3rd.mp3",
+    "finish_lose": "finish_lose.mp3",
+    "ui_click": "ui_click.mp3",
+    "ui_confirm": "ui_confirm.mp3",
+    "ui_deny": "ui_deny.mp3",
+    "ui_pause": "ui_pause.mp3",
+    "ui_play": "ui_play.mp3"
+  }
+}

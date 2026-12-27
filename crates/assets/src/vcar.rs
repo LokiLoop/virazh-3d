@@ -1,16 +1,18 @@
 //! Parser for the compact `.vcar` car model format produced by `scripts/build_cars.py`.
 
-use crate::mesh::Vertex;
+use crate::Vertex;
 use glam::Vec3;
 
 pub const PART_COUNT: usize = 6;
 
+#[derive(Debug)]
 pub struct CarPart {
     pub verts: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub pivot: Vec3,
 }
 
+#[derive(Debug)]
 pub struct CarData {
     pub parts: Vec<CarPart>,
 }
@@ -131,4 +133,86 @@ pub fn parse_vcar(data: &[u8]) -> Result<CarData, String> {
         parts.push(CarPart { verts, indices, pivot: h.pivot });
     }
     Ok(CarData { parts })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct W(Vec<u8>);
+    impl W {
+        fn u32(&mut self, v: u32) { self.0.extend_from_slice(&v.to_le_bytes()); }
+        fn i16(&mut self, v: i16) { self.0.extend_from_slice(&v.to_le_bytes()); }
+        fn u16(&mut self, v: u16) { self.0.extend_from_slice(&v.to_le_bytes()); }
+        fn u8(&mut self, v: u8) { self.0.push(v); }
+        fn i8(&mut self, v: i8) { self.0.push(v as u8); }
+        fn f32(&mut self, v: f32) { self.0.extend_from_slice(&v.to_le_bytes()); }
+    }
+
+    fn model(version: u32) -> Vec<u8> {
+        let mut w = W(b"VCAR".to_vec());
+        w.u32(version);
+        w.u32(PART_COUNT as u32);
+        for p in 0..PART_COUNT {
+            for v in [-1.0f32, 2.5, 0.5] { w.f32(v); }
+            for v in [1.0f32, 1.0, 2.0] { w.f32(v); }
+            for _ in 0..3 { w.f32(p as f32); }
+            w.u32(3);
+            w.u32(3);
+        }
+        for _ in 0..PART_COUNT {
+            for (i, q) in [(0i16, 0i16, 0i16), (16384, 0, 0), (0, 32767, -32768)].iter().enumerate() {
+                w.i16(q.0); w.i16(q.1); w.i16(q.2);
+                if version >= 2 { w.u8(100); w.u8(200); } else { w.u16(0); }
+                w.i8(0); w.i8(0); w.i8(127);
+                w.u8(if i == 0 { if version >= 2 { 8 } else { 2 } } else { 0 });
+                w.u16(0); w.u16(65535);
+                w.u8(255); w.u8(128); w.u8(0); w.u8(255);
+            }
+            for i in [0u16, 1, 2] { w.u16(i); }
+        }
+        w.0
+    }
+
+    #[test]
+    fn parses_v2() {
+        let d = parse_vcar(&model(2)).unwrap();
+        assert_eq!(d.parts.len(), PART_COUNT);
+        let p = &d.parts[2];
+        assert_eq!(p.verts.len(), 3);
+        assert_eq!(p.indices, vec![0, 1, 2]);
+        assert_eq!(p.pivot, Vec3::splat(2.0));
+        let v = &p.verts[0];
+        assert!((v.pos[0] + 1.0).abs() < 1e-5 && (v.pos[1] - 2.5).abs() < 1e-5);
+        assert!((v.color[0] - 1.0).abs() < 1e-6 && (v.color[3] - 1.0).abs() < 1e-6);
+        assert_eq!(v.uv, [0.0, 1.0]);
+        assert_eq!(v.kind.to_bits() & 0xf, 8);
+        assert_eq!((v.kind.to_bits() >> 4) & 0xff, 100);
+        assert_eq!((v.kind.to_bits() >> 12) & 0xff, 200);
+        // second vertex: qx = 0.5 => pos.x = -1 + 0.5 * half.x = -0.5
+        assert!((p.verts[1].pos[0] + 0.5).abs() < 1e-3);
+        assert_eq!(p.verts[1].normal, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn parses_v1() {
+        let d = parse_vcar(&model(1)).unwrap();
+        let v = &d.parts[0].verts[0];
+        assert!((v.kind - 0.85).abs() < 1e-6);
+        assert_eq!(v.color, [1.0, 128.0 / 255.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!(parse_vcar(b"nope").unwrap_err().contains("magic"));
+        assert!(parse_vcar(b"VCAR").unwrap_err().contains("truncated"));
+        let mut m = model(2);
+        m[4..8].copy_from_slice(&7u32.to_le_bytes());
+        assert!(parse_vcar(&m).unwrap_err().contains("version"));
+        let mut m = model(2);
+        m[8..12].copy_from_slice(&5u32.to_le_bytes());
+        assert!(parse_vcar(&m).unwrap_err().contains("part count"));
+        let short = &model(2)[..100];
+        assert!(parse_vcar(short).is_err());
+    }
 }

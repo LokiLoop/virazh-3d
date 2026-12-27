@@ -1,0 +1,9 @@
+[package]
+name = "virazh-plugins"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+virazh-core = { path = "../core" }
+virazh-audio = { path = "../audio" }
+virazh-sim = { path = "../sim" }
