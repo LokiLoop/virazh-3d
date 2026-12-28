@@ -350,6 +350,26 @@ fn resample_closed(src: &[P2], cum: &[f32], total: f32, count: usize) -> Vec<P2>
     out
 }
 
+/// Deterministic name palette for community seed tracks (pick by seed hash).
+const SEED_NAMES: [&str; 10] = [
+    "НЕОНОВЫЙ ХРЕБЕТ",
+    "ГОРОДСКАЯ ДУГА",
+    "ЗАКАТНЫЙ СЕРПАНТИН",
+    "ГРОЗОВОЙ ТРАКТ",
+    "ХРУСТАЛЬНЫЙ ПОВОРОТ",
+    "ПЕПЕЛЬНАЯ ПЕТЛЯ",
+    "ВОЛНОВОЙ КАНЬОН",
+    "ПОЛЯРНЫЙ ВИТОК",
+    "БАГРОВЫЙ ПЕРЕВАЛ",
+    "ЛАЗУРНАЯ ПЕТЛЯ",
+];
+const SEED_TAGLINES: [&str; 4] = [
+    "Сгенерирована по сиду сообщества",
+    "16 секторов: повороты, спуски и подъёмы",
+    "Уникальная петля — сид задаёт каждую дугу",
+    "Трасса сообщества, собранная из 16 секторов",
+];
+
 impl Track {
     pub fn map(id: usize) -> Self {
         let id = id % MAP_COUNT;
@@ -383,6 +403,59 @@ impl Track {
     /// Default sunset-coast circuit.
     pub fn coast() -> Self {
         Self::map(0)
+    }
+
+    /// Deterministic community track generated from a 32-bit seed (UGC seed tracks).
+    pub fn from_seed(seed: u32) -> Self {
+        let mut state = seed.wrapping_mul(0x9E37_79B1) ^ 0xA5A5_5A5A;
+        if state == 0 {
+            state = 0x1234_5678;
+        }
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let n = 16usize;
+        let k2 = 0.26 + next() * 0.22;
+        let k3 = 0.20 + next() * 0.20;
+        let k4 = 0.08 + next() * 0.14;
+        let (p2, p3, p4, rot) = (next() * TAU, next() * TAU, next() * TAU, next() * TAU);
+        let mut ctrl: Vec<P2> = Vec::with_capacity(n);
+        for i in 0..n {
+            let a = i as f32 / n as f32 * TAU + rot;
+            let jitter = 1.0 + (next() - 0.5) * 0.08;
+            let r = (1.35 + k2 * (2.0 * a + p2).sin() + k3 * (3.0 * a + p3).sin() + k4 * (4.0 * a + p4).sin()) * jitter;
+            ctrl.push((a.cos() * r.max(0.55), a.sin() * r.max(0.55)));
+        }
+        let length = 2250.0 + next() * 600.0;
+        let half_width = 7.0 + next() * 0.9;
+        let bank = 24.0 + next() * 9.0;
+        let (px, pz, tx, tz, curv) = build_path(&ctrl, length);
+        let periodic = |(a, f, p): (f32, f32, f32)| {
+            let k = (f * length / TAU).round().max(1.0);
+            (a, k * TAU / length, p)
+        };
+        let hill = periodic((1.5 + next() * 3.8, 1.0 / (80.0 + next() * 60.0), next() * TAU));
+        let hill2 = periodic((0.35 + next() * 1.1, 1.0 / (26.0 + next() * 20.0), next() * TAU));
+        let nh = seed.wrapping_mul(0x9E37_79B1) ^ 0x5F35_6A2C;
+        Self {
+            id: seed as usize,
+            name: SEED_NAMES[(nh >> 7) as usize % SEED_NAMES.len()],
+            tagline: SEED_TAGLINES[(nh >> 19) as usize % SEED_TAGLINES.len()],
+            length,
+            half_width,
+            theme: Theme::preset(seed as usize % MAP_COUNT),
+            px,
+            pz,
+            tx,
+            tz,
+            curv,
+            hill,
+            hill2,
+            bank,
+        }
     }
 
     fn at(&self, s: f32) -> (usize, usize, f32, f32) {
@@ -689,6 +762,47 @@ mod tests {
             let t = (0..MAP_COUNT).map(Track::map).find(|t| t.name == expected);
             assert!(t.is_some(), "missing track {expected}");
         }
+    }
+
+    #[test]
+    fn seed_tracks_are_deterministic_and_drivable() {
+        let mut shapes: Vec<Vec<(f32, f32)>> = Vec::new();
+        for seed in [1u32, 7, 42, 2026, 77777, 0xDEAD_BEEF] {
+            let a = Track::from_seed(seed);
+            let b = Track::from_seed(seed);
+            assert_eq!(a.length, b.length);
+            assert_eq!(a.px[10], b.px[10]);
+            assert_eq!(a.name, b.name);
+            assert!(!a.name.is_empty() && !a.tagline.is_empty());
+            assert!(a.length >= 2200.0 && a.length <= 2900.0);
+            let f0 = a.frame(0.0);
+            let fl = a.frame(a.length);
+            assert!((f0.pos - fl.pos).length() < 1e-2, "seed {seed} seam");
+            let mut min_r = f32::INFINITY;
+            for i in 0..300 {
+                let s = i as f32 / 300.0 * a.length;
+                let f = a.frame(s);
+                assert!((f.tangent.length() - 1.0).abs() < 1e-3);
+                assert!(f.bank.abs() <= 0.2201);
+                min_r = min_r.min(1.0 / f.curvature.abs().max(1e-6));
+            }
+            assert!(min_r > 11.0, "seed {seed} radius {min_r}");
+            let mut pts = Vec::new();
+            for i in 0..40 {
+                let p = a.center(i as f32 / 40.0 * a.length);
+                pts.push((p.x, p.z));
+            }
+            shapes.push(pts);
+        }
+        // Distinct seeds should not collapse to the same layout.
+        let mut distinct = 0;
+        for i in 1..shapes.len() {
+            let rms = (shapes[i].iter().zip(&shapes[0]).map(|(a, b)| (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sum::<f32>() / shapes[0].len() as f32).sqrt();
+            if rms > 8.0 {
+                distinct += 1;
+            }
+        }
+        assert!(distinct >= shapes.len() - 2, "seed tracks too similar ({distinct})");
     }
 
     #[test]

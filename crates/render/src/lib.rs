@@ -170,6 +170,7 @@ pub struct Renderer {
     shadow_center: Vec3,
     shadow_drawn: bool,
     shadow_ok: bool,
+    quality: u8,
     frame_no: u32,
     hdr: bool,
     static_vb: wgpu::Buffer,
@@ -926,6 +927,7 @@ impl Renderer {
             shadow_center: Vec3::ZERO,
             shadow_drawn: false,
             shadow_ok,
+            quality: 2,
             frame_no: 0,
             hdr,
             static_vb,
@@ -1017,6 +1019,11 @@ impl Renderer {
         let wheel_r = [data.wheel_radius(0), data.wheel_radius(1), data.wheel_radius(2), data.wheel_radius(3)];
         self.cars.push((id, CarGpu { parts, pivots, lift, wheel_r, bind_group }));
         Ok(())
+    }
+
+    /// 0 = low (shadows off), 1 = medium, 2 = high (shadows on).
+    pub fn set_quality(&mut self, q: u8) {
+        self.quality = q.min(2);
     }
 
     pub fn width(&self) -> u32 {
@@ -1124,8 +1131,9 @@ impl Renderer {
         let snap = 16.0f32;
         let sc = Vec3::new((cam_c.x / snap).round() * snap, 0.0, (cam_c.z / snap).round() * snap);
         self.frame_no = self.frame_no.wrapping_add(1);
+        let shadows_on = self.shadow_ok && self.quality > 0;
         let shadow_moved = !self.shadow_drawn || (sc - self.shadow_center).length_squared() > 0.01;
-        let shadow_refresh = self.shadow_ok && (shadow_moved || self.frame_no % 3 == 0);
+        let shadow_refresh = shadows_on && (shadow_moved || self.frame_no % 3 == 0);
         if shadow_refresh {
             let up_l = if sun.y.abs() > 0.95 { Vec3::Z } else { Vec3::Y };
             let lv = look_at_rh(sc + sun * 170.0, sc, up_l);
@@ -1135,7 +1143,7 @@ impl Renderer {
             self.shadow_drawn = true;
         }
         let shadow_par = [
-            if self.shadow_ok { 1.0 } else { 0.0 },
+            if shadows_on { 1.0 } else { 0.0 },
             1.0 / SHADOW_SIZE as f32,
             0.0015,
             0.86,

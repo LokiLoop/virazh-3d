@@ -12,7 +12,10 @@ import {
   wasmLoadProps,
   wasmMapsJson,
   wasmResize,
+  wasmSeedInfoJson,
+  wasmSetFx,
   wasmSetInput,
+  wasmSetQuality,
   wasmPluginsJson,
   wasmSettingsJson,
   type GameEvent,
@@ -32,9 +35,48 @@ import {
   uiCue,
 } from './audio';
 import { canvas, el, hide, show } from './dom';
+import { initHub, openHub, closeHub, refreshDailyChip } from './hub';
+import {
+  PASS_TIERS,
+  SHOP,
+  buildReplay,
+  buyItemWithCoins,
+  claimMission,
+  claimTier,
+  currentGhost,
+  dailyScope,
+  dailySeed,
+  dailyState,
+  decodeChallenge,
+  encodeChallenge,
+  importReplay,
+  missionProgress,
+  metricsSummary,
+  ownedItems,
+  parseLaunch,
+  parseReplay,
+  parseSeedInvite,
+  readCommunity,
+  readGhost,
+  readSeason,
+  readSettings,
+  resolveQuality,
+  seasonInfo,
+  seedInvite,
+  seedScope,
+  recordGhostSample,
+  startSession,
+  trackMetric,
+  weeklyScope,
+  weeklySeed,
+  weeklyState,
+  writeSettings,
+  type Settings,
+} from './meta';
 import { clearInputs, computeInput, initInput, tiltState } from './input';
 import {
   applyMap,
+  applySeedTrack,
   applyStoredPaints,
   applyStoredRims,
   buyOrSelect,
@@ -42,6 +84,7 @@ import {
   closeMaps,
   garageState,
   getCurrentMapId,
+  getCurrentSeed,
   getManifest,
   getMaps,
   initMaps,
@@ -66,14 +109,20 @@ import { readBook, tunedCar, type UpgradeKey } from './upgrades';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
   getLastHud,
+  getLastSummary,
   getSplitTimes,
   handleEscape,
   handleEvent,
+  hideOnboarding,
+  onboardingDone,
   pauseRace,
   resumeRace,
   setUi,
+  showOnboarding,
   startRace,
+  syncFxButtons,
   toMenu,
+  togglePhoto,
   updateHud,
 } from './ui';
 import './style.css';
@@ -84,7 +133,7 @@ function applyResize() {
   const rotated = document.body.classList.contains('force-land');
   const w = rotated ? window.innerHeight : window.innerWidth;
   const h = rotated ? window.innerWidth : window.innerHeight;
-  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let dpr = Math.min(window.devicePixelRatio || 1, 2) * resolveQuality(readSettings()).scale;
   const maxPixels = 2_600_000;
   const px = w * dpr * h * dpr;
   if (px > maxPixels) dpr *= Math.sqrt(maxPixels / px);
@@ -98,12 +147,104 @@ function applyResize() {
   syncMinimapSize();
 }
 
+// ---------- quality / accessibility settings ----------
+function applySettings() {
+  const s = readSettings();
+  document.body.classList.toggle('reduce-shake', s.reduceShake);
+  document.body.classList.toggle('reduce-flash', s.reduceFlash);
+  try {
+    wasmSetFx(s.reduceShake);
+    wasmSetQuality(resolveQuality(s).rust);
+  } catch (e) {
+    console.warn('settings wasm:', e);
+  }
+  applyResize();
+  syncFxButtons();
+}
+
+// ---------- race mode launchers ----------
+function finishUiToRace() {
+  if (state.hubOpen) closeHub(false);
+  if (state.onboarding) hideOnboarding();
+  if (state.photo) togglePhoto();
+}
+
+function startDaily() {
+  finishUiToRace();
+  const seed = dailySeed();
+  const info = applySeedTrack(seed);
+  state.raceMode = 'daily';
+  state.raceScope = dailyScope();
+  state.raceSeed = seed;
+  state.trackLength = info?.length ?? 0;
+  startRace();
+}
+
+function startWeekly() {
+  finishUiToRace();
+  const seed = weeklySeed();
+  const info = applySeedTrack(seed);
+  state.raceMode = 'weekly';
+  state.raceScope = weeklyScope();
+  state.raceSeed = seed;
+  state.trackLength = info?.length ?? 0;
+  startRace();
+}
+
+function startSeed(seed: number) {
+  finishUiToRace();
+  const s = seed >>> 0;
+  const info = applySeedTrack(s);
+  state.raceMode = 'seed';
+  state.raceScope = seedScope(s);
+  state.raceSeed = s;
+  state.trackLength = info?.length ?? 0;
+  startRace();
+}
+
+/** Accepts a challenge/seed code from URL, Telegram start_param or hub input. */
+function acceptChallenge(rawCode: string): { ok: boolean; kind: 'challenge' | 'seed' | null } {
+  const code = rawCode.trim();
+  const seed = parseSeedInvite(code);
+  if (seed !== null) {
+    startSeed(seed);
+    return { ok: true, kind: 'seed' };
+  }
+  const c = decodeChallenge(code);
+  if (!c) return { ok: false, kind: null };
+  finishUiToRace();
+  trackMetric('challengeOpens');
+  if (c.map >= 0 && c.map < getMaps().length) {
+    applyMap(c.map);
+    state.raceMode = 'challenge';
+    state.challenge = { code: c.code, map: c.map, seed: null, time: c.time, ghost: c.samples };
+    state.raceScope = 'challenge:' + c.code.slice(0, 60);
+    state.raceSeed = null;
+    state.trackLength = 0;
+  } else {
+    return { ok: false, kind: null };
+  }
+  startRace();
+  return { ok: true, kind: 'challenge' };
+}
+
 // ---------- main loop ----------
 let last = 0;
 let frames = 0;
 let fps = 0;
 let fpsAcc = 0;
 let fpsFrames = 0;
+const frameMs: number[] = [];
+function recordFrameMs(ms: number) {
+  if (!(ms > 0) || ms > 2000) return;
+  frameMs.push(ms);
+  if (frameMs.length > 400) frameMs.shift();
+}
+function framePercentile(p: number): number {
+  if (!frameMs.length) return 0;
+  const sorted = [...frameMs].sort((a, b) => a - b);
+  return +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))].toFixed(2);
+}
 
 function loop(now: number) {
   const dt = last ? now - last : 16.67;
@@ -112,6 +253,7 @@ function loop(now: number) {
   if (dt > 0 && dt < 500) {
     fpsAcc += dt;
     fpsFrames++;
+    recordFrameMs(dt);
     if (fpsAcc >= 500) {
       fps = (fpsFrames * 1000) / fpsAcc;
       fpsAcc = 0;
@@ -123,6 +265,7 @@ function loop(now: number) {
       computeInput();
       wasmFrame(dt);
       const hud = JSON.parse(wasmHudJson()) as Hud;
+      recordGhostSample(hud);
       updateHud(hud);
       const evs = JSON.parse(wasmEventsJson()) as GameEvent[];
       for (const ev of evs) handleEvent(ev, hud);
@@ -145,8 +288,11 @@ function fatal(e: unknown) {
 }
 
 function onBack() {
-  if (state.mapsOpen) closeMaps();
+  if (state.onboarding) hideOnboarding();
+  else if (state.hubOpen) closeHub();
+  else if (state.mapsOpen) closeMaps();
   else if (state.garageOpen) closeGarage();
+  else if (state.photo) togglePhoto();
   else if (state.ui === 'race') pauseRace();
   else if (state.ui === 'paused') resumeRace();
   else if (state.ui === 'finish') toMenu();
@@ -169,6 +315,12 @@ async function boot() {
   }
   await startGame(canvas);
   const t2 = performance.now();
+  startSession();
+  try {
+    applySettings();
+  } catch (e) {
+    console.warn('settings apply:', e);
+  }
   const loadText = document.querySelector<HTMLElement>('.loading-text');
   try {
     initMaps(JSON.parse(wasmMapsJson()) as MapInfo[]);
@@ -195,8 +347,51 @@ async function boot() {
     window.setTimeout(applyResize, 250);
   });
   window.visualViewport?.addEventListener('resize', applyResize);
+  window.addEventListener('virazh:settings', applySettings);
+  window.addEventListener('virazh:onboarding', () => {
+    if (state.ui === 'menu') showOnboarding();
+  });
+  window.addEventListener('virazh:shop-changed', () => {
+    syncMenuUi();
+  });
+  window.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if ((e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') && (state.ui === 'race' || state.ui === 'paused')) {
+      e.preventDefault();
+      togglePhoto();
+    }
+  });
+  initHub({
+    startDaily,
+    startWeekly,
+    startSeed,
+    startChallenge: (code) => {
+      const res = acceptChallenge(code);
+      if (!res.ok) trackMetric('challengeBad');
+    },
+    applySettings,
+    refreshMenu: () => {
+      syncMenuUi();
+      window.dispatchEvent(new CustomEvent('virazh:shop-changed'));
+    },
+    currentReplay: () => {
+      const s = getLastSummary();
+      const samples = currentGhost();
+      if (!s || samples.length < 2) return null;
+      return {
+        map: state.challenge?.map ?? (state.raceMode === 'sprint' ? getCurrentMapId() : 0),
+        seed: state.raceSeed,
+        time: s.time,
+        scope: s.scope,
+        mode: s.mode,
+        samples,
+      };
+    },
+  });
   hide(el.loading);
   setUi('menu');
+  refreshDailyChip();
   (window as unknown as Record<string, unknown>).__virazh = {
     ready: true,
     wasmMs: t1 - t0,
@@ -218,7 +413,15 @@ async function boot() {
     setInput: (steer: number, nitro: boolean, brake: boolean) => wasmSetInput(steer, nitro, brake),
     frame: (dt: number) => wasmFrame(dt),
     fastForward: (s: number) => wasmFastForward(s),
-    stats: () => ({ fps, frames, ui: state.ui, size: [canvas.width, canvas.height] }),
+    /** Test hook: feeds current HUD into the ghost recorder (same call the render loop makes). */
+    sampleGhost: () => {
+      try {
+        recordGhostSample(JSON.parse(wasmHudJson()) as Hud);
+      } catch {
+        /* ignore */
+      }
+    },
+    stats: () => ({ fps, frames, ui: state.ui, size: [canvas.width, canvas.height], frameP50: framePercentile(0.5), frameP95: framePercentile(0.95) }),
     best: (id?: number) => readBest(id ?? getCurrentMapId()),
     splits: () => getSplitTimes(),
     maps: () => getMaps(),
@@ -249,6 +452,71 @@ async function boot() {
     uiCue,
     plugins: () => JSON.parse(wasmPluginsJson()),
     settings: () => JSON.parse(wasmSettingsJson()),
+    // ---- P0-P3: modes, meta, settings, share, photo ----
+    startDaily,
+    startWeekly,
+    startSeed,
+    acceptChallenge,
+    challenge: (code: string) => acceptChallenge(code),
+    launch: (search?: string, startParam?: string) =>
+      parseLaunch(search ?? location.search, startParam ?? tgStartParam()),
+    daily: () => ({ seed: dailySeed(), state: dailyState(), scope: dailyScope() }),
+    weekly: () => ({ seed: weeklySeed(), state: weeklyState(), scope: weeklyScope() }),
+    seedInfo: (seed?: number) => {
+      try {
+        return JSON.parse(wasmSeedInfoJson((seed ?? getCurrentSeed()) >>> 0));
+      } catch {
+        return { id: seed ?? getCurrentSeed(), name: 'Трасса сообщества', length: 0, biome: '', accent: '#2de2ff' };
+      }
+    },
+    currentSeed: getCurrentSeed,
+    ghost: (scope?: string) => readGhost(scope ?? state.raceScope),
+    share: () => {
+      const s = getLastSummary();
+      if (s) openHub('share', s);
+      return !!s;
+    },
+    openHub: (kind: string) => openHub(kind as Parameters<typeof openHub>[0], getLastSummary() ?? undefined),
+    closeHub,
+    metrics: () => metricsSummary(),
+    options: () => readSettings(),
+    setSetting: (patch: Partial<Settings>) => {
+      writeSettings({ ...readSettings(), ...patch });
+      applySettings();
+      return readSettings();
+    },
+    missions: () => missionProgress(),
+    missionClaim: (id: string) => claimMission(id),
+    season: () => ({ info: seasonInfo(), state: readSeason(), tiers: PASS_TIERS }),
+    tierClaim: (tier: number) => claimTier(tier),
+    shop: () => ({ coins: readCoins(), owned: ownedItems(), items: SHOP }),
+    buyItem: (id: string) => {
+      const ok = buyItemWithCoins(id);
+      if (ok) {
+        syncMenuUi();
+        window.dispatchEvent(new CustomEvent('virazh:shop-changed'));
+      }
+      return ok;
+    },
+    photo: () => togglePhoto(),
+    isPhoto: () => state.photo,
+    summary: () => getLastSummary(),
+    replay: () => ({ summary: getLastSummary(), ghost: currentGhost() }),
+    onboard: () => showOnboarding(),
+    onboardingDone: () => onboardingDone(),
+    hideOnboarding,
+    closingHub: () => closeHub(),
+    seedInvite,
+    codec: {
+      encode: encodeChallenge,
+      decode: decodeChallenge,
+      parseSeedInvite,
+      parseLaunch,
+      buildReplay,
+      parseReplay,
+      importReplay,
+    },
+    community: () => readCommunity(),
     // ---- hub / garage / player ----
     coins: () => readCoins(),
     grantCoins: (n: number) => {
@@ -282,10 +550,28 @@ async function boot() {
     playerPrev,
     playerSeek,
   };
+  // Launch routing: deep link / Telegram startapp -> challenge or seed; daily/weekly flags.
+  try {
+    const launch = parseLaunch(location.search, tgStartParam());
+    if (launch.challenge) {
+      const res = acceptChallenge(launch.challenge.code);
+      if (!res.ok) showOnboarding();
+    } else if (launch.seed !== null) startSeed(launch.seed);
+    else if (launch.daily) startDaily();
+    else if (launch.weekly) startWeekly();
+    else if (!onboardingDone()) showOnboarding();
+  } catch (e) {
+    console.warn('launch routing:', e);
+  }
   requestAnimationFrame((t) => {
     last = t;
     requestAnimationFrame(loop);
   });
+}
+
+function tgStartParam(): string {
+  const wa = tg as unknown as { initDataUnsafe?: { start_param?: string } } | undefined;
+  return wa?.initDataUnsafe?.start_param ?? '';
 }
 
 setupTelegram({

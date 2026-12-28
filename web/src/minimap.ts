@@ -1,18 +1,31 @@
 // Heading-up Forza-style minimap rendered on a 2D canvas.
 
-import { wasmMapShapeJson, type Hud, type MapShape } from './api';
+import { wasmMapShapeJson, wasmTrackShapeJson, type Hud, type MapShape } from './api';
 import { el } from './dom';
 
 let mapShape: MapShape | null = null;
 const mmCtx = el.minimap.getContext('2d');
 
+function acceptShape(shape: MapShape | null) {
+  mapShape = shape && shape.length > 0 && Array.isArray(shape.pts) && shape.pts.length >= 6 ? shape : null;
+}
+
 export function loadMapShape(id: number) {
   try {
-    const shape = JSON.parse(wasmMapShapeJson(id)) as MapShape;
-    mapShape = shape && shape.length > 0 && Array.isArray(shape.pts) && shape.pts.length >= 6 ? shape : null;
+    acceptShape(JSON.parse(wasmMapShapeJson(id)) as MapShape);
   } catch (e) {
     console.warn('map shape unavailable:', e);
-    mapShape = null;
+    acceptShape(null);
+  }
+}
+
+/** Reloads minimap geometry for the currently active track (built-in or seed). */
+export function loadCurrentShape() {
+  try {
+    acceptShape(JSON.parse(wasmTrackShapeJson()) as MapShape);
+  } catch (e) {
+    console.warn('track shape unavailable:', e);
+    acceptShape(null);
   }
 }
 

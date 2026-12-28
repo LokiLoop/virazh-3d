@@ -1,6 +1,6 @@
 // Cosmetic body paints: per-car selection, persisted in localStorage, pushed into the wasm shader.
 
-export type PaintDef = { id: string; name: string; hex: string | null };
+export type PaintDef = { id: string; name: string; hex: string | null; premium?: boolean };
 export type PaintBook = Record<string, string>;
 
 export const PAINTS: PaintDef[] = [
@@ -14,6 +14,9 @@ export const PAINTS: PaintDef[] = [
   { id: 'crimson', name: 'КАРМИН', hex: '#e0243a' },
   { id: 'lime', name: 'ЛАЙМ', hex: '#9dff3c' },
   { id: 'midnight', name: 'ПОЛНОЧЬ', hex: '#141a2e' },
+  { id: 'aurora', name: 'АВРОРА', hex: '#59ffb4', premium: true },
+  { id: 'chrome', name: 'ХРОМ', hex: '#dfe7f5', premium: true },
+  { id: 'plasma', name: 'ПЛАЗМА', hex: '#ff4fd8', premium: true },
 ];
 
 const BOOK_KEY = 'virazh3d.paints';

@@ -55,6 +55,13 @@ pub struct Game {
     sprites: Vec<Sprite>,
     bursts: Vec<(EventKind, f32)>,
     plugins: PluginHost,
+    /// Brief simulation freeze for impact feel (seconds).
+    hitstop: f32,
+    /// Best-lap / challenge ghost samples: [t, s, d, heading].
+    ghost: Vec<[f32; 4]>,
+    reduce_shake: bool,
+    neon: [[f32; 4]; 64],
+    neon_tpl: Mesh,
 }
 
 fn showroom_s(track: &Track) -> f32 {
@@ -80,6 +87,33 @@ fn flame_template() -> Mesh {
         }
     }
     m
+}
+
+fn neon_template() -> Mesh {
+    let mut m = Mesh::new();
+    let n = Vec3::Y;
+    let col = [1.0, 1.0, 1.0, 1.0];
+    let (x, z) = (1.28f32, 2.35f32);
+    let p = |sx: f32, sz: f32| Vec3::new(sx * x, 0.0, sz * z);
+    for (a, b) in [((-1.0, -1.0), (-1.0, 1.0)), ((-1.0, 1.0), (1.0, 1.0)), ((1.0, 1.0), (1.0, -1.0)), ((1.0, -1.0), (-1.0, -1.0))] {
+        m.tri(p(a.0, a.1), p(b.0, b.1), p(b.0 * 0.55, b.1 * 0.55), n, col, 1.0, false);
+        m.tri(p(a.0, a.1), p(b.0 * 0.55, b.1 * 0.55), p(a.0 * 0.55, a.1 * 0.55), n, col, 1.0, false);
+    }
+    m
+}
+
+fn sample_ghost(ghost: &[[f32; 4]], t: f32) -> Option<(f32, f32, f32)> {
+    if ghost.len() < 2 || t < ghost[0][0] || t > ghost[ghost.len() - 1][0] {
+        return None;
+    }
+    let i = ghost.partition_point(|p| p[0] <= t);
+    if i == 0 || i >= ghost.len() {
+        return None;
+    }
+    let a = ghost[i - 1];
+    let b = ghost[i];
+    let u = ((t - a[0]) / (b[0] - a[0]).max(1e-4)).clamp(0.0, 1.0);
+    Some((a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u))
 }
 
 impl Game {
@@ -124,6 +158,11 @@ impl Game {
             sprites: Vec::new(),
             bursts: Vec::new(),
             plugins: PluginHost::new(),
+            hitstop: 0.0,
+            ghost: Vec::new(),
+            reduce_shake: false,
+            neon: [[0.0; 4]; 64],
+            neon_tpl: neon_template(),
         }
     }
 
@@ -134,6 +173,28 @@ impl Game {
         self.renderer.set_theme(track.theme);
         self.track = track;
         self.to_menu();
+    }
+
+    /// Selects a deterministic community seed track and rebuilds the world/theme.
+    pub fn select_seed_track(&mut self, seed: u32) {
+        let track = Track::from_seed(seed);
+        let world = mesh::build_world(&track);
+        self.renderer.set_world(&world, track.length);
+        self.renderer.set_theme(track.theme);
+        self.track = track;
+        self.to_menu();
+    }
+
+    pub fn seed_info_json(seed: u32) -> String {
+        let t = Track::from_seed(seed);
+        format!(
+            "{{\"id\":{seed},\"name\":\"{}\",\"tagline\":\"{}\",\"length\":{:.0},\"biome\":\"{}\",\"accent\":\"{}\"}}",
+            t.name,
+            t.tagline,
+            t.length,
+            t.theme.biome.key(),
+            t.theme.accent_hex
+        )
     }
 
     pub fn maps_json() -> String {
@@ -179,6 +240,35 @@ impl Game {
         }
     }
 
+    /// Sets an underbody neon glow (linear rgb + strength; a <= 0 turns it off).
+    pub fn set_neon(&mut self, id: u32, r: f32, g: f32, b: f32, a: f32) {
+        if let Some(p) = self.neon.get_mut(id as usize) {
+            *p = [r.max(0.0), g.max(0.0), b.max(0.0), a.clamp(0.0, 1.0)];
+        }
+    }
+
+    pub fn set_fx(&mut self, reduce_shake: bool) {
+        self.reduce_shake = reduce_shake;
+        if reduce_shake {
+            self.shake = 0.0;
+        }
+    }
+
+    pub fn set_quality(&mut self, q: u8) {
+        self.renderer.set_quality(q);
+    }
+
+    /// Ghost replay samples as a flat [t, s, d, heading] array; empty clears the ghost.
+    pub fn set_ghost(&mut self, flat: &[f32]) {
+        self.ghost.clear();
+        for c in flat.chunks_exact(4) {
+            if c.iter().all(|v| v.is_finite()) && c[0] >= 0.0 {
+                self.ghost.push([c[0], c[1], c[2], c[3]]);
+            }
+        }
+        self.ghost.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+    }
+
     /// Enables the 3D showroom for `car_id` (or leaves it with a negative id).
     pub fn set_showroom(&mut self, car_id: i32) {
         if car_id >= 0 {
@@ -220,6 +310,7 @@ impl Game {
         self.acc = 0.0;
         self.cam_ready = false;
         self.shake = 0.0;
+        self.hitstop = 0.0;
         self.last_ok = [false; 4];
         self.input = Input::default();
         self.fx.clear();
@@ -232,6 +323,7 @@ impl Game {
         self.race = None;
         self.cam_ready = false;
         self.shake = 0.0;
+        self.hitstop = 0.0;
         self.time = 0.0;
         self.attract_t = 0.0;
         self.events.clear();
@@ -281,6 +373,7 @@ impl Game {
             EventKind::NitroPerfect => ("nitro_perfect", 0.35),
             EventKind::NitroEnd => ("nitro_end", 0.0),
             EventKind::Takedown => ("takedown", 0.4),
+            EventKind::Scrape => ("scrape", 0.14),
             EventKind::Crash => ("crash", 0.3 + (value / 15.0).clamp(0.0, 1.0) * 0.6),
             EventKind::WrongWay => ("wrong_way", 0.0),
             EventKind::Respawn => ("respawn", 0.35),
@@ -293,8 +386,18 @@ impl Game {
             self.screens.finish();
         }
         self.plugins.on_event(kind, value);
-        if shake > 0.0 {
+        if !self.reduce_shake && shake > 0.0 {
             self.shake = (self.shake + shake).min(1.2);
+        }
+        // Hit-stop: brief sim freeze on heavy impacts so hits land with weight.
+        let hs = match kind {
+            EventKind::Takedown => 0.055,
+            EventKind::Crash => 0.045,
+            EventKind::NitroPerfect => 0.018,
+            _ => 0.0,
+        };
+        if hs > 0.0 && self.screens.in_race() && !self.screens.paused() {
+            self.hitstop = self.hitstop.max(hs);
         }
         match kind {
             EventKind::Takedown
@@ -335,7 +438,13 @@ impl Game {
             }
             self.update_attract_camera(dt);
         } else if self.screens.in_race() && !self.screens.paused() {
-            self.acc = (self.acc + dt).min(0.25);
+            let mut sim_dt = dt;
+            if self.hitstop > 0.0 {
+                let held = sim_dt.min(self.hitstop);
+                self.hitstop -= held;
+                sim_dt -= held;
+            }
+            self.acc = (self.acc + sim_dt).min(0.25);
             if let Some(mut race) = self.race.take() {
                 while self.acc >= STEP {
                     race.step(STEP, self.input);
@@ -387,8 +496,16 @@ impl Game {
     pub fn fast_forward(&mut self, seconds: f32) {
         let mut left = seconds.max(0.0);
         while left > 0.0 {
-            let dt = left.min(1.0 / 60.0);
+            let mut dt = left.min(1.0 / 60.0);
             left -= dt;
+            if self.hitstop > 0.0 {
+                let held = dt.min(self.hitstop);
+                self.hitstop -= held;
+                dt -= held;
+            }
+            if dt <= 0.0 {
+                continue;
+            }
             self.time += dt;
             self.shake = (self.shake - dt * 1.9).max(0.0);
             if self.screens.menu() {
@@ -577,7 +694,7 @@ impl Game {
         self.cam.aspect = self.renderer.aspect();
 
         // camera shake
-        if self.shake > 0.001 {
+        if self.shake > 0.001 && !self.reduce_shake {
             let t = self.time;
             let a = self.shake * self.shake;
             let off = Vec3::new(
@@ -607,6 +724,11 @@ impl Game {
         } else {
             let col = CAR_COLORS[slot];
             self.dyn_mesh.append(&self.car_tpl, &model, Some(col));
+        }
+        let nc = self.neon.get(car_id as usize).copied().unwrap_or([0.0; 4]);
+        if nc[3] > 0.01 {
+            let nm = Mat4::from_translation(Vec3::new(0.0, 0.035, 0.0)) * model;
+            self.dyn_mesh.append(&self.neon_tpl, &nm, Some([nc[0], nc[1], nc[2], 1.0]));
         }
         if flame > 0.02 {
             let flick = 0.85 + 0.15 * (self.time * 43.0 + slot as f32).sin();
@@ -675,10 +797,39 @@ impl Game {
                             self.append_car(p.s, p.d, 0.0, yaw, 0.0, roll, 0, flame, p.v, dt, race.steer_cur);
                         }
                     }
+                    if race.phase == Phase::Racing && !self.ghost.is_empty() {
+                        if let Some((gs, gd, gh)) = sample_ghost(&self.ghost, race.time) {
+                            let loop_len = race.track.length;
+                            let f = self.track.frame(gs.rem_euclid(loop_len));
+                            let (gr, gu, gfw) = rotated_basis(f.right, f.up, f.tangent, gh, 0.0, 0.0);
+                            let gpos = self.track.point(gs, gd) + f.up * (ROAD_SURFACE_LIFT + 0.012);
+                            let gmodel = basis_matrix(gpos, gr, gu, gfw);
+                            self.dyn_mesh.append(&self.car_tpl, &gmodel, Some([0.35, 0.92, 1.0, 1.0]));
+                        }
+                    }
                     self.race = Some(race);
                 }
             }
         }
+    }
+
+    fn ghost_delta(&self, race: &Race) -> Option<f32> {
+        if self.ghost.len() < 2 || race.player.s < 1.0 || race.phase == Phase::Countdown {
+            return None;
+        }
+        let target = race.player.s;
+        for w in self.ghost.windows(2) {
+            if w[0][1] <= target && w[1][1] >= target && w[1][1] > w[0][1] {
+                let u = (target - w[0][1]) / (w[1][1] - w[0][1]);
+                let tg = w[0][0] + (w[1][0] - w[0][0]) * u;
+                return Some(race.time - tg);
+            }
+        }
+        let last = self.ghost[self.ghost.len() - 1];
+        if target > last[1] {
+            return Some(race.time - last[0]);
+        }
+        None
     }
 
     pub fn hud_json(&self) -> String {
@@ -694,8 +845,9 @@ impl Game {
                     .iter()
                     .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
                     .collect();
+                let ghost_delta = self.ghost_delta(race);
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{}}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -721,6 +873,15 @@ impl Game {
                     race.player.d,
                     race.heading,
                     rivals.join(","),
+                    !self.ghost.is_empty(),
+                    ghost_delta.unwrap_or(0.0),
+                    race.scraping(),
+                    self.hitstop,
+                    race.drift_time,
+                    race.drift_total,
+                    race.drift_best,
+                    race.perfect_nitros,
+                    race.knockdowns,
                 )
             }
             _ => "{\"scene\":\"menu\"}".to_string(),
@@ -728,8 +889,7 @@ impl Game {
     }
 
     /// Minimap geometry for a track: closed centreline polyline plus metadata.
-    pub fn map_shape_json(id: usize) -> String {
-        let track = Track::map(id);
+    fn shape_json(track: &Track) -> String {
         let n = 256usize;
         let mut out = format!(
             "{{\"id\":{},\"length\":{:.1},\"half\":{:.2},\"pts\":[",
@@ -744,6 +904,15 @@ impl Game {
         }
         out.push_str("]}");
         out
+    }
+
+    pub fn map_shape_json(id: usize) -> String {
+        Self::shape_json(&Track::map(id))
+    }
+
+    /// Minimap geometry of the currently selected track (built-in or seed).
+    pub fn track_shape_json(&self) -> String {
+        Self::shape_json(&self.track)
     }
 
     pub fn dbg_json(&self) -> String {

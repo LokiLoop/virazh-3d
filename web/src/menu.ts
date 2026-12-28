@@ -2,8 +2,11 @@
 
 import {
   wasmLoadCar,
+  wasmSeedInfoJson,
   wasmSelectMap,
+  wasmSelectSeedTrack,
   wasmSetLineup,
+  wasmSetNeon,
   wasmSetPaint,
   wasmSetRim,
   wasmSetShowroom,
@@ -13,11 +16,24 @@ import {
   type CarManifest,
   type CarStats,
   type MapInfo,
+  type SeedInfo,
 } from './api';
 import { uiCue } from './audio';
 import { el, fmtTime, hide, setText, show } from './dom';
-import { loadMapShape } from './minimap';
-import { PAINTS, paintOf, paintRgb, readPaints, setPaint } from './paint';
+import { loadCurrentShape, loadMapShape } from './minimap';
+import {
+  SHOP,
+  cacheSeedInfo,
+  mapScope,
+  neonOf,
+  ownsItem,
+  readNeon,
+  seedInfo,
+  seedScope,
+  setNeon,
+  type ShopItem,
+} from './meta';
+import { linearRgb, PAINTS, paintOf, paintRgb, readPaints, setPaint } from './paint';
 import { RIMS, readRims, rimOf, rimRgb, setRim } from './rims';
 import { state } from './state';
 import {
@@ -74,6 +90,12 @@ export function tourStats() {
 }
 
 export function renderBest() {
+  if (state.raceSeed !== null) {
+    const g = seedInfo(state.raceSeed);
+    el.menuBest.classList.remove('hidden');
+    el.menuBest.innerHTML = `<span>ТРАССА СООБЩЕСТВА <b>#${state.raceSeed}</b></span><span>${g ? `${Math.round(g.length)} М` : ''}</span><span>МОНЕТЫ <b>${readCoins()}</b></span>`;
+    return;
+  }
   const b = readBest(currentMapId);
   if (!b) {
     el.menuBest.classList.add('hidden');
@@ -84,6 +106,18 @@ export function renderBest() {
 }
 
 function renderMapButton() {
+  if (state.raceSeed !== null) {
+    const info = seedInfo(state.raceSeed);
+    const length = info?.length ?? state.trackLength;
+    setText(el.mapName, info?.name ?? 'Трасса сообщества');
+    setText(el.mapMeta, length ? `${Math.round(length)} М` : 'SEED');
+    if (el.mapStage) setText(el.mapStage, 'SEED');
+    const accent = info?.accent ?? '#2de2ff';
+    el.btnMaps.style.setProperty('--map-accent', accent);
+    el.btnTrack.style.setProperty('--map-accent', accent);
+    document.documentElement.style.setProperty('--map-accent', accent);
+    return;
+  }
   const m = mapInfo(currentMapId) ?? maps[0];
   if (!m) return;
   setText(el.mapName, m.name);
@@ -92,6 +126,31 @@ function renderMapButton() {
   el.btnMaps.style.setProperty('--map-accent', m.accent);
   el.btnTrack.style.setProperty('--map-accent', m.accent);
   document.documentElement.style.setProperty('--map-accent', m.accent);
+}
+
+let currentSeed = 0;
+export const getCurrentSeed = () => currentSeed;
+
+/** Selects a deterministic seed track and resets the active race scope to it. */
+export function applySeedTrack(seed: number): SeedInfo | null {
+  const s = seed >>> 0;
+  wasmSelectSeedTrack(s);
+  let info: SeedInfo | null = null;
+  try {
+    info = JSON.parse(wasmSeedInfoJson(s)) as SeedInfo;
+    cacheSeedInfo(info);
+  } catch (e) {
+    console.warn('seed info unavailable:', e);
+  }
+  currentSeed = s;
+  state.raceSeed = s;
+  state.raceScope = seedScope(s);
+  if (state.raceMode !== 'daily' && state.raceMode !== 'weekly') state.raceMode = 'seed';
+  state.trackLength = info?.length ?? 0;
+  loadCurrentShape();
+  renderMapButton();
+  renderBest();
+  return info;
 }
 
 function renderMaps() {
@@ -147,6 +206,11 @@ export function applyMap(id: number, announce = false) {
   const m = mapInfo(id) ?? maps[0];
   if (!m) return;
   currentMapId = m.id;
+  currentSeed = 0;
+  state.raceSeed = null;
+  state.raceMode = 'sprint';
+  state.raceScope = mapScope(m.id);
+  state.challenge = null;
   saveMap(m.id);
   wasmSelectMap(m.id);
   loadMapShape(m.id);
@@ -252,7 +316,7 @@ let modelsBaseId = '';
 let garageReturnFocus: HTMLElement | null = null;
 let lineupCancel = 0;
 let showroomKey = -1;
-type GarageTab = 'performance' | 'nitro' | 'tuning' | 'paint' | 'rims' | 'body';
+type GarageTab = 'performance' | 'nitro' | 'tuning' | 'paint' | 'rims' | 'neon';
 let activeTab: GarageTab = 'performance';
 
 export const selectedCarKey = () => selectedKey;
@@ -324,10 +388,46 @@ export function applyStoredPaints() {
 }
 
 function choosePaint(id: string) {
+  const def = PAINTS.find((p) => p.id === id);
+  if (def?.premium && !ownsItem('paint:' + id)) {
+    uiCue('deny');
+    window.dispatchEvent(new CustomEvent('virazh:open-shop', { detail: { item: 'paint:' + id } }));
+    return;
+  }
   setPaint(previewKey, id);
   pushPaint(previewKey, id);
   uiCue(id === 'stock' ? 'click' : 'confirm');
   renderPaints();
+}
+
+function neonItem(id: string): ShopItem | undefined {
+  return SHOP.find((s) => s.kind === 'neon' && s.id === id);
+}
+
+function pushNeon(key: number, id: string) {
+  const item = neonItem(id);
+  const rgb = item ? linearRgb(item.hex) : null;
+  if (rgb) wasmSetNeon(key, rgb[0], rgb[1], rgb[2], 0.85);
+  else wasmSetNeon(key, 0, 0, 0, 0);
+}
+
+export function applyStoredNeon() {
+  for (const [k, id] of Object.entries(readNeon())) {
+    const key = Number(k);
+    if (Number.isFinite(key)) pushNeon(key, id);
+  }
+}
+
+function chooseNeon(id: string) {
+  if (id !== 'neon:none' && !ownsItem(id)) {
+    uiCue('deny');
+    window.dispatchEvent(new CustomEvent('virazh:open-shop', { detail: { item: id } }));
+    return;
+  }
+  setNeon(previewKey, id);
+  pushNeon(previewKey, id);
+  uiCue(id === 'neon:none' ? 'click' : 'confirm');
+  renderNeon();
 }
 
 function pushRim(key: number, id: string) {
@@ -368,9 +468,7 @@ const paneOf: Record<UpgradeKey, GarageTab> = {
   nitro: 'nitro',
   brake: 'tuning',
 };
-const COSMETIC_PANES: { tab: GarageTab; title: string; note: string; swatches?: string[] }[] = [
-  { tab: 'body', title: 'BODY KITS', note: 'Обвесы, спойлеры и неон-подсветка — скоро.', swatches: ['#ff2d95', '#2de2ff', '#ffd44d'] },
-];
+const COSMETIC_PANES: { tab: GarageTab; title: string; note: string; swatches?: string[] }[] = [];
 
 function buildUpgradeUi() {
   if (el.garagePanes) {
@@ -421,6 +519,29 @@ function buildUpgradeUi() {
         });
       });
     }
+    const neonPane = el.garagePanes.querySelector<HTMLElement>('[data-pane="neon"]');
+    if (neonPane && !neonPane.dataset.built) {
+      neonPane.dataset.built = '1';
+      const neons = SHOP.filter((x) => x.kind === 'neon');
+      neonPane.innerHTML =
+        `<div class="paint-note"><b>НЕОН-ПОДСВЕТКА</b><span>Цветное свечение под днищем в шоуруме и на трассе</span></div>` +
+        `<div class="paint-grid" role="group" aria-label="Неон">` +
+        `<button class="paint-btn neon-btn" type="button" data-neon="neon:none" aria-pressed="false" title="Выкл"><i class="stock" aria-hidden="true"></i><span>ВЫКЛ</span></button>` +
+        neons
+          .map(
+            (n) =>
+              `<button class="paint-btn neon-btn" type="button" data-neon="${n.id}" aria-pressed="false" title="${n.name}">` +
+              `<i style="--sw:${n.hex}; box-shadow:0 0 10px -2px ${n.hex}" aria-hidden="true"></i><span>${n.name.replace('НЕОН ', '')}</span></button>`,
+          )
+          .join('') +
+        `</div><p class="neon-note">Неон — только косметика. Открывается в ШОПЕ за монеты или Telegram Stars.</p>`;
+      neonPane.querySelectorAll<HTMLButtonElement>('.neon-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.neon;
+          if (id) chooseNeon(id);
+        });
+      });
+    }
     for (const c of COSMETIC_PANES) {
       const pane = el.garagePanes.querySelector<HTMLElement>(`[data-pane="${c.tab}"]`);
       if (!pane || pane.dataset.built) continue;
@@ -460,6 +581,7 @@ function buildUpgradeUi() {
   renderTab();
   renderPaints();
   renderRims();
+  renderNeon();
 }
 
 function renderTab() {
@@ -506,7 +628,26 @@ function renderPaints() {
   if (!pane) return;
   const cur = paintOf(previewKey);
   pane.querySelectorAll<HTMLButtonElement>('.paint-btn').forEach((btn) => {
-    const on = btn.dataset.paint === cur;
+    const id = btn.dataset.paint ?? '';
+    const def = PAINTS.find((p) => p.id === id);
+    const locked = !!def?.premium && !ownsItem('paint:' + id);
+    btn.classList.toggle('locked', locked);
+    const on = id === cur;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = locked ? `${def?.name ?? id} — открой в ШОПЕ` : def?.name ?? id;
+  });
+}
+
+function renderNeon() {
+  const pane = el.garagePanes?.querySelector<HTMLElement>('[data-pane="neon"]');
+  if (!pane) return;
+  const cur = neonOf(previewKey);
+  pane.querySelectorAll<HTMLButtonElement>('.neon-btn').forEach((btn) => {
+    const id = btn.dataset.neon ?? '';
+    const locked = id !== 'neon:none' && !ownsItem(id);
+    btn.classList.toggle('locked', locked);
+    const on = id === cur;
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', String(on));
   });
@@ -749,6 +890,7 @@ function updateGarage() {
     renderUpgrades(sel);
     renderPaints();
     renderRims();
+    renderNeon();
     const act = actionState(sel);
     el.garageAction.textContent = act.label;
     el.garageAction.disabled = act.disabled;
@@ -978,6 +1120,7 @@ export async function loadCars(): Promise<number> {
   applySelectedTuning();
   applyStoredPaints();
   applyStoredRims();
+  applyStoredNeon();
   renderSelectedCar();
   renderCoins();
   updateGarage();
@@ -997,3 +1140,11 @@ export function syncMenuUi() {
 }
 
 export { openMaps, closeMaps, selectCar, buyOrSelect };
+export { renderNeon, pushNeon };
+
+window.addEventListener('virazh:shop-changed', () => {
+  renderPaints();
+  renderNeon();
+  applyStoredNeon();
+  renderSelectedCar();
+});

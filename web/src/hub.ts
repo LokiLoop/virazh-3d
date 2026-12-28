@@ -1,0 +1,769 @@
+// Hub overlays: daily track, weekly tournament, season pass + missions, cosmetic shop,
+// community seed tracks / challenge accept / replays, settings and share flow.
+
+import { wasmSeedInfoJson, type SeedInfo } from './api';
+import { uiCue } from './audio';
+import { el, fmtTime, hide, show } from './dom';
+import {
+  PASS_TIERS,
+  SHOP,
+  buildReplay,
+  buyItemWithCoins,
+  cacheSeedInfo,
+  claimMission,
+  claimTier,
+  dailyScope,
+  dailySeed,
+  dailyState,
+  dailyTarget,
+  dayKey,
+  fmtCoins,
+  importReplay,
+  missionProgress,
+  parseReplay,
+  publishTrack,
+  readBoard,
+  readCoinsSafe,
+  readCommunity,
+  readGhost,
+  readSeason,
+  readSettings,
+  seedInfo,
+  seedInvite,
+  shareLandingUrl,
+  trackMetric,
+  voteTrack,
+  weeklyScope,
+  weeklySeed,
+  weeklyState,
+  weekKey,
+  writeSettings,
+  type BoardEntry,
+  type RaceSummary,
+  type Settings,
+} from './meta';
+import { API_URL, createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, telegramShareUrl } from './online';
+import { state } from './state';
+import { inTelegram, tg } from './telegram';
+
+export type HubKind = 'daily' | 'weekly' | 'season' | 'shop' | 'community' | 'settings' | 'share';
+
+export type HubActions = {
+  startDaily: () => void;
+  startWeekly: () => void;
+  startSeed: (seed: number) => void;
+  startChallenge: (code: string) => void;
+  applySettings: () => void;
+  refreshMenu: () => void;
+  currentReplay: () => { map: number; seed: number | null; time: number; scope: string; mode: string; samples: [number, number, number, number][] } | null;
+};
+
+let actions: HubActions | null = null;
+let currentKind: HubKind | null = null;
+let currentSummary: RaceSummary | null = null;
+let hubReturnFocus: HTMLElement | null = null;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string): HTMLElementTagNameMap[K] {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function btn(label: string, cls: string, fn: () => void): HTMLButtonElement {
+  const b = h('button', cls || 'btn btn-ghost', label);
+  b.type = 'button';
+  b.addEventListener('click', fn);
+  return b;
+}
+function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
+  return Promise.resolve(false);
+}
+
+function trackLabel(seed: number): SeedInfo {
+  const cached = seedInfo(seed);
+  if (cached) return cached;
+  try {
+    const info = JSON.parse(wasmSeedInfoJson(seed >>> 0)) as SeedInfo;
+    cacheSeedInfo(info);
+    return info;
+  } catch {
+    return { id: seed >>> 0, name: `Трасса #${seed >>> 0}`, tagline: 'Трасса сообщества', length: 2500, biome: 'neon', accent: '#2de2ff' };
+  }
+}
+
+function boardRow(e: BoardEntry, idx: number, me = false): HTMLElement {
+  const row = h('div', 'hub-row' + (me ? ' me' : ''));
+  row.append(h('span', 'rank', String(idx + 1)), h('span', 'who', e.n), h('span', 'tm', fmtTime(e.t)));
+  return row;
+}
+
+async function renderBoard(host: HTMLElement, scope: string, limit = 8) {
+  const local = readBoard(scope).slice(0, limit);
+  const paint = (rows: BoardEntry[], online: boolean) => {
+    host.textContent = '';
+    if (!rows.length) {
+      host.append(h('div', 'hub-empty', online ? 'Онлайн-лидерборд пуст — стань первым!' : 'Пока нет результатов. Пройди заезд!'));
+      return;
+    }
+    rows.slice(0, limit).forEach((e, i) => host.append(boardRow(e, i, e.n === 'ТЫ')));
+  };
+  paint(local, false);
+  const online = await fetchLeaderboard(scope);
+  if (online?.length && currentKind && !el.hub.classList.contains('hidden')) {
+    const merged: BoardEntry[] = [...local.map((e) => ({ ...e }))];
+    for (const e of online) {
+      if (!merged.some((m) => m.n === e.n && Math.abs(m.t - e.t) < 0.01)) merged.push(e);
+    }
+    merged.sort((a, b) => a.t - b.t);
+    paint(merged, true);
+  }
+}
+
+function renderDaily(body: HTMLElement) {
+  const seed = dailySeed();
+  const info = trackLabel(seed);
+  const target = dailyTarget(info.length);
+  const st = dailyState();
+  const scope = dailyScope();
+  const g = readGhost(scope);
+  const hero = h('div', 'hub-hero');
+  const left = h('div');
+  left.append(h('h3', '', info.name), h('small', '', `${Math.round(info.length)} м · ${BIOME_RU[info.biome] ?? info.biome} · ${dayKey()}`));
+  hero.append(
+    left,
+    btn(st.done ? 'ЕЩЁ ЗАЕЗД' : 'ЕХАТЬ', 'btn btn-primary', () => {
+      uiCue('confirm');
+      actions?.startDaily();
+    }),
+  );
+  body.append(hero);
+  const stats = h('div', 'hub-stats');
+  const addStat = (label: string, val: string) => {
+    const c = h('div', 'hub-stat');
+    c.append(h('small', '', label), h('b', '', val));
+    stats.append(c);
+  };
+  addStat('ЦЕЛЬ ДНЯ', fmtTime(target));
+  addStat('ТВОЙ ЛУЧШИЙ', st.best ? fmtTime(st.best) : '—');
+  addStat('ЦЕЛЬ ВЗЯТА', st.targetBeaten ? 'ДА' : 'НЕТ');
+  addStat('ЗА ЦЕЛЬ', st.targetBeaten ? 'ПОЛУЧЕНО' : '+500 МОНЕТ');
+  body.append(stats);
+  body.append(h('p', '', 'Трасса дня одинакова для всех игроков. Обгоняй призрака цели, бей рекорд и поднимайся в лидерборде. Число попыток не ограничено.'));
+  const boardCard = h('div', 'hub-card');
+  boardCard.append(h('h4', '', 'ЛИДЕРБОРД ДНЯ'));
+  const board = h('div', 'hub-list');
+  boardCard.append(board);
+  body.append(boardCard);
+  void renderBoard(board, scope);
+  const act = h('div', 'hub-actions');
+  act.append(
+    btn('ПРИГЛАСИТЬ В ЧАТ', 'btn btn-ghost', () => {
+      void shareInvite(seed, `Трасса дня ${dayKey()}: ${info.name}. Побей моё время ${st.best ? fmtTime(st.best) : ''}!`);
+    }),
+    btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()),
+  );
+  body.append(act);
+  if (g) body.append(h('p', '', `Твой призрак на трассе: ${fmtTime(g.time)}`));
+}
+
+function renderWeekly(body: HTMLElement) {
+  const seed = weeklySeed();
+  const info = trackLabel(seed);
+  const scope = weeklyScope();
+  const st = weeklyState();
+  const g = readGhost(scope);
+  const hero = h('div', 'hub-hero');
+  const left = h('div');
+  left.append(h('h3', '', info.name), h('small', '', `ТУРНИР НЕДЕЛИ ${weekKey()} · ${Math.round(info.length)} м · топ-100`));
+  hero.append(
+    left,
+    btn('ЕХАТЬ', 'btn btn-primary', () => {
+      uiCue('confirm');
+      actions?.startWeekly();
+    }),
+  );
+  body.append(hero);
+  const stats = h('div', 'hub-stats');
+  for (const [label, val] of [
+    ['ЗАЕЗДОВ', String(st.runs)],
+    ['ЛУЧШЕЕ ВРЕМЯ', st.best ? fmtTime(st.best) : '—'],
+    ['ПРИЗРАК', g ? fmtTime(g.time) : '—'],
+    ['ФОРМАТ', 'ТОП-100'],
+  ] as const) {
+    const c = h('div', 'hub-stat');
+    c.append(h('small', '', label), h('b', '', val));
+    stats.append(c);
+  }
+  body.append(stats);
+  body.append(h('p', '', 'Карта недели одна для всех. Каждый заезд обновляет лучшее время и призрака; топ-100 получает косметику пропуска.'));
+  const card = h('div', 'hub-card');
+  card.append(h('h4', '', 'ТОП ТУРНИРА'));
+  const list = h('div', 'hub-list');
+  card.append(list);
+  body.append(card);
+  void renderBoard(list, scope, 10);
+  const act = h('div', 'hub-actions');
+  act.append(
+    btn('ВЫЗВАТЬ ДРУЗЕЙ', 'btn btn-ghost', () => {
+      void shareInvite(seed, `Турнир недели ${weekKey()}: ${info.name}. Мой результат ${st.best ? fmtTime(st.best) : '—'} — побей!`);
+    }),
+    btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()),
+  );
+  body.append(act);
+}
+
+function renderSeason(body: HTMLElement) {
+  const st = readSeason();
+  const next = PASS_TIERS.find((t) => t.xp > st.xp);
+  const prevXp = [...PASS_TIERS].reverse().find((t) => t.xp <= st.xp)?.xp ?? 0;
+  const span = next ? Math.max(1, next.xp - prevXp) : 1;
+  const pct = next ? Math.min(100, ((st.xp - prevXp) / span) * 100) : 100;
+  const hero = h('div', 'hub-hero');
+  const left = h('div');
+  left.append(h('h3', '', 'ПРОПУСК СЕЗОНА'), h('small', '', `${st.xp} XP · до награды ${next ? next.xp - st.xp : 0} XP · 4 недели`));
+  hero.append(left, h('span', 'hub-tag gold', `${st.claimed.length}/${PASS_TIERS.length}`));
+  body.append(hero);
+  const xp = h('div', 'season-xp');
+  const fill = h('i');
+  fill.style.width = `${pct}%`;
+  xp.append(fill);
+  body.append(xp);
+  body.append(h('p', '', 'Пропуск бесплатный и косметический: не ускоряет машины и не блокирует трассы. XP дают заезды, победы и дрифт.'));
+  const track = h('div', 'season-track');
+  for (const t of PASS_TIERS) {
+    const reached = st.xp >= t.xp;
+    const claimed = st.claimed.includes(t.tier);
+    const card = h('div', 'season-tier' + (reached ? ' reached' : '') + (claimed ? ' claimed' : ''));
+    card.append(h('b', '', `ТИР ${t.tier}`), h('span', '', t.label), h('small', '', `${t.xp} XP`));
+    const b = btn(claimed ? 'ПОЛУЧЕНО' : reached ? 'ЗАБРАТЬ' : `${t.xp} XP`, 'btn btn-ghost', () => {
+      if (claimTier(t.tier)) {
+        uiCue('confirm');
+        actions?.refreshMenu();
+        openHub('season');
+      } else uiCue('deny');
+    });
+    b.disabled = claimed || !reached;
+    b.dataset.tier = String(t.tier);
+    card.append(b);
+    track.append(card);
+  }
+  body.append(track);
+  const mCard = h('div', 'hub-card');
+  mCard.append(h('h4', '', 'МИССИИ ДНЯ'));
+  for (const m of missionProgress()) {
+    const row = h('div', 'mission-row');
+    const txt = h('span', 'm-txt', m.text);
+    const bar = h('span', 'm-bar');
+    const bf = h('i');
+    bf.style.width = `${Math.min(100, (m.progress / m.target) * 100)}%`;
+    bar.append(bf);
+    const done = m.progress >= m.target;
+    row.append(txt, h('small', '', `${m.progress}/${m.target}`), bar);
+    const cb = btn(m.claimed ? '✓' : done ? `+${m.coins}` : '—', 'btn btn-ghost', () => {
+      if (claimMission(m.id)) {
+        uiCue('confirm');
+        actions?.refreshMenu();
+        openHub('season');
+      } else uiCue('deny');
+    });
+    cb.disabled = m.claimed || !done;
+    cb.dataset.mission = m.id;
+    row.append(cb);
+    mCard.append(row);
+  }
+  body.append(mCard);
+  const act = h('div', 'hub-actions');
+  act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
+  body.append(act);
+}
+
+function renderShop(body: HTMLElement) {
+  const coins = readCoinsSafe();
+  const status = h('div', 'hub-hero');
+  const left = h('div');
+  left.append(h('h3', '', 'ВИТРИНА'), h('small', '', 'Только косметика. Никаких машин за деньги, энергии и лутбоксов.'));
+  status.append(left, h('span', 'hub-tag gold', `${fmtCoins(coins)} МОНЕТ`));
+  body.append(status);
+  const grid = h('div', 'shop-grid');
+  const hint = h('p', 'hub-hint', 'Telegram Stars: оплата косметики через инвойс бота. В веб-режиме без сервера доступны монеты.');
+  for (const item of SHOP) {
+    const owned = shopOwned(item.id);
+    const card = h('div', 'shop-card' + (owned ? ' owned' : ''));
+    const sw = h('div', 'shop-swatch');
+    sw.style.setProperty('--sw', item.hex);
+    card.append(sw, h('b', '', item.name), h('small', '', item.desc));
+    const pr = h('div', 'shop-price');
+    pr.append(h('span', '', `${fmtCoins(item.coins)} монет`), h('span', '', `${item.stars} ★`));
+    card.append(pr);
+    const btns = h('div', 'shop-btns');
+    if (owned) {
+      const ob = btn('КУПЛЕНО ✓', 'btn btn-ghost', () => {});
+      ob.disabled = true;
+      ob.dataset.owned = item.id;
+      btns.append(ob);
+    } else {
+      const cb = btn('МОНЕТЫ', 'btn btn-ghost', () => {
+        if (buyItemWithCoins(item.id)) {
+          uiCue('confirm');
+          actions?.refreshMenu();
+          openHub('shop');
+        } else {
+          uiCue('deny');
+          hint.textContent = `Не хватает ${fmtCoins(item.coins - readCoinsSafe())} монет. Играй заезды и миссии!`;
+        }
+      });
+      cb.dataset.buyCoins = item.id;
+      const sb = btn('★ STARS', 'btn btn-primary', () => {
+        void (async () => {
+          const res = await shopBuyStars(item.id);
+          if (res.ok) {
+            uiCue('confirm');
+            actions?.refreshMenu();
+            openHub('shop');
+          } else {
+            uiCue('deny');
+            hint.textContent = res.reason ?? 'Оплата недоступна.';
+          }
+        })();
+      });
+      sb.dataset.buyStars = item.id;
+      btns.append(cb, sb);
+    }
+    card.append(btns);
+    grid.append(card);
+  }
+  body.append(grid, hint);
+  const act = h('div', 'hub-actions');
+  act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
+  body.append(act);
+}
+
+function shopOwned(id: string): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem('virazh3d.shop') || '[]') as unknown;
+    return Array.isArray(raw) && raw.includes(id);
+  } catch {
+    return false;
+  }
+}
+
+async function shopBuyStars(id: string): Promise<{ ok: boolean; reason?: string }> {
+  if (!onlineConfigured()) {
+    return { ok: false, reason: 'Stars доступны в Telegram при подключённом сервере (VITE_API_URL).' };
+  }
+  const inv = await createStarsInvoice(id);
+  if (inv?.ok && inv.invoiceLink) {
+    if (openInvoiceUrl(inv.invoiceLink)) return { ok: false, reason: 'Счёт открыт в Telegram — после оплаты косметика появится в гараже.' };
+    return { ok: false, reason: 'Не удалось открыть счёт Telegram.' };
+  }
+  return { ok: false, reason: inv?.reason === 'NO_BOT_TOKEN' ? 'Бот не настроен на сервере.' : 'Сервер оплаты недоступен.' };
+}
+
+function renderCommunity(body: HTMLElement) {
+  const card = h('div', 'hub-card');
+  card.append(h('h4', '', 'ГЕНЕРАТОР ТРАСС'));
+  card.append(h('p', '', 'Каждый сид собирает уникальную трассу из 16 секторов. Поделись сидом — друг проедет ту же трассу.'));
+  const row = h('div', 'hub-actions');
+  const seedInput = h('input');
+  seedInput.type = 'number';
+  seedInput.min = '0';
+  seedInput.max = '4294967295';
+  seedInput.value = String(state.raceSeed ?? 2026);
+  seedInput.dataset.seedInput = '1';
+  seedInput.className = 'hub-input';
+  seedInput.placeholder = 'Сиид, напр. 2026';
+  const readSeed = () => Math.max(0, Math.floor(Number(seedInput.value) || 0));
+  const ride = btn('ЕХАТЬ', 'btn btn-primary', () => {
+    uiCue('confirm');
+    actions?.startSeed(readSeed());
+  });
+  ride.dataset.seedRide = '1';
+  const rnd = btn('СЛУЧАЙНЫЙ', 'btn btn-ghost', () => {
+    seedInput.value = String((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0);
+  });
+  const publish = btn('ОПУБЛИКОВАТЬ', 'btn btn-ghost', () => {
+    const v = readSeed();
+    const info = trackLabel(v);
+    publishTrack({ seed: v, name: info.name, author: 'ТЫ', length: info.length, biome: info.biome, accent: info.accent });
+    uiCue('confirm');
+    openHub('community');
+  });
+  publish.dataset.seedPublish = '1';
+  const invite = btn('ВЫЗОВ В ЧАТ', 'btn btn-ghost', () => {
+    const v = readSeed();
+    const info = trackLabel(v);
+    void shareInvite(v, `Трасса #${v} «${info.name}» (${Math.round(info.length)} м). Попробуй побить моё время!`);
+  });
+  row.append(seedInput, ride, rnd, publish, invite);
+  card.append(row);
+  body.append(card);
+
+  const gal = h('div', 'hub-card');
+  gal.append(h('h4', '', 'ГАЛЕРЕЯ ТРАСС СООБЩЕСТВА'));
+  const list = h('div', 'hub-list');
+  const tracks = readCommunity();
+  if (!tracks.length) list.append(h('div', 'hub-empty', 'Пока пусто. Сгенерируй трассу и опубликуй первой!'));
+  for (const t of tracks.slice(0, 8)) {
+    const r = h('div', 'hub-row');
+    r.append(h('span', 'rank', `#${t.seed}`), h('span', 'who', `${t.name} · ${Math.round(t.length)} м · ${t.biome}`), h('span', 'tm', `▲ ${t.votes}`));
+    const v = btn('ГОЛОС', 'btn btn-ghost', () => {
+      voteTrack(t.seed);
+      uiCue('click');
+      openHub('community');
+    });
+    v.dataset.vote = String(t.seed);
+    const go = btn('ЕХАТЬ', 'btn btn-ghost', () => {
+      uiCue('confirm');
+      actions?.startSeed(t.seed);
+    });
+    go.dataset.gallerySeed = String(t.seed);
+    r.append(v, go);
+    list.append(r);
+  }
+  gal.append(list);
+  body.append(gal);
+
+  const ch = h('div', 'hub-card');
+  ch.append(h('h4', '', 'ВЫЗОВ ПО КОДУ'));
+  ch.append(h('p', '', 'Вставь код друга (c1.… или u1.…) или загрузи повтор .json.'));
+  const codeInput = h('input');
+  codeInput.className = 'hub-input';
+  codeInput.placeholder = 'c1.0.… / u1.…';
+  codeInput.dataset.codeInput = '1';
+  const accept = btn('ПРИНЯТЬ ВЫЗОВ', 'btn btn-primary', () => {
+    const code = codeInput.value.trim();
+    if (!code) return;
+    actions?.startChallenge(code);
+  });
+  accept.dataset.acceptCode = '1';
+  ch.append(codeInput);
+  const rrow = h('div', 'hub-actions');
+  rrow.append(accept);
+  const msg = h('p', 'hub-hint', '');
+  const rep = btn('СКАЧАТЬ ПОВТОР', 'btn btn-ghost', () => {
+    const r = actions?.currentReplay();
+    if (!r) {
+      uiCue('deny');
+      msg.textContent = 'Сначала проедь заезд — повтор появится после финиша.';
+      return;
+    }
+    const file = buildReplay(r.scope, r.mode, r.time, r.map, r.seed, r.samples);
+    const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vx-replay-${r.mode}-${r.time.toFixed(2)}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg.textContent = 'Повтор сохранён в загрузки.';
+  });
+  rep.dataset.replayDownload = '1';
+  const imp = btn('ЗАГРУЗИТЬ ПОВТОР', 'btn btn-ghost', () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'application/json,.json';
+    inp.addEventListener('change', () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      void f.text().then((txt) => {
+        const parsed = parseReplay(txt);
+        if (!parsed) {
+          uiCue('deny');
+          msg.textContent = 'Файл повтора повреждён.';
+          return;
+        }
+        const res = importReplay(txt);
+        if (res.ok) {
+          uiCue('confirm');
+          msg.textContent = `Повтор загружен: ${fmtTime(parsed.time)}. Призрак сохранён для заезда.`;
+        } else {
+          uiCue('deny');
+          msg.textContent = 'Не удалось импортировать повтор.';
+        }
+      });
+    });
+    inp.click();
+  });
+  imp.dataset.replayImport = '1';
+  rrow.append(rep, imp);
+  ch.append(rrow, msg);
+  body.append(ch);
+  const act = h('div', 'hub-actions');
+  act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
+  body.append(act);
+}
+
+function renderSettings(body: HTMLElement) {
+  const s = readSettings();
+  const save = (next: Partial<Settings>) => {
+    writeSettings({ ...readSettings(), ...next });
+    actions?.applySettings();
+    openHub('settings');
+  };
+  const qCard = h('div', 'hub-card');
+  qCard.append(h('h4', '', 'ГРАФИКА'));
+  const qRow = h('div', 'setting-row');
+  qRow.append(h('span', '', 'КАЧЕСТВО'));
+  const seg = h('div', 'seg');
+  for (const [val, label] of [
+    ['auto', 'АВТО'],
+    ['low', 'НИЗК'],
+    ['med', 'СРЕДН'],
+    ['high', 'МАКС'],
+  ] as const) {
+    const b = btn(label, s.quality === val ? 'on' : '', () => {
+      uiCue('click');
+      save({ quality: val });
+    });
+    b.dataset.quality = val;
+    seg.append(b);
+  }
+  qRow.append(seg);
+  qCard.append(qRow);
+  const addToggle = (label: string, key: 'reduceShake' | 'reduceFlash', data: string) => {
+    const r = h('div', 'setting-row');
+    r.append(h('span', '', label));
+    const b = btn(readSettings()[key] ? 'ВКЛ' : 'ВЫКЛ', readSettings()[key] ? 'btn btn-primary' : 'btn btn-ghost', () => {
+      uiCue('click');
+      save({ [key]: !readSettings()[key] });
+    });
+    b.dataset.setting = data;
+    r.append(b);
+    qCard.append(r);
+  };
+  addToggle('МЕНЬШЕ ТРЯСКИ', 'reduceShake', 'reduceShake');
+  addToggle('МЕНЬШЕ ВСПЫШЕК', 'reduceFlash', 'reduceFlash');
+  qCard.append(
+    h(
+      'p',
+      '',
+      onlineConfigured()
+        ? `Онлайн подключён: ${API_URL}`
+        : 'Онлайн-сервер не настроен (VITE_API_URL): лидерборды и челленджи работают локально, Stars доступны только через сервер.',
+    ),
+  );
+  body.append(qCard);
+  const info = h('div', 'hub-card');
+  info.append(h('h4', '', 'УПРАВЛЕНИЕ'));
+  info.append(h('p', '', 'Руль: ← → / A D / свайп. Тормоз + поворот = дрифт. Нитро: Space или кнопка НИТРО. P — фоторежим, Esc — пауза.'));
+  info.append(h('p', '', 'Онбординг и подсказки:'));
+  info.append(
+    btn('ПОКАЗАТЬ ОБУЧЕНИЕ', 'btn btn-ghost', () => {
+      try {
+        localStorage.removeItem('virazh3d.onboard');
+      } catch {
+        /* ignore */
+      }
+      closeHub(false);
+      showOnboarding();
+    }),
+  );
+  body.append(info);
+  const act = h('div', 'hub-actions');
+  act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
+  body.append(act);
+}
+
+function buildShareCanvas(summary: RaceSummary): HTMLCanvasElement | null {
+  const c = document.createElement('canvas');
+  c.width = 900;
+  c.height = 506;
+  c.className = 'share-preview';
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const grad = g.createLinearGradient(0, 0, 900, 506);
+  grad.addColorStop(0, '#0a0722');
+  grad.addColorStop(0.55, '#2a0b4a');
+  grad.addColorStop(1, '#ff2d95');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 900, 506);
+  g.fillStyle = 'rgba(45,226,255,0.25)';
+  g.beginPath();
+  g.moveTo(0, 380);
+  g.lineTo(900, 240);
+  g.lineTo(900, 506);
+  g.lineTo(0, 506);
+  g.fill();
+  g.fillStyle = '#ffd44d';
+  g.font = 'italic 900 34px Arial Black, Arial, sans-serif';
+  g.fillText('VELOCITY X: NITRO RUSH', 48, 70);
+  g.fillStyle = '#ffffff';
+  g.font = 'italic 900 72px Arial Black, Arial, sans-serif';
+  g.fillText(String(summary.mapName).toUpperCase(), 48, 180);
+  g.font = '900 110px Arial Black, Arial, sans-serif';
+  g.fillStyle = '#2de2ff';
+  g.fillText(summary.time.toFixed(2), 48, 320);
+  g.font = '800 28px Arial, sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText(`МЕСТО ${summary.place} · ДРИФТ ${summary.drift.toFixed(1)} С · НОКДАУНЫ ${summary.takedowns}`, 48, 382);
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.font = '700 20px monospace';
+  g.fillText(summary.challengeCode ? summary.challengeCode.slice(0, 44) : 'ЗАЕЗД БЕЗ КОДА', 48, 440);
+  g.fillStyle = '#ffd44d';
+  g.fillText('ПОБЕЙ МОЙ ЗАЕЗД ▸', 640, 440);
+  return c;
+}
+
+function renderShare(body: HTMLElement, summary: RaceSummary) {
+  const card = h('div', 'hub-card');
+  card.append(h('h4', '', 'КАРТОЧКА ЗАЕЗДА'));
+  const cv = buildShareCanvas(summary);
+  if (cv) card.append(cv);
+  body.append(card);
+  const url = shareLandingUrl(summary.challengeCode);
+  const txt = h('p', '', summary.challengeCode ? `Код вызова: ${summary.challengeCode}` : 'Код вызова недоступен.');
+  const linkP = h('p', '', url);
+  body.append(txt, linkP);
+  const act = h('div', 'hub-actions');
+  const send = btn('ОТПРАВИТЬ В TELEGRAM', 'btn btn-primary', () => {
+    void sendShare(summary);
+  });
+  send.dataset.shareSend = '1';
+  act.append(
+    send,
+    btn('КОПИРОВАТЬ ССЫЛКУ', 'btn btn-ghost', () => {
+      void copyText(`${shareTextSafe(summary)} ${url}`).then((ok) => {
+        linkP.textContent = ok ? 'Ссылка скопирована!' : url;
+      });
+    }),
+    btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()),
+  );
+  body.append(act);
+}
+
+export function shareTextSafe(s: RaceSummary): string {
+  return `VELOCITY X: ${s.mapName} — ${s.time.toFixed(2)} с, ${s.place} место. Побей мой заезд!`;
+}
+
+function showOnboarding() {
+  window.dispatchEvent(new CustomEvent('virazh:onboarding'));
+}
+
+export function initHub(a: HubActions) {
+  actions = a;
+  const map: [HTMLElement | null, HubKind][] = [
+    [el.btnDaily, 'daily'],
+    [el.btnWeekly, 'weekly'],
+    [el.btnSeason, 'season'],
+    [el.btnShop, 'shop'],
+    [el.btnCommunity, 'community'],
+    [el.btnSettings, 'settings'],
+  ];
+  for (const [node, kind] of map) {
+    node?.addEventListener('click', () => {
+      uiCue('click');
+      openHub(kind);
+    });
+  }
+  el.hubClose.addEventListener('click', () => {
+    uiCue('click');
+    closeHub();
+  });
+  el.hub.addEventListener('pointerdown', (e) => {
+    if (e.target === el.hub) closeHub();
+  });
+  el.hub.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const focusables = [...el.hub.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')];
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  window.addEventListener('virazh:open-shop', () => openHub('shop'));
+  refreshDailyChip();
+}
+
+export function refreshDailyChip() {
+  if (!el.btnDaily || !el.dailyChipSub) return;
+  const st = dailyState();
+  const seed = dailySeed();
+  const info = trackLabel(seed);
+  const target = dailyTarget(info.length);
+  el.dailyChipSub.textContent = st.done ? (st.targetBeaten ? `✓ ${fmtTime(st.best)}` : `ЛУЧШЕЕ ${fmtTime(st.best)}`) : `ЦЕЛЬ ${fmtTime(target)}`;
+  el.btnDaily.classList.toggle('done', st.done && st.targetBeaten);
+}
+
+const BIOME_RU: Record<string, string> = { coast: 'побережье', city: 'город', snow: 'снег', desert: 'пустыня', storm: 'гроза', crystal: 'кристалл', harbor: 'порт', hills: 'холмы', forest: 'лес' };
+const TITLES: Record<HubKind, [string, string]> = {
+  daily: ['ТРАССА ДНЯ', 'НОВЫЙ СИД КАЖДЫЙ ДЕНЬ'],
+  weekly: ['ТУРНИР НЕДЕЛИ', 'КАРТА НЕДЕЛИ · ТОП-100'],
+  season: ['СЕЗОН И МИССИИ', 'БЕСПЛАТНЫЙ КОСМЕТИЧЕСКИЙ ПРОПУСК'],
+  shop: ['ШОП', 'ТОЛЬКО КОСМЕТИКА'],
+  community: ['СООБЩЕСТВО', 'ТРАССЫ ПО СИДУ · ВЫЗОВЫ · ПОВТОРЫ'],
+  settings: ['НАСТРОЙКИ', 'ГРАФИКА · ДОСТУПНОСТЬ'],
+  share: ['ПОДЕЛИТЬСЯ ЗАЕЗДОМ', 'КАРТОЧКА И ВЫЗОВ'],
+};
+
+export function openHub(kind: HubKind, summary?: RaceSummary) {
+  if (kind === 'share' && summary) currentSummary = summary;
+  if (kind !== 'share' && state.ui !== 'menu') return;
+  if (kind === 'share' && state.ui !== 'finish' && state.ui !== 'menu') return;
+  currentKind = kind;
+  el.hubKicker.textContent = TITLES[kind][1];
+  el.hubTitle.textContent = TITLES[kind][0];
+  el.hubBody.textContent = '';
+  el.hubBody.scrollTop = 0;
+  if (kind === 'daily') renderDaily(el.hubBody);
+  else if (kind === 'weekly') renderWeekly(el.hubBody);
+  else if (kind === 'season') renderSeason(el.hubBody);
+  else if (kind === 'shop') renderShop(el.hubBody);
+  else if (kind === 'community') renderCommunity(el.hubBody);
+  else if (kind === 'settings') renderSettings(el.hubBody);
+  else if (kind === 'share' && currentSummary) renderShare(el.hubBody, currentSummary);
+  if (!state.hubOpen) {
+    hubReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    state.hubOpen = true;
+  }
+  show(el.hub);
+  (el.hub.querySelector<HTMLElement>('button:not([disabled])') ?? el.hubClose).focus();
+}
+
+export function closeHub(restoreFocus = true) {
+  if (!state.hubOpen) return;
+  currentKind = null;
+  state.hubOpen = false;
+  hide(el.hub);
+  if (restoreFocus) (hubReturnFocus ?? el.btnShop)?.focus();
+  hubReturnFocus = null;
+}
+
+export function hubSummary(): RaceSummary | null {
+  return currentSummary;
+}
+
+async function shareNextStep(text: string, url: string): Promise<'tg' | 'share' | 'copy'> {
+  const wa = tg as unknown as { openTelegramLink?: (u: string) => void } | undefined;
+  if (inTelegram && wa?.openTelegramLink) {
+    wa.openTelegramLink(telegramShareUrl(text, url));
+    return 'tg';
+  }
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'VELOCITY X: NITRO RUSH', text, url });
+      return 'share';
+    } catch {
+      /* user cancelled or unsupported */
+    }
+  }
+  await copyText(`${text} ${url}`);
+  return 'copy';
+}
+
+export async function sendShare(summary: RaceSummary) {
+  const url = shareLandingUrl(summary.challengeCode);
+  trackMetric('shares');
+  await shareNextStep(shareTextSafe(summary), url);
+}
+
+export async function shareInvite(seed: number, text: string) {
+  const url = shareLandingUrl(seedInvite(seed));
+  trackMetric('shares');
+  await shareNextStep(text, url);
+}

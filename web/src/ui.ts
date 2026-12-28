@@ -3,6 +3,7 @@
 import {
   wasmPause,
   wasmResume,
+  wasmSetGhost,
   wasmStartRace,
   wasmToMenu,
   type GameEvent,
@@ -10,15 +11,22 @@ import {
 } from './api';
 import { uiCue } from './audio';
 import { $, el, fmtTime, hide, isTouch, setText, show, toggle } from './dom';
+import { closeHub, openHub, refreshDailyChip } from './hub';
 import { clearInputs, prepareTilt } from './input';
-import { closeGarage, closeMaps, getCurrentMapId, renderBest, syncBackButton, syncMenuUi } from './menu';
+import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, syncBackButton, syncMenuUi } from './menu';
+import { finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { state, type Ui } from './state';
 import { addCoins, readBest, starsForPlace, writeBest } from './storage';
 
 export function setUi(next: Ui) {
-  if (next !== 'menu' && state.mapsOpen) closeMaps(false);
-  if (next !== 'menu' && state.garageOpen) closeGarage(false);
+  if (next !== 'menu') {
+    if (state.mapsOpen) closeMaps(false);
+    if (state.garageOpen) closeGarage(false);
+    if (state.hubOpen && next !== 'finish') closeHub(false);
+    if (state.onboarding) hideOnboarding();
+    if (state.photo) exitPhoto(false);
+  }
   state.ui = next;
   hide(el.menu);
   hide(el.pause);
@@ -29,6 +37,7 @@ export function setUi(next: Ui) {
   if (next === 'menu') {
     renderBest();
     syncMenuUi();
+    refreshDailyChip();
     show(el.menu);
   } else if (next === 'race' || next === 'paused' || next === 'finish') {
     show(el.hud);
@@ -38,6 +47,79 @@ export function setUi(next: Ui) {
     if (next === 'finish') show(el.finish);
   }
   syncBackButton();
+}
+
+// ---------- onboarding / tutorial / photo ----------
+let tutorialT = 0;
+export function showOnboarding() {
+  if (state.ui !== 'menu') return;
+  state.onboarding = true;
+  show(el.onboarding);
+  el.onbStart.focus();
+}
+export function hideOnboarding() {
+  state.onboarding = false;
+  hide(el.onboarding);
+  try {
+    localStorage.setItem('virazh3d.onboard', '1');
+  } catch {
+    /* ignore */
+  }
+}
+export function onboardingDone() {
+  return localStorage.getItem('virazh3d.onboard') === '1';
+}
+function tutorialSeen() {
+  try {
+    return localStorage.getItem('virazh3d.tutorial') === '1';
+  } catch {
+    return true;
+  }
+}
+function markTutorialSeen() {
+  clearTimeout(tutorialT);
+  hide(el.hudTutorial);
+  try {
+    localStorage.setItem('virazh3d.tutorial', '1');
+  } catch {
+    /* ignore */
+  }
+}
+function maybeShowTutorial() {
+  clearTimeout(tutorialT);
+  if (tutorialSeen() || state.raceMode !== 'sprint') {
+    hide(el.hudTutorial);
+    return;
+  }
+  el.hudTutorial.textContent = isTouch ? 'ТАП В ПОВОРОТЕ — ДРИФТ' : 'ТОРМОЗ + ПОВОРОТ — ДРИФТ';
+  const sub = document.createElement('span');
+  sub.textContent = isTouch ? 'ДЕРЖИ ГАЗ И ЖМИ НИТРО НА ПРЯМОЙ' : 'SPACE — НИТРО ×3 НА 70%+';
+  el.hudTutorial.append(sub);
+  show(el.hudTutorial);
+  tutorialT = window.setTimeout(() => hide(el.hudTutorial), 9500);
+}
+
+export function togglePhoto() {
+  if (state.ui !== 'race' && state.ui !== 'paused') return;
+  if (state.photo) exitPhoto(true);
+  else {
+    state.photo = true;
+    if (state.ui === 'race') {
+      wasmPause();
+      clearInputs();
+      hide(el.pause);
+    }
+    document.body.classList.add('photo');
+    show(el.photoBar);
+    uiCue('click');
+  }
+}
+export function exitPhoto(resume: boolean) {
+  if (!state.photo) return;
+  state.photo = false;
+  document.body.classList.remove('photo');
+  hide(el.photoBar);
+  if (resume && state.ui === 'race') wasmResume();
 }
 
 let countdownHideT = 0;
@@ -82,6 +164,9 @@ let splitT = 0;
 
 export const getSplitTimes = () => [...splitTimes];
 
+let lastSummary: RaceSummary | null = null;
+export const getLastSummary = () => lastSummary;
+
 export function startRace() {
   clearTimeout(finishT);
   clearTimeout(splitT);
@@ -96,22 +181,63 @@ export function startRace() {
   el.toast.classList.remove('on');
   el.flash.className = '';
   el.finishRecord.classList.add('hidden');
+  el.finishExtra.classList.add('hidden');
+  el.finishExtra.textContent = '';
+  el.hudGhost.classList.add('hidden');
+  el.hud.classList.remove('scrape');
   uiCue('confirm');
   void prepareTilt();
+  trackMetric('races');
+  if (state.raceMode === 'daily') trackMetric('dailyRuns');
+  if (state.raceMode === 'weekly') trackMetric('weeklyRuns');
+  // Ghost preview: stored best / challenge target / synthetic pace ghost.
+  const ghost = prepareRaceGhost();
+  const flat = new Float32Array(ghost.length * 4);
+  ghost.forEach((p, i) => {
+    flat[i * 4] = p[0];
+    flat[i * 4 + 1] = p[1];
+    flat[i * 4 + 2] = p[2];
+    flat[i * 4 + 3] = p[3];
+  });
+  wasmSetGhost(flat);
   setUi('race');
   wasmStartRace();
+  const modeLabel =
+    state.raceMode === 'daily'
+      ? 'ТРАССА ДНЯ'
+      : state.raceMode === 'weekly'
+        ? 'ТУРНИР НЕДЕЛИ'
+        : state.raceMode === 'challenge' && state.challenge
+          ? `ВЫЗОВ · ЦЕЛЬ ${fmtTime(state.challenge.time)}`
+          : state.raceMode === 'seed'
+            ? `ТРАССА #${state.raceSeed}`
+            : '';
+  if (modeLabel) {
+    el.hudMode.textContent = modeLabel;
+    show(el.hudMode);
+  } else hide(el.hudMode);
+  maybeShowTutorial();
 }
 
 export function toMenu() {
   clearTimeout(finishT);
+  if (state.photo) exitPhoto(false);
+  clearTimeout(tutorialT);
+  hide(el.hudTutorial);
   clearInputs();
   uiCue('click');
+  state.raceMode = 'sprint';
+  state.challenge = null;
+  state.raceScope = mapScope(getCurrentMapId());
+  state.raceSeed = null;
   wasmToMenu();
+  applyMap(getCurrentMapId());
   setUi('menu');
+  refreshDailyChip();
 }
 
 export function pauseRace() {
-  if (state.ui !== 'race') return;
+  if (state.ui !== 'race' || state.photo) return;
   wasmPause();
   clearInputs();
   uiCue('pause');
@@ -140,6 +266,43 @@ $('#btn-restart').addEventListener('click', startRace);
 $('#btn-to-menu').addEventListener('click', toMenu);
 $('#btn-again').addEventListener('click', startRace);
 $('#btn-finish-menu').addEventListener('click', toMenu);
+$('#btn-share').addEventListener('click', () => {
+  if (lastSummary) openHub('share', lastSummary);
+});
+el.btnPhoto.addEventListener('click', () => togglePhoto());
+el.onbStart.addEventListener('click', () => {
+  hideOnboarding();
+  startRace();
+});
+el.onbMenu.addEventListener('click', () => {
+  uiCue('click');
+  hideOnboarding();
+});
+el.btnReduceShake.addEventListener('click', () => {
+  const s = readSettings();
+  writeSettings({ ...s, reduceShake: !s.reduceShake });
+  syncFxButtons();
+  window.dispatchEvent(new CustomEvent('virazh:settings'));
+});
+el.btnReduceFlash.addEventListener('click', () => {
+  const s = readSettings();
+  writeSettings({ ...s, reduceFlash: !s.reduceFlash });
+  syncFxButtons();
+  window.dispatchEvent(new CustomEvent('virazh:settings'));
+});
+export function syncFxButtons() {
+  const s = readSettings();
+  for (const [node, on] of [
+    [el.btnReduceShake, s.reduceShake],
+    [el.btnReduceFlash, s.reduceFlash],
+  ] as const) {
+    node.classList.toggle('off', !on);
+    node.classList.toggle('on', on);
+    node.textContent = on ? 'ВКЛ' : 'ВЫКЛ';
+    node.setAttribute('aria-pressed', String(on));
+  }
+}
+syncFxButtons();
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state.ui === 'race') pauseRace();
@@ -204,6 +367,16 @@ export function updateHud(hud: Hud) {
   if (hud.wrongWay) {
     setText(el.wrongWayTimer, `ВОЗВРАТ НА ТРАССУ ЧЕРЕЗ ${Math.ceil(Math.max(0, hud.wrongIn ?? 0))} С`);
   }
+  // Ghost delta chip
+  if (hud.hasGhost && typeof hud.ghostDelta === 'number') {
+    show(el.hudGhost);
+    const d = hud.ghostDelta;
+    toggle(el.hudGhost, 'ahead', d <= 0);
+    toggle(el.hudGhost, 'behind', d > 0);
+    setText(el.hudGhostDelta, `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`);
+  } else hide(el.hudGhost);
+  toggle(el.hud, 'scrape', !!hud.scrape && (hud.scrape ? true : false));
+  if (hud.drift && !tutorialSeen()) markTutorialSeen();
   const dmg = Math.max(0, Math.min(100, hud.damage ?? 0));
   el.damageFill.style.width = `${dmg.toFixed(1)}%`;
   setText(el.damageVal, `${Math.round(dmg)}%`);
@@ -241,6 +414,8 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
       break;
     case 'takedown':
       showToast('НОКДАУН! +НИТРО', 'gold', 1100);
+      break;
+    case 'scrape':
       break;
     case 'crash':
       flash('crash');
@@ -286,23 +461,58 @@ function showSplit(t: number) {
 
 const PLACE_BONUS = [0, 1000, 650, 350, 200];
 
+function mapNameNow(): string {
+  if (state.raceMode === 'daily' || state.raceMode === 'weekly') {
+    const seed = state.raceSeed ?? 0;
+    return seedInfo(seed)?.name ?? `Трасса #${seed}`;
+  }
+  if (state.raceMode === 'challenge') return state.challenge ? `Вызов · ${mapInfo(state.challenge.map)?.name ?? (state.challenge.seed !== null ? `Трасса #${state.challenge.seed}` : 'Трасса')}` : 'Вызов';
+  if (state.raceSeed !== null) return seedInfo(state.raceSeed)?.name ?? `Трасса #${state.raceSeed}`;
+  return mapInfo(getCurrentMapId())?.name ?? 'Трасса';
+}
+
 function onFinish(hud: Hud) {
   const place = hud.finishPlace || hud.place || 1;
-  const coins = (hud.coins ?? 0) * 10 + (PLACE_BONUS[place] ?? 200) + (hud.nearMisses ?? 0) * 25;
-  const data = {
-    place,
-    time: hud.finishTime || hud.time || 0,
-    coins,
-    miss: hud.nearMisses ?? 0,
-  };
+  const baseCoins = (hud.coins ?? 0) * 10 + (PLACE_BONUS[place] ?? 200) + (hud.nearMisses ?? 0) * 25;
+  const time = hud.finishTime || hud.time || 0;
+  let summary: RaceSummary;
+  try {
+    summary = finishRun({
+      place,
+      time,
+      coinsBase: baseCoins,
+      mapName: mapNameNow(),
+      drift: hud.driftTotal ?? 0,
+      driftBest: hud.driftBest ?? 0,
+      takedowns: hud.takedowns ?? 0,
+      perfectNitros: hud.perfectNitros ?? 0,
+      nearMisses: hud.nearMisses ?? 0,
+    });
+  } catch (e) {
+    console.warn('finish meta failed:', e);
+    summary = {
+      scope: state.raceScope, mode: state.raceMode, mapName: mapNameNow(), place, time, coins: baseCoins,
+      drift: hud.driftTotal ?? 0, driftBest: hud.driftBest ?? 0, takedowns: hud.takedowns ?? 0,
+      perfectNitros: hud.perfectNitros ?? 0, nearMisses: hud.nearMisses ?? 0, record: false,
+      targetBeaten: false, target: null, challengeCode: null, boardRank: null, missionsDone: [], passXp: 0,
+    };
+  }
+  lastSummary = summary;
   clearTimeout(finishT);
   finishT = window.setTimeout(() => {
     if (state.ui !== 'race') return;
-    showFinish(data);
+    showFinish({
+      place,
+      time,
+      coins: summary.coins,
+      miss: hud.nearMisses ?? 0,
+      summary,
+    });
   }, 1100);
 }
 
-function showFinish(data: { place: number; time: number; coins: number; miss: number }) {
+function showFinish(data: { place: number; time: number; coins: number; miss: number; summary: RaceSummary }) {
+  const summary = data.summary;
   setText(el.finishPlace, String(data.place));
   const stars = starsForPlace(data.place);
   if (el.finishStars) {
@@ -313,13 +523,33 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   setText(el.finishCoins, String(data.coins));
   setText(el.finishMiss, String(data.miss));
   const mapId = getCurrentMapId();
-  const best = readBest(mapId);
-  const isRecord = !best || data.time < best.time;
-  if (isRecord) {
-    const splits = splitTimes.length ? [...splitTimes, data.time] : [];
-    writeBest(mapId, { time: data.time, place: data.place, splits });
+  let isRecord = summary.record;
+  if (state.raceMode === 'sprint') {
+    const best = readBest(mapId);
+    isRecord = !best || data.time < best.time;
+    if (isRecord) {
+      const splits = splitTimes.length ? [...splitTimes, data.time] : [];
+      writeBest(mapId, { time: data.time, place: data.place, splits });
+    }
   }
   toggle(el.finishRecord, 'hidden', !isRecord);
+  if (isRecord) el.finishRecord.textContent = summary.mode === 'daily' && summary.targetBeaten ? 'ЦЕЛЬ ДНЯ ВЗЯТА!' : 'НОВЫЙ РЕКОРД!';
+  // Extras: drift, takedowns, perfect nitro, target, pass XP, missions.
+  el.finishExtra.textContent = '';
+  el.finishExtra.classList.remove('hidden');
+  const chip = (label: string, good = false) => {
+    const c = document.createElement('span');
+    c.className = 'fe-chip' + (good ? ' good' : '');
+    c.textContent = label;
+    el.finishExtra.append(c);
+  };
+  if (summary.target !== null) chip(`ЦЕЛЬ ${fmtTime(summary.target)} ${summary.targetBeaten ? '— ВЗЯТА' : '— НЕ ВЗЯТА'}`, summary.targetBeaten);
+  if (summary.drift > 0) chip(`ДРИФТ ${summary.drift.toFixed(1)} С`);
+  if (summary.takedowns > 0) chip(`НОКДАУНЫ ${summary.takedowns}`);
+  if (summary.perfectNitros > 0) chip(`PERFECT ×${summary.perfectNitros}`);
+  if (summary.passXp > 0) chip(`+${summary.passXp} XP ПРОПУСКА`);
+  if (summary.missionsDone.length) chip(`МИССИИ: ${summary.missionsDone.length} — ЗАБРАТЬ В СЕЗОНЕ`, true);
+  if (summary.boardRank) chip(`МЕСТО В ЛЕНТЕ #${summary.boardRank}`);
   addCoins(data.coins);
   clearInputs();
   setUi('finish');

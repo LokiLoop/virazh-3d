@@ -77,6 +77,14 @@
           </div>
         </div>
         <div id="menu-best" class="best-card hidden"></div>
+        <div class="menu-hub" role="group" aria-label="Режимы и сервисы">
+          <button id="btn-daily" class="hub-chip hub-daily" type="button"><b>ТРАССА ДНЯ</b><small id="daily-chip-sub">ЗАЕЗД</small></button>
+          <button id="btn-weekly" class="hub-chip" type="button">ТУРНИР</button>
+          <button id="btn-season" class="hub-chip" type="button">СЕЗОН</button>
+          <button id="btn-shop" class="hub-chip" type="button">ШОП</button>
+          <button id="btn-community" class="hub-chip" type="button">СЕТЬ</button>
+          <button id="btn-settings" class="hub-chip" type="button" aria-label="Настройки">⚙</button>
+        </div>
         <div class="menu-hint">
           <span><kbd>←</kbd><kbd>→</kbd> руль</span>
           <span><kbd>Shift</kbd> тормоз · тап в повороте — дрифт</span>
@@ -146,7 +154,7 @@
             <button class="garage-tab" id="tab-tuning" type="button" role="tab" data-tab="tuning" aria-selected="false" aria-controls="pane-tuning" tabindex="-1">TUNING</button>
             <button class="garage-tab" id="tab-paint" type="button" role="tab" data-tab="paint" aria-selected="false" aria-controls="pane-paint" tabindex="-1">PAINT</button>
             <button class="garage-tab" id="tab-rims" type="button" role="tab" data-tab="rims" aria-selected="false" aria-controls="pane-rims" tabindex="-1">RIMS</button>
-            <button class="garage-tab" id="tab-body" type="button" role="tab" data-tab="body" aria-selected="false" aria-controls="pane-body" tabindex="-1">BODY KITS</button>
+            <button class="garage-tab" id="tab-neon" type="button" role="tab" data-tab="neon" aria-selected="false" aria-controls="pane-neon" tabindex="-1">NEON</button>
           </div>
           <div class="garage-panes" id="garage-panes">
             <div class="garage-pane" id="pane-performance" data-pane="performance" role="tabpanel" aria-labelledby="tab-performance"></div>
@@ -154,7 +162,7 @@
             <div class="garage-pane hidden" id="pane-tuning" data-pane="tuning" role="tabpanel" aria-labelledby="tab-tuning"></div>
             <div class="garage-pane hidden" id="pane-paint" data-pane="paint" role="tabpanel" aria-labelledby="tab-paint"></div>
             <div class="garage-pane hidden" id="pane-rims" data-pane="rims" role="tabpanel" aria-labelledby="tab-rims"></div>
-            <div class="garage-pane hidden" id="pane-body" data-pane="body" role="tabpanel" aria-labelledby="tab-body"></div>
+            <div class="garage-pane hidden" id="pane-neon" data-pane="neon" role="tabpanel" aria-labelledby="tab-neon"></div>
           </div>
 
           <div class="garage-buy">
@@ -176,6 +184,7 @@
           <span class="place-label">ПОЗИЦИЯ</span>
         </div>
         <div class="hud-round"><small>РАУНД</small><b>1/1</b></div>
+        <button id="btn-photo" class="icon-btn hud-photo-btn" type="button" aria-label="Фоторежим" title="Фоторежим (P)">📷</button>
       </div>
       <div class="hud-center">
         <div class="hud-speedrow">
@@ -217,6 +226,10 @@
       <span id="tag-drift" class="tag tag-drift">ДРИФТ</span>
       <span id="tag-nitro" class="tag tag-nitro">НИТРО</span>
     </div>
+    <div id="hud-mode" class="hud-mode hidden">ТРАССА ДНЯ</div>
+    <div id="hud-ghost" class="hud-ghost hidden" aria-label="Отставание от призрака"><span>◈ ПРИЗРАК</span><b id="hud-ghost-delta">0.00</b></div>
+    <div id="hud-tutorial" class="hud-tutorial hidden">ТАП В ПОВОРОТЕ — ДРИФТ<span>ДЕРЖИ ГАЗ И ЖМИ НИТРО НА ПРЯМОЙ</span></div>
+    <div id="photo-bar" class="photo-bar hidden">ФОТОРЕЖИМ · <kbd>P</kbd> ВЫХОД</div>
 
     <div class="minimap" aria-hidden="true">
       <canvas id="minimap"></canvas>
@@ -259,6 +272,12 @@
         <span>АКСЕЛЕРОМЕТР</span>
         <button id="btn-tilt" class="sound-btn tilt-btn off" type="button" aria-pressed="false" title="Управление наклоном телефона">ВЫКЛ</button>
       </div>
+      <div class="tilt-row fx-row">
+        <span>МЕНЬШЕ ТРЯСКИ</span>
+        <button id="btn-reduce-shake" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
+        <span>МЕНЬШЕ ВСПЫШЕК</span>
+        <button id="btn-reduce-flash" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
+      </div>
       <div class="panel-actions">
         <button id="btn-resume" class="btn btn-primary" type="button">ПРОДОЛЖИТЬ</button>
         <button id="btn-restart" class="btn btn-ghost" type="button">ЗАНОВО</button>
@@ -279,8 +298,10 @@
         <div><small>БЛИЗКИЙ ПРОЛЁТ</small><b id="finish-miss">0</b></div>
       </div>
       <div id="finish-record" class="finish-record hidden">НОВЫЙ РЕКОРД!</div>
+      <div id="finish-extra" class="finish-extra hidden"></div>
       <div class="panel-actions">
         <button id="btn-again" class="btn btn-primary" type="button">ЕЩЁ ЗАЕЗД</button>
+        <button id="btn-share" class="btn btn-ghost" type="button">ПОДЕЛИТЬСЯ</button>
         <button id="btn-finish-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
       </div>
     </div>
@@ -297,6 +318,39 @@
         <button id="btn-maps-close" class="icon-btn maps-close" type="button" aria-label="Закрыть выбор трассы">✕</button>
       </header>
       <div id="maps-grid" class="maps-grid" role="listbox" aria-label="Трассы"></div>
+    </div>
+  </section>
+
+  <!-- ONBOARDING: one tap into the race -->
+  <section id="onboarding" class="screen onboarding hidden" role="dialog" aria-modal="true" aria-labelledby="onb-title">
+    <div class="onb-card">
+      <div class="onb-kicker">VELOCITY X · NITRO RUSH</div>
+      <h2 id="onb-title">ГАЗ В ПОЛ!</h2>
+      <p class="onb-lead">Один тап до заезда. Держи газ, в повороте тапни тормоз для дрифта, копи нитро и жми его на прямой.</p>
+      <div class="onb-points">
+        <span><b>1</b> Руль: ← → или свайп</span>
+        <span><b>2</b> Дрифт = быстрый поворот + нитро</span>
+        <span><b>3</b> Нитро ×3: жми на 70%+ и лови PERFECT</span>
+      </div>
+      <div class="onb-actions">
+        <button id="onb-start" class="btn btn-primary" type="button">В ГОНКУ</button>
+        <button id="onb-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+      </div>
+      <small class="onb-note">Без регистрации. Онлайн-турниры — по желанию.</small>
+    </div>
+  </section>
+
+  <!-- HUB MODAL: daily / weekly / season / shop / community / settings / share / replay -->
+  <section id="hub" class="screen hub-screen hidden" role="dialog" aria-modal="true" aria-labelledby="hub-title">
+    <div class="hub-panel">
+      <header class="hub-head">
+        <div>
+          <span class="hub-kicker" id="hub-kicker">VELOCITY X</span>
+          <h2 class="hub-title" id="hub-title">ХАБ</h2>
+        </div>
+        <button id="hub-close" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <div id="hub-body" class="hub-body"></div>
     </div>
   </section>
 

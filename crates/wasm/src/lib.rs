@@ -106,6 +106,21 @@ pub fn select_map(id: u32) {
 }
 
 #[wasm_bindgen]
+pub fn select_seed_track(seed: u32) {
+    with_game(|g| g.select_seed_track(seed), ());
+}
+
+#[wasm_bindgen]
+pub fn seed_info_json(seed: u32) -> String {
+    virazh_game::Game::seed_info_json(seed)
+}
+
+#[wasm_bindgen]
+pub fn track_shape_json() -> String {
+    with_game(|g| g.track_shape_json(), "{}".to_string())
+}
+
+#[wasm_bindgen]
 pub fn maps_json() -> String {
     virazh_game::Game::maps_json()
 }
@@ -138,6 +153,26 @@ pub fn set_rim(id: u32, r: f32, g: f32, b: f32, a: f32) {
 #[wasm_bindgen]
 pub fn set_showroom(car_id: i32) {
     with_game(|g| g.set_showroom(car_id), ());
+}
+
+#[wasm_bindgen]
+pub fn set_neon(id: u32, r: f32, g: f32, b: f32, a: f32) {
+    with_game(|game| game.set_neon(id, r, g, b, a), ());
+}
+
+#[wasm_bindgen]
+pub fn set_fx(reduce_shake: bool) {
+    with_game(|g| g.set_fx(reduce_shake), ());
+}
+
+#[wasm_bindgen]
+pub fn set_quality(q: u8) {
+    with_game(|g| g.set_quality(q), ());
+}
+
+#[wasm_bindgen]
+pub fn set_ghost(flat: &[f32]) {
+    with_game(|g| g.set_ghost(flat), ());
 }
 
 #[wasm_bindgen]

@@ -140,6 +140,7 @@ pub enum EventKind {
     NitroPerfect,
     NitroEnd,
     Takedown,
+    Scrape,
     Crash,
     WrongWay,
     Respawn,
@@ -236,6 +237,11 @@ pub struct Race {
     /// Countdown to the next collision that can deal damage.
     pub hit_cd: f32,
     pub drift: bool,
+    /// Total seconds spent drifting and the longest single drift of the run.
+    pub drift_total: f32,
+    pub drift_best: f32,
+    /// Number of Perfect Nitro triggers (start + upgrades) in the run.
+    pub perfect_nitros: u32,
     pub near_misses: u32,
     pub knockdowns: u32,
     pub coins_taken: u32,
@@ -297,6 +303,9 @@ impl Race {
             repair_timer: 0.0,
             hit_cd: 0.0,
             drift: false,
+            drift_total: 0.0,
+            drift_best: 0.0,
+            perfect_nitros: 0,
             near_misses: 0,
             knockdowns: 0,
             coins_taken: 0,
@@ -386,6 +395,11 @@ impl Race {
 
     pub fn speed_kmh(&self) -> f32 {
         self.player.v.abs() * 3.6
+    }
+
+    /// True while the car scrapes along the road-edge barrier.
+    pub fn scraping(&self) -> bool {
+        self.wall_contact
     }
 
     pub fn drain_events(&mut self) -> Vec<Event> {
@@ -481,6 +495,9 @@ impl Race {
                 self.heading = wrap_angle(self.heading + diff.signum() * align);
                 if strong {
                     self.player_vd = -sign * (impact * WALL_REBOUND_K).min(WALL_REBOUND_MAX);
+                    if impact > 3.0 {
+                        self.events.push(Event::new(EventKind::Scrape, impact));
+                    }
                 } else {
                     self.player_vd = 0.0;
                 }
@@ -683,12 +700,16 @@ impl Race {
                 self.drift_time = 0.0;
                 self.drift_exit = 0.0;
                 let kind = if self.nitro_perfect { EventKind::NitroPerfect } else { EventKind::NitroStart };
+                if self.nitro_perfect {
+                    self.perfect_nitros += 1;
+                }
                 self.events.push(Event::new(kind, self.nitro));
             } else if self.nitro_active && self.nitro_stage < NITRO_STAGES && self.nitro >= NITRO_MIN_STAGE {
                 self.nitro_stage += 1;
                 if sweet && !self.nitro_perfect {
                     self.nitro_perfect = true;
                     self.nitro_timer += 0.8;
+                    self.perfect_nitros += 1;
                     self.events.push(Event::new(EventKind::NitroPerfect, self.nitro));
                 }
                 self.nitro_timer += if self.nitro_perfect { 1.6 } else { 1.2 };
@@ -696,6 +717,7 @@ impl Race {
             } else if self.nitro_active && self.nitro_stage >= NITRO_STAGES && sweet && !self.nitro_perfect {
                 self.nitro_perfect = true;
                 self.nitro_timer += 0.8;
+                self.perfect_nitros += 1;
                 self.events.push(Event::new(EventKind::NitroPerfect, self.nitro));
             }
         }
@@ -738,6 +760,8 @@ impl Race {
                 self.drift_exit = 0.0;
             } else {
                 self.drift_time += dt;
+                self.drift_total += dt;
+                self.drift_best = self.drift_best.max(self.drift_time);
                 if steer_in.abs() < DRIFT_HOLD_STEER {
                     self.drift_exit += dt;
                     if self.drift_exit >= DRIFT_EXIT_DELAY {
@@ -1766,4 +1790,39 @@ mod tests {
             assert!(a.d.abs() <= r.max_d() + 1e-4);
         }
     }
+    #[test]
+    fn scrape_event_and_run_stats_are_tracked() {
+        let mut r = Race::new(Track::coast());
+        let dt = 1.0 / 120.0;
+        // Countdown + accelerate straight with closed-loop steering.
+        for _ in 0..(12.0 / dt) as usize {
+            let steer = auto_steer(&r, false);
+            r.step(dt, Input { steer, nitro: false, brake: false });
+        }
+        let _ = r.drain_events();
+        let mut scraped = false;
+        for _ in 0..(2.5 / dt) as usize {
+            r.step(dt, Input { steer: 0.8, nitro: false, brake: false });
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Scrape) {
+                scraped = true;
+                break;
+            }
+        }
+        assert!(scraped, "hard wall contact must emit Scrape");
+        assert!(r.drift_total == 0.0 && r.perfect_nitros == 0);
+        // Enter a drift and hold it: totals must grow.
+        let mut r = Race::new(Track::coast());
+        for _ in 0..(9.0 / dt) as usize {
+            let steer = auto_steer(&r, false);
+            r.step(dt, Input { steer, nitro: false, brake: false });
+        }
+        r.step(dt, Input { steer: 0.5, nitro: false, brake: true });
+        for _ in 0..(1.2 / dt) as usize {
+            let steer = auto_steer(&r, false).signum() * 0.5;
+            r.step(dt, Input { steer, nitro: false, brake: false });
+        }
+        assert!(r.drift_total > 0.8, "drift_total {}", r.drift_total);
+        assert!(r.drift_best > 0.8, "drift_best {}", r.drift_best);
+    }
+
 }

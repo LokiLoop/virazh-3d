@@ -20,6 +20,13 @@ import init, {
   select_map as wasmSelectMap,
   maps_json as wasmMapsJson,
   map_shape_json as wasmMapShapeJson,
+  track_shape_json as wasmTrackShapeJson,
+  select_seed_track as wasmSelectSeedTrack,
+  seed_info_json as wasmSeedInfoJson,
+  set_ghost as wasmSetGhost,
+  set_fx as wasmSetFx,
+  set_quality as wasmSetQuality,
+  set_neon as wasmSetNeon,
   audio_json as wasmAudioJson,
   audio_cue as wasmAudioCue,
   set_settings as wasmSetSettings,
@@ -52,6 +59,13 @@ export {
   wasmSelectMap,
   wasmMapsJson,
   wasmMapShapeJson,
+  wasmTrackShapeJson,
+  wasmSelectSeedTrack,
+  wasmSeedInfoJson,
+  wasmSetGhost,
+  wasmSetFx,
+  wasmSetQuality,
+  wasmSetNeon,
   wasmAudioJson,
   wasmAudioCue,
   wasmSetSettings,
@@ -91,6 +105,15 @@ export type Hud = {
   d?: number;
   heading?: number;
   rivals?: [number, number][];
+  hasGhost?: boolean;
+  ghostDelta?: number;
+  scrape?: boolean;
+  hitstop?: number;
+  driftTime?: number;
+  driftTotal?: number;
+  driftBest?: number;
+  perfectNitros?: number;
+  takedowns?: number;
 };
 
 export type MapShape = { id: number; length: number; half: number; pts: number[] };
@@ -111,3 +134,5 @@ export type CarInfo = {
 };
 export type BaseInfo = { id: string; name: string; tagline: string; accent: string; cars: CarInfo[] };
 export type CarManifest = { bases: BaseInfo[] };
+
+export type SeedInfo = MapInfo & { id: number };
