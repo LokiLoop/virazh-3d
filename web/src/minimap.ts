@@ -117,7 +117,7 @@ export function drawMinimap(hud: Hud) {
   ctx.lineWidth = roadW;
   ctx.stroke();
 
-  // transverse markers: start/finish and ramps
+  // transverse markers: start/finish
   const bar = (s: number, pad: number, color: string, width: number, dash: number[] = []) => {
     const c = at(s, 0);
     const rx = -c.tz;
@@ -133,9 +133,6 @@ export function drawMinimap(hud: Hud) {
     ctx.setLineDash([]);
   };
   ctx.lineCap = 'butt';
-  for (const rs of shape.ramps) {
-    bar(rs + 8, 0.4, '#ffd44d', 2.2 * u);
-  }
   bar(0, 0.8, '#ffffff', 3.2 * u);
   bar(0, 0.8, '#120a24', 3.2 * u, [2.6 * u, 2.6 * u]);
 

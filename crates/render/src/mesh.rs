@@ -2808,11 +2808,10 @@ pub fn build_world(track: &Track) -> Mesh {
         for row in 0..n_rows {
             let s = row as f32 * step;
             let f = track.frame(s);
-            let ramp = track.ramp_height(s);
             for col in 0..=cols {
                 let t = col as f32 / cols as f32 * 2.0 - 1.0;
                 let d = t * half;
-                let p = f.pos + f.right * d + Vec3::Y * ramp + f.up * 0.02;
+                let p = f.pos + f.right * d + f.up * 0.02;
                 m.verts.push(Vertex {
                     pos: p.to_array(),
                     normal: f.up.to_array(),

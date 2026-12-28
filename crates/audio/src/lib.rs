@@ -77,8 +77,6 @@ impl Mixer {
             EventKind::NitroStart => ("nitro_start", 0.8, 1.0),
             EventKind::NitroPerfect => ("nitro_perfect", 0.95, 1.0),
             EventKind::NitroEnd => return,
-            EventKind::Jump => ("jump", 0.45, 1.0),
-            EventKind::Land => ("car_land", 0.55 + value.clamp(0.0, 1.0) * 0.25, 1.0),
             EventKind::Takedown => ("near_miss", 0.9, 0.78),
             EventKind::Crash => ("crash", 0.55 + (value / 15.0).clamp(0.0, 1.0) * 0.45, 1.0),
             EventKind::WrongWay => return,
@@ -188,8 +186,8 @@ mod tests {
         m.on_event(EventKind::Crash, 0.0);
         assert!(m.cues().is_empty());
         m.settings.sfx = true;
-        m.on_event(EventKind::Land, 0.5);
-        assert_eq!(ids(&m), vec!["car_land"]);
+        m.on_event(EventKind::Crash, 15.0);
+        assert_eq!(ids(&m), vec!["crash"]);
         assert!(m.cues()[0].gain > 0.6);
     }
 

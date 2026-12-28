@@ -232,7 +232,6 @@ async function boot() {
     },
     openMaps,
     closeMaps,
-    rampMarks: () => [...el.progressTrack.querySelectorAll<HTMLElement>('.ramp-mark')].map((n) => n.style.left),
     tilt: () => tiltState(),
     layout: () => ({
       forceLand: document.body.classList.contains('force-land'),

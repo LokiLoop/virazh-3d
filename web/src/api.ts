@@ -73,7 +73,6 @@ export type Hud = {
   nitroPerfect?: boolean;
   nitroStage?: number;
   drift?: boolean;
-  airborne?: boolean;
   place?: number;
   total?: number;
   progress?: number;
@@ -87,7 +86,6 @@ export type Hud = {
   wrongIn?: number;
   damage?: number;
   nearMisses?: number;
-  bestAir?: number;
   invuln?: number;
   s?: number;
   d?: number;
@@ -95,9 +93,9 @@ export type Hud = {
   rivals?: [number, number][];
 };
 
-export type MapShape = { id: number; length: number; half: number; ramps: number[]; pts: number[] };
+export type MapShape = { id: number; length: number; half: number; pts: number[] };
 export type GameEvent = { k: string; v: number };
-export type MapInfo = { id: number; name: string; tagline: string; length: number; biome: string; accent: string; ramps: number[] };
+export type MapInfo = { id: number; name: string; tagline: string; length: number; biome: string; accent: string };
 export type CarStats = { speed: number; accel: number; handling: number; nitro: number };
 export type CarInfo = {
   id: string;

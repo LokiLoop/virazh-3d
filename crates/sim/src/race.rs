@@ -1,6 +1,6 @@
 //! Arcade sprint race simulation: 120 Hz fixed step, track-space physics, AI rivals.
 
-use crate::track::{Ramp, Track};
+use crate::track::Track;
 
 pub const AI_COUNT: usize = 3;
 pub const BASE_VMAX: f32 = 61.0; // 220 km/h
@@ -8,7 +8,6 @@ pub const NITRO_VMAX: f32 = 83.0; // 299 km/h
 pub const PLAYER_START_NITRO: f32 = 0.2;
 pub const COIN_NITRO: f32 = 0.04;
 pub const NEAR_MISS_NITRO: f32 = 0.12;
-pub const LAND_NITRO: f32 = 0.10;
 pub const TAKEDOWN_NITRO: f32 = 0.08;
 pub const TAKEDOWN_STUN: f32 = 1.6;
 pub const CRASH_LOCK: f32 = 1.5;
@@ -63,7 +62,6 @@ pub const WRECK_DECEL: f32 = 14.0;
 pub const WALL_SCRAPE_DECEL: f32 = 4.5;
 pub const NITRO_STAGES: u8 = 3;
 pub const NITRO_MIN_STAGE: f32 = 0.12;
-pub const GRAVITY: f32 = 23.0;
 pub const CAR_HALF_W: f32 = 1.0;
 pub const CAR_HALF_L: f32 = 2.1;
 pub const NITRO_MIN_START: f32 = 0.15;
@@ -127,8 +125,6 @@ pub enum EventKind {
     NitroStart,
     NitroPerfect,
     NitroEnd,
-    Jump,
-    Land,
     Takedown,
     Crash,
     WrongWay,
@@ -198,11 +194,6 @@ pub struct Race {
     pub player_vd: f32,
     /// Car forward heading relative to the track tangent (radians, + = right).
     pub heading: f32,
-    pub player_h: f32,
-    pub player_vy: f32,
-    pub airborne: bool,
-    pub air_time: f32,
-    pub air_trick: bool,
     pub steer_cur: f32,
     pub nitro: f32,
     pub nitro_active: bool,
@@ -225,13 +216,11 @@ pub struct Race {
     /// Countdown to the next collision that can deal damage.
     pub hit_cd: f32,
     pub drift: bool,
-    ground_slope: f32,
     pub near_misses: u32,
     pub knockdowns: u32,
     pub coins_taken: u32,
     pub finish_time: f32,
     pub finish_place: u32,
-    pub best_combo_air: f32,
     next_sector: usize,
 }
 
@@ -268,11 +257,6 @@ impl Race {
             events: vec![Event::new(EventKind::Countdown, 3.0)],
             player_vd: 0.0,
             heading: 0.0,
-            player_h: 0.0,
-            player_vy: 0.0,
-            airborne: false,
-            air_time: 0.0,
-            air_trick: false,
             steer_cur: 0.0,
             nitro: PLAYER_START_NITRO,
             nitro_active: false,
@@ -289,13 +273,11 @@ impl Race {
             repair_timer: 0.0,
             hit_cd: 0.0,
             drift: false,
-            ground_slope: 0.0,
             near_misses: 0,
             knockdowns: 0,
             coins_taken: 0,
             finish_time: 0.0,
             finish_place: 0,
-            best_combo_air: 0.0,
             next_sector: 0,
         };
         let _ = length;
@@ -334,16 +316,11 @@ impl Race {
         let mut k = 0;
         let mut s = 70.0;
         while s < len - 30.0 {
-            let near_ramp = self.track.ramps.iter().any(|r: &Ramp| {
-                s > r.s0 - 12.0 && s < r.s1() + 30.0
-            });
-            if !near_ramp {
-                let h = self.track.half_width;
-                let lane = [-2.0 / 3.0 * h, 0.0, 2.0 / 3.0 * h][(k as usize) % 3];
-                let d = lane + ((k as f32) * 1.7).sin() * 0.4;
-                self.coins.push(Coin { s, d, taken: false });
-                k += 1;
-            }
+            let h = self.track.half_width;
+            let lane = [-2.0 / 3.0 * h, 0.0, 2.0 / 3.0 * h][(k as usize) % 3];
+            let d = lane + ((k as f32) * 1.7).sin() * 0.4;
+            self.coins.push(Coin { s, d, taken: false });
+            k += 1;
             s += 36.0;
         }
     }
@@ -433,17 +410,6 @@ impl Race {
                 self.player.v = (self.player.v - 12.0 * dt).max(0.0);
                 self.player_vd *= (1.0 - 3.0 * dt).max(0.0);
                 self.integrate_position(dt);
-                if self.airborne {
-                    self.air_time += dt;
-                    self.player_vy -= GRAVITY * dt;
-                    self.player_h += self.player_vy * dt;
-                    if self.player_h <= 0.0 {
-                        self.player_h = 0.0;
-                        self.airborne = false;
-                    }
-                } else {
-                    self.player_h = self.track.ramp_height(self.player.s);
-                }
             }
         }
     }
@@ -498,9 +464,6 @@ impl Race {
         self.heading = 0.0;
         self.player_vd = 0.0;
         self.steer_cur = 0.0;
-        self.player_vy = 0.0;
-        self.airborne = false;
-        self.player_h = self.track.ramp_height(self.player.s);
         self.nitro_active = false;
         self.nitro_perfect = false;
         self.nitro_stage = 0;
@@ -547,9 +510,6 @@ impl Race {
     fn wreck(&mut self) {
         self.wreck_timer = CRASH_LOCK;
         self.player_vd = 0.0;
-        self.player_vy = 0.0;
-        self.airborne = false;
-        self.player_h = self.track.ramp_height(self.player.s);
         self.nitro_active = false;
         self.nitro_perfect = false;
         self.nitro_stage = 0;
@@ -682,7 +642,6 @@ impl Race {
         // drift: hold brake while steering at speed (nitro exits drift)
         let can_drift = input.brake
             && !self.nitro_active
-            && !self.airborne
             && self.player.v > DRIFT_MIN_SPEED
             && self.steer_cur.abs() > 0.15;
         self.drift = can_drift;
@@ -701,7 +660,7 @@ impl Race {
         } else {
             base_vmax
         };
-        if !self.airborne && input.brake && !self.drift {
+        if input.brake && !self.drift {
             if self.player.v > 0.0 {
                 self.player.v = (self.player.v - BRAKE_DECEL * tun.brake * dt).max(0.0);
                 self.reverse_hold = 0.0;
@@ -716,7 +675,7 @@ impl Race {
             self.player.v = (self.player.v - DRIFT_DECEL * dt).max(0.0);
             self.nitro = (self.nitro + 0.08 * dt).min(1.0);
             self.reverse_hold = 0.0;
-        } else if self.player.v < vmax && (!self.airborne || self.nitro_active) {
+        } else if self.player.v < vmax {
             self.reverse_hold = 0.0;
             let ratio = (self.player.v / vmax).clamp(0.0, 1.0);
             let mut a = (13.0 * (1.0 - ratio).powf(0.55) + 1.2) * tun.accel;
@@ -735,9 +694,7 @@ impl Race {
         }
         // Manual steering: rotate the car's own heading; releasing the wheel keeps it straight.
         let speed_steer = (self.player.v.abs() / STEER_FULL_SPEED).clamp(0.0, 1.0);
-        let turn_scale = if self.airborne {
-            0.35
-        } else if self.drift {
+        let turn_scale = if self.drift {
             DRIFT_TURN_K * (0.5 + 0.5 * tun.handling)
         } else {
             1.0
@@ -749,62 +706,14 @@ impl Race {
             self.player_vd *= (1.0 - SLIDE_DAMP * dt).max(0.0);
         }
 
-        // vertical + ramps
         let prev_s = self.player.s;
-        let old_s = self.player.s;
         self.integrate_position(dt);
         if self.update_wrong_way(dt) {
             return;
         }
-        let new_s = self.player.s;
-        let ground_now = self.track.ramp_height(old_s);
-        let ground_new = self.track.ramp_height(new_s);
-        if !self.airborne {
-            if ground_new < ground_now - 0.05 && self.player.v > 12.0 {
-                self.airborne = true;
-                self.player_h = ground_now;
-                self.player_vy = (self.ground_slope * self.player.v).clamp(3.5, 16.0) + 1.4;
-                self.air_time = 0.0;
-                self.air_trick = false;
-                self.events.push(Event::new(EventKind::Jump, 0.0));
-            } else {
-                if new_s > old_s {
-                    self.ground_slope = (ground_new - ground_now).max(0.0) / (new_s - old_s);
-                }
-                self.player_h = ground_new;
-            }
-        } else {
-            self.air_time += dt;
-            if self.steer_cur.abs() > 0.3 {
-                self.air_trick = true;
-            }
-            self.player_vy -= GRAVITY * dt;
-            self.player_h += self.player_vy * dt;
-            if self.player_h <= ground_new && self.player_vy < 0.0 {
-                self.player_h = ground_new;
-                self.airborne = false;
-                let air = self.air_time;
-                let impact = (-self.player_vy).max(0.0);
-                let clean = air > 0.35;
-                self.events.push(Event::new(EventKind::Land, air));
-                if clean {
-                    let gain = LAND_NITRO * if self.air_trick { 1.5 } else { 1.0 };
-                    self.nitro = (self.nitro + gain).min(1.0);
-                    if air > self.best_combo_air {
-                        self.best_combo_air = air;
-                    }
-                }
-                if impact > 12.0 {
-                    self.player.v *= 0.88;
-                }
-                self.air_time = 0.0;
-                self.air_trick = false;
-                self.player_vy = 0.0;
-            }
-        }
 
         // coins
-        if !self.airborne {
+        {
             let s = self.player.s;
             let d = self.player.d;
             let nitro = &mut self.nitro;
@@ -833,7 +742,6 @@ impl Race {
             let dd = self.ai[i].d - p_d;
             if (ai_s - p_s).abs() < CAR_HALF_L * 2.0 + 0.1
                 && dd.abs() < CAR_HALF_W * 2.0 - 0.15
-                && !(self.airborne && self.player_h > 1.3)
             {
                 if self.nitro_active {
                     // Nitro shockwave: rivals are knocked down instead of damaging the player.
@@ -1259,42 +1167,6 @@ mod tests {
         assert_eq!(r.player_vd, 0.0);
         assert_eq!(r.damage, 0.0);
         assert!(!r.offroad());
-    }
-
-    #[test]
-    fn ramp_launches_and_lands_with_nitro() {
-        let mut r = race();
-        run(&mut r, 3.05, Input::default());
-        let ramp = r.track.ramps[0];
-        // put the player right before the kicker at speed
-        r.player.s = ramp.s0 - 30.0;
-        r.player.v = BASE_VMAX;
-        let nitro_before = r.nitro;
-        let mut saw_jump = false;
-        let mut saw_land = false;
-        let mut max_h = 0.0f32;
-        for _ in 0..(4.0 / (1.0 / 120.0)) as usize {
-            let steer = auto_steer(&r, false);
-            r.step(1.0 / 120.0, Input { steer, ..Default::default() });
-            if r.airborne {
-                saw_jump = true;
-                max_h = max_h.max(r.player_h);
-            }
-            for e in r.drain_events() {
-                if e.kind == EventKind::Land {
-                    saw_land = true;
-                    assert!(e.value > 0.35, "air time {}", e.value);
-                }
-            }
-            if saw_land {
-                break;
-            }
-        }
-        assert!(saw_jump, "should leave the ramp");
-        assert!(saw_land, "should land");
-        assert!(max_h > ramp.height, "max height {} vs ramp {}", max_h, ramp.height);
-        assert!(r.nitro > nitro_before, "clean landing gives nitro");
-        assert!(!r.airborne);
     }
 
     #[test]

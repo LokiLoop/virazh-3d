@@ -192,7 +192,6 @@ export function updateHud(hud: Hud) {
   lastCoins = coins;
 
   toggle(el.tagDrift, 'on', !!hud.drift);
-  toggle(el.tagAir, 'on', !!hud.airborne);
   toggle(el.tagNitro, 'on', active);
   toggle(el.tagNitro, 'perfect', active && perfect);
   setText(
@@ -242,11 +241,6 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
       break;
     case 'takedown':
       showToast('НОКДАУН! +НИТРО', 'gold', 1100);
-      break;
-    case 'jump':
-      break;
-    case 'land':
-      if (ev.v >= 0.75) showToast('ЧИСТОЕ ПРИЗЕМЛЕНИЕ +НИТРО', 'gold', 1200);
       break;
     case 'crash':
       flash('crash');

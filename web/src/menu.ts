@@ -55,14 +55,7 @@ let mapsReturnFocus: HTMLElement | null = null;
 export const getMaps = () => maps;
 export const getCurrentMapId = () => currentMapId;
 
-const plural = (n: number, forms: [string, string, string]) => {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return forms[0];
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return forms[1];
-  return forms[2];
-};
-const mapTitle = (m: MapInfo) => `${m.length} М · ${m.ramps.length} ${plural(m.ramps.length, ['ТРАМПЛИН', 'ТРАМПЛИНА', 'ТРАМПЛИНОВ'])}`;
+const mapTitle = (m: MapInfo) => `${m.length} М`;
 export const mapInfo = (id: number) => maps.find((m) => m.id === id) ?? null;
 
 const starStr = (n: number) => '★'.repeat(Math.max(0, Math.min(3, n))) + '☆'.repeat(Math.max(0, 3 - Math.max(0, Math.min(3, n))));
@@ -88,17 +81,6 @@ export function renderBest() {
   }
   el.menuBest.classList.remove('hidden');
   el.menuBest.innerHTML = `<span>РЕКОРД <b>${fmtTime(b.time)}</b></span><span>МЕСТО <b>${b.place}</b><i class="best-stars" aria-label="Звёзды: ${starsForPlace(b.place)} из 3">${starStr(starsForPlace(b.place))}</i></span><span>МОНЕТЫ <b>${readCoins()}</b></span>`;
-}
-
-function renderRampMarks(m: MapInfo) {
-  const track = el.progressTrack;
-  track.querySelectorAll('.ramp-mark').forEach((n) => n.remove());
-  for (const r of m.ramps) {
-    const mark = document.createElement('i');
-    mark.className = 'ramp-mark';
-    mark.style.left = `${Math.max(0, Math.min(100, (r / m.length) * 100)).toFixed(2)}%`;
-    track.append(mark);
-  }
 }
 
 function renderMapButton() {
@@ -169,7 +151,6 @@ export function applyMap(id: number, announce = false) {
   wasmSelectMap(m.id);
   loadMapShape(m.id);
   renderMapButton();
-  renderRampMarks(m);
   renderBest();
   if (announce) renderMaps();
 }

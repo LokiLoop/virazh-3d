@@ -96,7 +96,7 @@ impl Fx {
         }
     }
 
-    /// Faint road spray / dust kicked up at speed (and a bit more on ramps/landing).
+    /// Faint road spray / dust kicked up at speed.
     #[allow(clippy::too_many_arguments)]
     pub fn road_dust(&mut self, dt: f32, pos: Vec3, fw: Vec3, right: Vec3, up: Vec3, speed: f32) {
         let rate = ((speed - 30.0) * 0.8).clamp(0.0, 34.0);
@@ -142,33 +142,6 @@ impl Fx {
             let rgb = mix3(Vec3::new(1.6, 0.75, 0.28), Vec3::new(0.4, 1.1, 1.5), self.rnd() * 0.35);
             let life = self.range(1.8, 3.2);
             self.push(p, v, life, s0, s0 * 0.6, rgb, 0.0, 0.4, 0.08, 0.0);
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn burst_land(&mut self, pos: Vec3, fw: Vec3, right: Vec3, up: Vec3, air: f32) {
-        if air < 0.22 {
-            return;
-        }
-        let n = if air > 0.7 { 22 } else { 14 };
-        for _ in 0..n {
-            let ang = self.range(0.0, std::f32::consts::TAU);
-            let (sa, ca) = ang.sin_cos();
-            let p = pos - fw * 1.4 + up * 0.18 + right * ca * 1.0 + fw * sa * 1.4;
-            let v = right * ca * self.range(2.0, 4.6) + fw * sa * self.range(2.0, 4.6) + up * self.range(0.5, 1.8);
-            let rgb = mix3(Vec3::new(0.60, 0.52, 0.70), Vec3::new(0.88, 0.62, 0.56), self.rnd() * 0.7);
-            let s1 = self.range(1.7, 2.6);
-            let life = self.range(0.45, 0.8);
-            self.push(p, v, life, 0.35, s1, rgb, 0.26, 2.4, 0.35, 1.0);
-        }
-        if air > 0.75 {
-            for _ in 0..12 {
-                let ang = self.range(0.0, std::f32::consts::TAU);
-                let (sa, ca) = ang.sin_cos();
-                let p = pos + up * 0.25;
-                let v = right * ca * self.range(2.0, 4.5) + fw * sa * self.range(2.0, 4.5) + up * self.range(0.6, 2.2);
-                self.push(p, v, self.range(0.35, 0.6), self.range(0.08, 0.16), 0.01, Vec3::new(1.8, 0.95, 0.35), 0.0, 1.5, -2.0, 0.0);
-            }
         }
     }
 

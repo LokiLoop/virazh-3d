@@ -61,15 +61,6 @@ fn showroom_s(track: &Track) -> f32 {
     12.0f32.min(track.length * 0.25)
 }
 
-fn ramp_pitch(track: &Track, s: f32) -> f32 {
-    for r in &track.ramps {
-        if s >= r.s0 && s < r.s1() {
-            return r.slope().atan();
-        }
-    }
-    0.0
-}
-
 fn flame_template() -> Mesh {
     let mut m = Mesh::new();
     let outer = [0.20, 0.72, 1.0, 1.0];
@@ -152,15 +143,13 @@ impl Game {
             if id > 0 {
                 out.push(',');
             }
-            let ramps: Vec<String> = t.ramps.iter().map(|r| format!("{:.1}", r.s0)).collect();
             out.push_str(&format!(
-                "{{\"id\":{id},\"name\":\"{}\",\"tagline\":\"{}\",\"length\":{:.0},\"biome\":\"{}\",\"accent\":\"{}\",\"ramps\":[{}]}}",
+                "{{\"id\":{id},\"name\":\"{}\",\"tagline\":\"{}\",\"length\":{:.0},\"biome\":\"{}\",\"accent\":\"{}\"}}",
                 t.name,
                 t.tagline,
                 t.length,
                 t.theme.biome.key(),
-                t.theme.accent_hex,
-                ramps.join(",")
+                t.theme.accent_hex
             ));
         }
         out.push(']');
@@ -291,8 +280,6 @@ impl Game {
             EventKind::NitroStart => ("nitro_start", 0.22),
             EventKind::NitroPerfect => ("nitro_perfect", 0.35),
             EventKind::NitroEnd => ("nitro_end", 0.0),
-            EventKind::Jump => ("jump", 0.2),
-            EventKind::Land => ("land", 0.3 + (value * 0.15).min(0.3)),
             EventKind::Takedown => ("takedown", 0.4),
             EventKind::Crash => ("crash", 0.3 + (value / 15.0).clamp(0.0, 1.0) * 0.6),
             EventKind::WrongWay => ("wrong_way", 0.0),
@@ -310,8 +297,7 @@ impl Game {
             self.shake = (self.shake + shake).min(1.2);
         }
         match kind {
-            EventKind::Land
-            | EventKind::Takedown
+            EventKind::Takedown
             | EventKind::Crash
             | EventKind::Coin
             | EventKind::NearMiss
@@ -447,14 +433,9 @@ impl Game {
         let p = &race.player;
         let f = self.track.frame(p.s);
         let yaw = race.heading;
-        let pitch = if race.airborne {
-            (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
-        } else {
-            ramp_pitch(&self.track, p.s)
-        };
         let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
-        let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
-        let pos = self.track.point(p.s, p.d) + Vec3::Y * (self.track.ramp_height(p.s) + race.player_h);
+        let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, 0.0, roll);
+        let pos = self.track.point(p.s, p.d);
         Some((pos, fw, r, u))
     }
 
@@ -463,18 +444,17 @@ impl Game {
         if race.phase == Phase::Countdown || race.wreck_timer > 0.0 {
             return;
         }
-        let (v, vd, drift, nitro, perfect, airborne) = (
+        let (v, vd, drift, nitro, perfect) = (
             race.player.v,
             race.player_vd + race.player.v * race.heading.sin(),
             race.drift,
             race.nitro_active,
             race.nitro_perfect,
-            race.airborne,
         );
         let Some((pos, fw, r, u)) = self.player_basis() else { return };
         if drift {
             self.fx.drift_emit(dt, pos, fw, r, u, vd);
-        } else if !airborne && !nitro {
+        } else if !nitro {
             self.fx.road_dust(dt, pos, fw, r, u, v);
         }
         if nitro {
@@ -490,7 +470,6 @@ impl Game {
         let Some((pos, fw, r, u)) = self.player_basis() else { return };
         for (kind, value) in bursts {
             match kind {
-                EventKind::Land => self.fx.burst_land(pos, fw, r, u, value),
                 EventKind::Crash => self.fx.burst_crash(pos, fw, r, u),
                 EventKind::Coin => self.fx.burst_coin(pos + fw * 2.0 + u * 1.1),
                 EventKind::NearMiss | EventKind::Takedown => self.fx.burst_near_miss(pos, fw, r, u, value),
@@ -538,7 +517,7 @@ impl Game {
         }
         let (s, d, _) = self.attract_car(0);
         let f = self.track.frame(s);
-        let car_pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + 0.4);
+        let car_pos = self.track.point(s, d) + Vec3::Y * 0.4;
         let sweep = (self.attract_t * 0.22).sin() * 0.28;
         let (ss, cs) = sweep.sin_cos();
         // Mostly behind the car with a slight lateral sweep so the eye stays over the road,
@@ -564,14 +543,9 @@ impl Game {
         let p = &race.player;
         let f = self.track.frame(p.s);
         let yaw = race.heading;
-        let pitch = if race.airborne {
-            (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
-        } else {
-            ramp_pitch(&self.track, p.s)
-        };
         let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
-        let (_r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
-        let pos = self.track.point(p.s, p.d) + Vec3::Y * (self.track.ramp_height(p.s) + race.player_h);
+        let (_r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, 0.0, roll);
+        let pos = self.track.point(p.s, p.d);
 
         let norm = p.v / 61.0;
         let nitro_k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.6 } } else { 0.0 };
@@ -620,7 +594,7 @@ impl Game {
     fn append_car(&mut self, s: f32, d: f32, lift: f32, yaw: f32, pitch: f32, roll: f32, slot: usize, flame: f32, speed: f32, dt: f32, steer: f32) {
         let f = self.track.frame(s);
         let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
-        let pos = self.track.point(s, d) + Vec3::Y * (self.track.ramp_height(s) + lift);
+        let pos = self.track.point(s, d) + Vec3::Y * lift;
         let model = basis_matrix(pos, r, u, fw);
         let slot = slot.min(3);
         let car_id = self.lineup[slot];
@@ -656,9 +630,8 @@ impl Game {
             } else {
                 for i in 0..4 {
                     let (s, d, yaw) = self.attract_car(i);
-                    let pitch = ramp_pitch(&self.track, s);
                     let roll = (self.attract_t * 0.9 + i as f32).sin() * 0.03;
-                    self.append_car(s, d, 0.0, yaw, pitch, roll, i, 0.0, 27.0, dt, 0.0);
+                    self.append_car(s, d, 0.0, yaw, 0.0, roll, i, 0.0, 27.0, dt, 0.0);
                 }
             }
         } else if self.screens.in_race() {
@@ -672,7 +645,7 @@ impl Game {
                         }
                         let f = self.track.frame(c.s);
                         let bob = (self.time * 2.4 + c.s * 0.11).sin() * 0.12;
-                        let pos = self.track.point(c.s, c.d) + Vec3::Y * (self.track.ramp_height(c.s) + 1.15 + bob);
+                        let pos = self.track.point(c.s, c.d) + Vec3::Y * (1.15 + bob);
                         let ang = self.time * 3.2 + c.s * 0.05;
                         let model = Mat4::from_translation(pos) * Mat4::from_rotation_y(ang) * Mat4::from_rotation_x(f.bank * 0.0);
                         self.dyn_mesh.append(&self.coin_tpl, &model, None);
@@ -683,19 +656,13 @@ impl Game {
                         let idx = i + 1;
                         let dd = if self.last_ok[idx] { (a.d - self.last_d[idx]).clamp(-2.0, 2.0) } else { 0.0 };
                         let yaw = (dd / dt / a.v.max(8.0)).atan().clamp(-0.55, 0.55);
-                        let pitch = ramp_pitch(&self.track, a.s);
-                        self.append_car(a.s, a.d, 0.0, yaw, pitch, 0.0, a.color as usize, 0.0, a.v, dt, (yaw * 1.8).clamp(-1.0, 1.0));
+                        self.append_car(a.s, a.d, 0.0, yaw, 0.0, 0.0, a.color as usize, 0.0, a.v, dt, (yaw * 1.8).clamp(-1.0, 1.0));
                         self.last_d[idx] = a.d;
                         self.last_ok[idx] = true;
                     }
                     // player
                     let p = race.player.clone();
                     let yaw = race.heading;
-                    let pitch = if race.airborne {
-                        (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
-                    } else {
-                        ramp_pitch(&self.track, p.s)
-                    };
                     let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
                     if race.wreck_timer <= 0.0 {
                         let blink = race.invuln > 0.0 && ((self.time * 12.0) as i32) % 2 == 0 && race.phase != Phase::Countdown;
@@ -705,8 +672,7 @@ impl Game {
                             } else {
                                 0.0
                             };
-                            let lift = race.player_h;
-                            self.append_car(p.s, p.d, lift, yaw, pitch, roll, 0, flame, p.v, dt, race.steer_cur);
+                            self.append_car(p.s, p.d, 0.0, yaw, 0.0, roll, 0, flame, p.v, dt, race.steer_cur);
                         }
                     }
                     self.race = Some(race);
@@ -729,7 +695,7 @@ impl Game {
                     .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
                     .collect();
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -738,7 +704,6 @@ impl Game {
                     race.nitro_perfect,
                     race.nitro_stage,
                     race.drift,
-                    race.airborne,
                     race.place(),
                     race.progress(),
                     race.time,
@@ -751,7 +716,6 @@ impl Game {
                     race.wrong_way_remaining(),
                     race.damage,
                     race.near_misses,
-                    race.best_combo_air,
                     race.invuln,
                     race.player.s.rem_euclid(race.track.length),
                     race.player.d,
@@ -768,12 +732,9 @@ impl Game {
         let track = Track::map(id);
         let n = 256usize;
         let mut out = format!(
-            "{{\"id\":{},\"length\":{:.1},\"half\":{:.2},\"ramps\":[",
+            "{{\"id\":{},\"length\":{:.1},\"half\":{:.2},\"pts\":[",
             track.id, track.length, track.half_width
         );
-        let ramps: Vec<String> = track.ramps.iter().map(|r| format!("{:.1}", r.s0)).collect();
-        out.push_str(&ramps.join(","));
-        out.push_str("],\"pts\":[");
         for i in 0..n {
             let p = track.center(i as f32 / n as f32 * track.length);
             if i > 0 {
