@@ -687,7 +687,7 @@ export function buyItemWithCoins(id: string): boolean {
 }
 /** Credits a Stars purchase after the invoice was paid (called from webhook/client confirmation). */
 export function confirmStarsPurchase(id: string): boolean {
-  if (!SHOP.some((s) => s.id === id)) return false;
+  if (!SHOP.some((s) => s.id === id) || ownsItem(id)) return false;
   grantItem(id);
   trackMetric('shop_stars');
   return true;

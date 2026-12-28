@@ -110,6 +110,23 @@ import { readRims } from './rims';
 import { readBook, tunedCar, type UpgradeKey } from './upgrades';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
+  API_URL,
+  adsgramBlockId,
+  botUsername,
+  createStarsInvoice,
+  fetchLeaderboard,
+  fetchOwned,
+  onlineAuth,
+  onlineBootstrap,
+  onlineConfigured,
+  refreshOnlineConfig,
+  runtimeConfig,
+  serverConfigured,
+  submitRun,
+  syncOwned,
+} from './online';
+import { AD_DAILY_LIMIT, AD_REWARD_COINS, adsAvailable, readAdsState, watchRewardedAd } from './ads';
+import {
   getLastHud,
   getLastSummary,
   getSplitTimes,
@@ -376,6 +393,10 @@ async function boot() {
   window.addEventListener('virazh:shop-changed', () => {
     syncMenuUi();
   });
+  window.addEventListener('virazh:owned-changed', () => {
+    syncMenuUi();
+    window.dispatchEvent(new CustomEvent('virazh:shop-changed'));
+  });
   window.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -415,6 +436,7 @@ async function boot() {
   hide(el.loading);
   setUi('menu');
   refreshDailyChip();
+  void onlineBootstrap().catch(() => null);
   (window as unknown as Record<string, unknown>).__virazh = {
     ready: true,
     wasmMs: t1 - t0,
@@ -549,6 +571,36 @@ async function boot() {
       importReplay,
     },
     community: () => readCommunity(),
+    online: {
+      apiUrl: API_URL,
+      configured: onlineConfigured,
+      serverConfigured,
+      config: runtimeConfig,
+      botUsername,
+      adsBlockId: adsgramBlockId,
+      refreshConfig: refreshOnlineConfig,
+      authState: () => {
+        try {
+          return JSON.parse(localStorage.getItem('virazh3d.auth') || 'null');
+        } catch {
+          return null;
+        }
+      },
+      auth: onlineAuth,
+      bootstrap: onlineBootstrap,
+      submit: submitRun,
+      board: fetchLeaderboard,
+      owned: fetchOwned,
+      syncOwned,
+      invoice: createStarsInvoice,
+    },
+    ads: {
+      available: adsAvailable,
+      state: readAdsState,
+      watch: watchRewardedAd,
+      reward: AD_REWARD_COINS,
+      limit: AD_DAILY_LIMIT,
+    },
     // ---- hub / garage / player ----
     coins: () => readCoins(),
     grantCoins: (n: number) => {

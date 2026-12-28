@@ -1,14 +1,18 @@
 // Companion backend for VELOCITY X: NITRO RUSH.
 // Cloudflare Worker (ES module) + Node-testable handler. WebCrypto only, no deps.
 // Routes:
-//   POST /api/auth            { initData } -> { token, user }
-//   POST /api/runs            auth token + { scope, time, place, mode, seed?, code? } -> { ok, rank, entries }
-//   GET  /api/leaderboard     ?scope=... -> { scope, entries }
-//   POST /api/shop/invoice    auth token + { itemId } -> { ok, invoiceLink }   (Telegram Stars XTR, cosmetic only)
-//   POST /api/telegram/webhook  pre_checkout_query / successful_payment / message /startstartapp
+//   GET  /api/health            -> { ok, bot, kv, appUrl }
+//   GET  /api/config            -> { api, bot, botUsername, adsBlockId, appUrl }
+//   POST /api/auth              { initData } -> { token, user }
+//   POST /api/runs              auth token + { scope, time, place, mode, seed? } -> { ok, rank, entries }
+//   GET  /api/leaderboard       ?scope=... -> { scope, entries } (own row gets me:true when authorized)
+//   POST /api/shop/invoice      auth token + { itemId } -> { ok, invoiceLink } (Telegram Stars XTR, cosmetic only)
+//   POST /api/telegram/webhook  pre_checkout_query / successful_payment / /start -> WebApp button
+//   GET  /api/owned             auth token -> { items }
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+const TG_DEFAULT_BASE = 'https://api.telegram.org';
 
 export const CATALOG = {
   'neon:cyan': { title: 'Неон «Циан»', price: 15 },
@@ -20,6 +24,8 @@ export const CATALOG = {
   'paint:chrome': { title: 'Краска «Хром»', price: 49 },
   'paint:plasma': { title: 'Краска «Плазма»', price: 59 },
 };
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
 
 function b64url(bytes) {
   let s = '';
@@ -43,9 +49,6 @@ function safeEqual(a, b) {
 async function hmac(keyBytes, msg) {
   const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, typeof msg === 'string' ? enc.encode(msg) : msg));
-}
-async function sha256hex(msg) {
-  return hex(await crypto.subtle.digest('SHA-256', enc.encode(msg)));
 }
 
 /** Validates Telegram WebApp initData; returns the user or null. */
@@ -109,7 +112,7 @@ function kv(env) {
         const v = await ns.get(k);
         return v == null ? null : typeof v === 'string' ? JSON.parse(v) : v;
       },
-      put: async (k, v) => void (await ns.put(k, JSON.stringify(v))),
+      put: async (k, v, opts) => void (await ns.put(k, JSON.stringify(v), opts)),
     };
   }
   return {
@@ -119,17 +122,76 @@ function kv(env) {
 }
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...CORS } });
 }
 const cleanScope = (s) => String(s ?? '').slice(0, 80).replace(/[^\w:.\-]/g, '');
-const cleanName = (s) => String(s ?? 'Игрок').slice(0, 24);
+const cleanName = (s) => String(s ?? 'Игрок').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) || 'Игрок';
+
+function publicRow(e, meUid) {
+  const row = { n: e.n, t: e.t, ts: e.ts, place: e.place ?? 0 };
+  if (meUid !== undefined && e.uid === meUid) row.me = true;
+  return row;
+}
+
+function parseCosmeticPayload(payload) {
+  const p = String(payload ?? '');
+  if (!p.startsWith('cosmetic:')) return null;
+  const rest = p.slice(9);
+  const cut = rest.lastIndexOf(':');
+  if (cut <= 0) return null;
+  const itemId = rest.slice(0, cut);
+  const uid = Number(rest.slice(cut + 1));
+  if (!CATALOG[itemId] || !Number.isFinite(uid)) return null;
+  return { itemId, uid };
+}
+
+function withStartParam(appUrl, payload) {
+  const base = appUrl || 'https://lokiloop.github.io/virazh-3d/';
+  try {
+    const u = new URL(base);
+    if (payload) u.searchParams.set('startapp', payload);
+    return u.toString();
+  } catch {
+    return base;
+  }
+}
+
+function tgUrl(env, token, method) {
+  const base = String(env?.TELEGRAM_API_BASE || TG_DEFAULT_BASE).replace(/\/+$/, '');
+  return `${base}/bot${token}/${method}`;
+}
+
+async function tgApi(fetchImpl, env, token, method, payload) {
+  if (!token) return null;
+  try {
+    const res = await fetchImpl(tgUrl(env, token, method), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    });
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+async function botUsername(env, kvStore, fetchImpl, botToken) {
+  if (env.BOT_USERNAME) return String(env.BOT_USERNAME);
+  if (!botToken) return '';
+  const cached = await kvStore.get('config:bot');
+  if (cached?.username) return String(cached.username);
+  const me = await tgApi(fetchImpl, env, botToken, 'getMe', {});
+  const username = me?.result?.username ?? '';
+  if (username) await kvStore.put('config:bot', { username });
+  return username;
+}
 
 export async function handle(request, env = {}, fetchImpl = fetch) {
   const url = new URL(request.url, 'https://worker.local');
   const path = url.pathname;
   const kvStore = kv(env);
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' } });
+    return new Response(null, { status: 204, headers: CORS });
   }
   const botToken = env.BOT_TOKEN ?? '';
   const authUser = async () => {
@@ -137,6 +199,21 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
     const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     return verifyToken(token, botToken);
   };
+
+  if (path === '/api/health' && request.method === 'GET') {
+    return json({ ok: true, bot: !!botToken, kv: !!env?.RUNS, appUrl: env.APP_URL ?? '' });
+  }
+
+  if (path === '/api/config' && request.method === 'GET') {
+    const username = await botUsername(env, kvStore, fetchImpl, botToken);
+    return json({
+      api: true,
+      bot: !!botToken,
+      botUsername: username,
+      adsBlockId: String(env.ADSGRAM_BLOCK_ID ?? ''),
+      appUrl: String(env.APP_URL ?? ''),
+    });
+  }
 
   if (path === '/api/auth' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
@@ -155,24 +232,33 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
     const key = `board:${scope}`;
     const entries = (await kvStore.get(key)) ?? [];
     const prevIdx = entries.findIndex((e) => e.uid === user.id);
-    const row = { uid: user.id, n: cleanName(user.name), t: +time.toFixed(2), ts: Date.now(), place: Number(body.place) || 0, mode: String(body.mode ?? '').slice(0, 16), seed: body.seed == null ? null : Number(body.seed) };
+    const row = {
+      uid: user.id,
+      n: cleanName(user.name),
+      t: +time.toFixed(2),
+      ts: Date.now(),
+      place: Math.max(0, Math.min(99, Number(body.place) || 0)),
+      mode: String(body.mode ?? '').slice(0, 16).replace(/[^\w-]/g, ''),
+      seed: body.seed == null || !Number.isFinite(Number(body.seed)) ? null : Number(body.seed),
+    };
     if (prevIdx >= 0) {
       if (entries[prevIdx].t <= row.t) {
-        return json({ ok: true, rank: prevIdx + 1, entries: entries.slice(0, 20).map(publicRow) });
+        return json({ ok: true, rank: entries.findIndex((e) => e.uid === user.id) + 1, entries: entries.slice(0, 20).map((e) => publicRow(e, user.id)) });
       }
       entries.splice(prevIdx, 1);
     }
     entries.push(row);
     entries.sort((a, b) => a.t - b.t);
+    const rank = entries.findIndex((e) => e.uid === user.id) + 1;
     const top = entries.slice(0, 100);
     await kvStore.put(key, top);
-    const rank = top.findIndex((e) => e.uid === user.id) + 1;
-    return json({ ok: true, rank, entries: top.slice(0, 20).map(publicRow) });
+    return json({ ok: true, rank, entries: top.slice(0, 20).map((e) => publicRow(e, user.id)) });
   }
 
   if (path === '/api/leaderboard' && request.method === 'GET') {
     const scope = cleanScope(url.searchParams.get('scope'));
-    const entries = ((await kvStore.get(`board:${scope}`)) ?? []).slice(0, 100).map(publicRow);
+    const user = await authUser();
+    const entries = ((await kvStore.get(`board:${scope}`)) ?? []).slice(0, 100).map((e) => publicRow(e, user?.id));
     return json({ scope, entries });
   }
 
@@ -183,7 +269,7 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
     const item = CATALOG[body.itemId];
     if (!item) return json({ ok: false, reason: 'UNKNOWN_ITEM' }, 400);
     if (!botToken) return json({ ok: false, reason: 'NO_BOT_TOKEN' }, 503);
-    const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/createInvoiceLink`, {
+    const res = await fetchImpl(tgUrl(env, botToken, 'createInvoiceLink'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -200,23 +286,41 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
   }
 
   if (path === '/api/telegram/webhook' && request.method === 'POST') {
+    if (env.WEBHOOK_SECRET) {
+      const got = request.headers.get('x-telegram-bot-api-secret-token') ?? '';
+      if (!safeEqual(got, String(env.WEBHOOK_SECRET))) return json({ error: 'FORBIDDEN' }, 401);
+    }
     const update = await request.json().catch(() => ({}));
     if (update.pre_checkout_query) {
-      await tgApi(fetchImpl, botToken, 'answerPreCheckoutQuery', { pre_checkout_query_id: update.pre_checkout_query.id, ok: true });
+      const q = update.pre_checkout_query;
+      const parsed = parseCosmeticPayload(q.invoice_payload);
+      const item = parsed ? CATALOG[parsed.itemId] : null;
+      const valid = !!item && q.currency === 'XTR' && Number(q.total_amount) === item.price;
+      await tgApi(fetchImpl, env, botToken, 'answerPreCheckoutQuery',
+        valid ? { pre_checkout_query_id: q.id, ok: true } : { pre_checkout_query_id: q.id, ok: false, error_message: 'Товар недоступен' });
       return json({ ok: true });
     }
     const sp = update.message?.successful_payment;
     if (sp) {
-      const payload = String(sp.invoice_payload ?? '');
-      const rest = payload.startsWith('cosmetic:') ? payload.slice(9) : '';
-      const cut = rest.lastIndexOf(':');
-      const itemId = rest.slice(0, cut);
-      const uid = rest.slice(cut + 1);
-      if (itemId && uid && CATALOG[itemId]) {
-        const key = `owned:${uid}`;
+      const parsed = parseCosmeticPayload(sp.invoice_payload);
+      if (parsed && (sp.currency === undefined || sp.currency === 'XTR')) {
+        const key = `owned:${parsed.uid}`;
         const list = (await kvStore.get(key)) ?? [];
-        if (!list.includes(itemId)) list.push(itemId);
+        if (!list.includes(parsed.itemId)) list.push(parsed.itemId);
         await kvStore.put(key, list);
+      }
+      return json({ ok: true });
+    }
+    const msg = update.message;
+    if (typeof msg?.text === 'string' && /^\/start(@\w+)?(\s|$)/.test(msg.text)) {
+      const payload = (msg.text.trim().split(/\s+/)[1] ?? '').slice(0, 128);
+      const webAppUrl = withStartParam(env.APP_URL, payload);
+      if (msg.chat?.id !== undefined) {
+        await tgApi(fetchImpl, env, botToken, 'sendMessage', {
+          chat_id: msg.chat.id,
+          text: payload ? 'Твой вызов готов. Жми «ИГРАТЬ»!' : 'VELOCITY X: NITRO RUSH — аркадные гонки в Telegram.',
+          reply_markup: { inline_keyboard: [[{ text: '🏁 ИГРАТЬ', web_app: { url: webAppUrl } }]] },
+        });
       }
       return json({ ok: true });
     }
@@ -226,29 +330,11 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
   if (path === '/api/owned' && request.method === 'GET') {
     const user = await authUser();
     if (!user) return json({ error: 'UNAUTHORIZED' }, 401);
-    const items = (await kvStore.get(`owned:${user.id}`)) ?? [];
+    const items = ((await kvStore.get(`owned:${user.id}`)) ?? []).filter((id) => !!CATALOG[id]);
     return json({ items });
   }
 
   return json({ error: 'NOT_FOUND' }, 404);
-}
-
-function publicRow(e) {
-  return { n: e.n, t: e.t, ts: e.ts, place: e.place ?? 0 };
-}
-
-async function tgApi(fetchImpl, token, method, payload) {
-  if (!token) return null;
-  try {
-    const res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    return await res.json();
-  } catch {
-    return null;
-  }
 }
 
 /** Builds a valid initData string (used by tests and local dev tools). */

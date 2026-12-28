@@ -18,6 +18,7 @@ import { clearInputs, prepareTilt } from './input';
 import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, syncBackButton, syncMenuUi } from './menu';
 import { ELIM_FIRST, ELIM_TICK, elimTicksDue, eventById, finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
 import { drawMinimap, syncMinimapSize } from './minimap';
+import { submitRun } from './online';
 import { state, type Ui } from './state';
 import { addCoins, readBest, starsForPlace, writeBest } from './storage';
 
@@ -560,6 +561,16 @@ function onFinish(hud: Hud) {
     };
   }
   lastSummary = summary;
+  if (summary.time > 0) {
+    void submitRun({
+      scope: summary.scope,
+      time: summary.time,
+      place: summary.place,
+      mode: summary.mode,
+      seed: state.raceSeed,
+      code: summary.challengeCode,
+    });
+  }
   clearTimeout(finishT);
   finishT = window.setTimeout(() => {
     if (state.ui !== 'race') return;

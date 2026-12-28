@@ -45,7 +45,8 @@ import {
   type RaceSummary,
   type Settings,
 } from './meta';
-import { API_URL, createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, telegramShareUrl } from './online';
+import { API_URL, createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, serverConfigured, syncOwned, telegramShareUrl } from './online';
+import { AD_DAILY_LIMIT, AD_REWARD_COINS, adOutcomeMessage, adsAvailable, readAdsState, watchRewardedAd } from './ads';
 import { mapInfo } from './menu';
 import { state } from './state';
 import { inTelegram, tg } from './telegram';
@@ -105,23 +106,18 @@ function boardRow(e: BoardEntry, idx: number, me = false): HTMLElement {
 
 async function renderBoard(host: HTMLElement, scope: string, limit = 8) {
   const local = readBoard(scope).slice(0, limit);
-  const paint = (rows: BoardEntry[], online: boolean) => {
+  const paint = (rows: { n: string; t: number; me?: boolean }[], online: boolean) => {
     host.textContent = '';
     if (!rows.length) {
       host.append(h('div', 'hub-empty', online ? 'Онлайн-лидерборд пуст — стань первым!' : 'Пока нет результатов. Пройди заезд!'));
       return;
     }
-    rows.slice(0, limit).forEach((e, i) => host.append(boardRow(e, i, e.n === 'ТЫ')));
+    rows.slice(0, limit).forEach((e, i) => host.append(boardRow({ n: e.n, t: e.t, ts: 0 } as BoardEntry, i, !!e.me || e.n === 'ТЫ')));
   };
   paint(local, false);
   const online = await fetchLeaderboard(scope);
-  if (online?.length && currentKind && !el.hub.classList.contains('hidden')) {
-    const merged: BoardEntry[] = [...local.map((e) => ({ ...e }))];
-    for (const e of online) {
-      if (!merged.some((m) => m.n === e.n && Math.abs(m.t - e.t) < 0.01)) merged.push(e);
-    }
-    merged.sort((a, b) => a.t - b.t);
-    paint(merged, true);
+  if (online !== null && host.isConnected && currentKind && !el.hub.classList.contains('hidden')) {
+    paint(online, true);
   }
 }
 
@@ -328,10 +324,43 @@ function renderShop(body: HTMLElement) {
   const status = h('div', 'hub-hero');
   const left = h('div');
   left.append(h('h3', '', 'ВИТРИНА'), h('small', '', 'Только косметика. Никаких машин за деньги, энергии и лутбоксов.'));
-  status.append(left, h('span', 'hub-tag gold', `${fmtCoins(coins)} МОНЕТ`));
+  const coinsTag = h('span', 'hub-tag gold', `${fmtCoins(coins)} МОНЕТ`);
+  status.append(left, coinsTag);
   body.append(status);
-  const grid = h('div', 'shop-grid');
   const hint = h('p', 'hub-hint', 'Telegram Stars: оплата косметики через инвойс бота. В веб-режиме без сервера доступны монеты.');
+  body.append(hint);
+  // Rewarded ad: +120 coins per view, 5 views per day, Adsgram SDK.
+  const available = adsAvailable();
+  const adState = readAdsState();
+  const adCard = h('div', 'shop-ad');
+  const adInfo = h('div', 'shop-ad-info');
+  const adNote = h('small', '', available ? `Просмотрено сегодня: ${adState.watched} / ${AD_DAILY_LIMIT}` : 'Rewarded-реклама не подключена: задай ADSGRAM_BLOCK_ID на сервере.');
+  adInfo.append(h('b', '', `БОНУС ЗА РЕКЛАМУ · +${AD_REWARD_COINS} МОНЕТ`), adNote);
+  const adBtn = btn(available ? (adState.left > 0 ? `СМОТРЕТЬ · +${AD_REWARD_COINS}` : 'ЛИМИТ НА СЕГОДНЯ') : 'РЕКЛАМА НЕДОСТУПНА', 'btn btn-primary', () => {
+    if (!available) return;
+    adBtn.disabled = true;
+    adNote.textContent = 'Загружаем рекламу…';
+    void watchRewardedAd().then((res) => {
+      if (res === 'reward') {
+        uiCue('confirm');
+        actions?.refreshMenu();
+        hint.textContent = adOutcomeMessage('reward');
+      } else {
+        uiCue('deny');
+        hint.textContent = adOutcomeMessage(res);
+      }
+      const st = readAdsState();
+      adNote.textContent = `Просмотрено сегодня: ${st.watched} / ${AD_DAILY_LIMIT}`;
+      adBtn.textContent = st.left > 0 ? `СМОТРЕТЬ · +${AD_REWARD_COINS}` : 'ЛИМИТ НА СЕГОДНЯ';
+      adBtn.disabled = st.left <= 0;
+      coinsTag.textContent = `${fmtCoins(readCoinsSafe())} МОНЕТ`;
+    });
+  });
+  adBtn.dataset.adReward = '1';
+  if (!available || adState.left <= 0) adBtn.disabled = true;
+  adCard.append(adInfo, adBtn);
+  body.append(adCard);
+  const grid = h('div', 'shop-grid');
   for (const item of SHOP) {
     const owned = shopOwned(item.id);
     const card = h('div', 'shop-card' + (owned ? ' owned' : ''));
@@ -378,7 +407,7 @@ function renderShop(body: HTMLElement) {
     card.append(btns);
     grid.append(card);
   }
-  body.append(grid, hint);
+  body.append(grid);
   const act = h('div', 'hub-actions');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
@@ -399,7 +428,16 @@ async function shopBuyStars(id: string): Promise<{ ok: boolean; reason?: string 
   }
   const inv = await createStarsInvoice(id);
   if (inv?.ok && inv.invoiceLink) {
-    if (openInvoiceUrl(inv.invoiceLink)) return { ok: false, reason: 'Счёт открыт в Telegram — после оплаты косметика появится в гараже.' };
+    const opened = openInvoiceUrl(inv.invoiceLink, (status) => {
+      if (status !== 'paid') return;
+      void syncOwned().then((added) => {
+        if (added.length) {
+          uiCue('confirm');
+          actions?.refreshMenu();
+        }
+      });
+    });
+    if (opened) return { ok: false, reason: 'Счёт открыт в Telegram — после оплаты косметика появится здесь.' };
     return { ok: false, reason: 'Не удалось открыть счёт Telegram.' };
   }
   return { ok: false, reason: inv?.reason === 'NO_BOT_TOKEN' ? 'Бот не настроен на сервере.' : 'Сервер оплаты недоступен.' };
@@ -584,7 +622,9 @@ function renderSettings(body: HTMLElement) {
       '',
       onlineConfigured()
         ? `Онлайн подключён: ${API_URL}`
-        : 'Онлайн-сервер не настроен (VITE_API_URL): лидерборды и челленджи работают локально, Stars доступны только через сервер.',
+        : serverConfigured()
+          ? 'Онлайн-сервер доступен, но Telegram-бот ещё не настроен (BOT_TOKEN): доски и Stars работают локально.'
+          : 'Онлайн-сервер не настроен (VITE_API_URL): лидерборды и челленджи работают локально, Stars доступны только через сервер.',
     ),
   );
   body.append(qCard);
@@ -723,6 +763,9 @@ export function initHub(a: HubActions) {
     }
   });
   window.addEventListener('virazh:open-shop', () => openHub('shop'));
+  window.addEventListener('virazh:owned-changed', () => {
+    if (state.hubOpen && currentKind === 'shop') openHub('shop');
+  });
   refreshDailyChip();
 }
 
