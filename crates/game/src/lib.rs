@@ -3,7 +3,7 @@
 mod fx;
 use fx::Fx;
 use glam::{Mat4, Vec3};
-use virazh_render::mesh::{self, Mesh};
+use virazh_render::mesh::{self, Mesh, ROAD_SURFACE_LIFT};
 use virazh_core::{SceneManager, Settings};
 use virazh_plugins::{FrameInfo, PluginHost};
 use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer, Sprite};
@@ -435,7 +435,7 @@ impl Game {
         let yaw = race.heading;
         let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
         let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, 0.0, roll);
-        let pos = self.track.point(p.s, p.d);
+        let pos = self.track.point(p.s, p.d) + f.up * ROAD_SURFACE_LIFT;
         Some((pos, fw, r, u))
     }
 
@@ -497,7 +497,7 @@ impl Game {
     fn update_showroom_camera(&mut self) {
         let s = showroom_s(&self.track);
         let f = self.track.frame(s);
-        let center = self.track.point(s, 0.0) + Vec3::Y * 0.12;
+        let center = self.track.point(s, 0.0) + f.up * ROAD_SURFACE_LIFT + Vec3::Y * 0.12;
         let orbit = 0.62 + (self.showroom_t * 0.16).sin() * 0.28;
         let dir = f.tangent * orbit.cos() + f.right * orbit.sin();
         let portrait = self.renderer.aspect() < 0.8;
@@ -545,7 +545,7 @@ impl Game {
         let yaw = race.heading;
         let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
         let (_r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, 0.0, roll);
-        let pos = self.track.point(p.s, p.d);
+        let pos = self.track.point(p.s, p.d) + f.up * ROAD_SURFACE_LIFT;
 
         let norm = p.v / 61.0;
         let nitro_k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.6 } } else { 0.0 };
@@ -594,7 +594,7 @@ impl Game {
     fn append_car(&mut self, s: f32, d: f32, lift: f32, yaw: f32, pitch: f32, roll: f32, slot: usize, flame: f32, speed: f32, dt: f32, steer: f32) {
         let f = self.track.frame(s);
         let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, yaw, pitch, roll);
-        let pos = self.track.point(s, d) + Vec3::Y * lift;
+        let pos = self.track.point(s, d) + f.up * (lift + ROAD_SURFACE_LIFT);
         let model = basis_matrix(pos, r, u, fw);
         let slot = slot.min(3);
         let car_id = self.lineup[slot];
@@ -622,7 +622,7 @@ impl Game {
         if self.screens.menu() {
             if self.showroom {
                 let s = showroom_s(&self.track);
-                let base = self.track.point(s, 0.0);
+                let base = self.track.point(s, 0.0) + self.track.frame(s).up * ROAD_SURFACE_LIFT;
                 self.lineup[0] = self.showroom_id;
                 let podium = Mat4::from_translation(Vec3::new(base.x, base.y + 0.02, base.z));
                 self.dyn_mesh.append(&self.podium_tpl, &podium, None);

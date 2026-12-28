@@ -30,21 +30,35 @@ pub const COLLISION_KNOCK_BASE: f32 = 4.2;
 pub const COLLISION_KNOCK_SPEED: f32 = 0.06;
 /// Exponential damping of the collision slide (1/s).
 pub const SLIDE_DAMP: f32 = 2.6;
-/// Full-strength steering yaw rate (rad/s); proportional to speed up to `STEER_FULL_SPEED`.
+/// Full-strength steering yaw rate (rad/s); proportional to speed up to `STEER_FULL_SPEED`
+/// and gently tapered toward top speed for Asphalt 8-style high-speed stability.
 pub const STEER_RATE: f32 = 2.2;
 pub const STEER_FULL_SPEED: f32 = 12.0;
-/// Drift widens the turning arc.
-pub const DRIFT_TURN_K: f32 = 1.35;
+pub const STEER_TAPER_START: f32 = 28.0;
+pub const STEER_TOP_TAPER: f32 = 0.72;
+/// Asphalt 8 drift: tap brake while steering to enter, tap again or straighten to exit.
+/// Drift rotates the car faster (`DRIFT_TURN_K`), costs a little speed and charges nitro.
+pub const DRIFT_TURN_K: f32 = 1.5;
+pub const DRIFT_ENTER_STEER: f32 = 0.2;
+pub const DRIFT_HOLD_STEER: f32 = 0.12;
+pub const DRIFT_EXIT_DELAY: f32 = 0.16;
+pub const DRIFT_CHARGE_DELAY: f32 = 0.15;
+pub const DRIFT_CHARGE_RATE: f32 = 0.12;
 /// Visual half-width of the car model incl. wheels; road-edge bounds keep every wheel on the asphalt.
 pub const CAR_WHEEL_HALF_W: f32 = 1.02;
 /// Visual half-length incl. lights/spoiler, used by the heading-aware road-edge bound.
 pub const CAR_VISUAL_HALF_L: f32 = 2.22;
 /// Gap kept between the tyres/body and the painted asphalt edge (metres).
 pub const ROAD_EDGE_MARGIN: f32 = 0.12;
-/// Lateral bounce factor when the car scrapes the road-edge barrier.
-pub const WALL_BOUNCE: f32 = 0.3;
+/// Guardrail slide: turns the heading toward the barrier tangent (never flips it).
+pub const WALL_ALIGN_RATE: f32 = 3.0;
+/// Small inward rebound factor and cap after a hard wall hit.
+pub const WALL_REBOUND_K: f32 = 0.12;
+pub const WALL_REBOUND_MAX: f32 = 2.0;
 /// Share of the outward impact speed lost when hitting the road-edge barrier.
 pub const WALL_HIT_SPEED_LOSS: f32 = 0.55;
+/// A hard wall hit (normal impact speed above this) cancels active nitro like A8.
+pub const NITRO_BREAK_IMPACT: f32 = 10.0;
 /// Wrong-way: speed along the track direction below minus this (m/s), either
 /// driving forward against the track or reversing along it.
 pub const WRONG_WAY_FLOW: f32 = 2.0;
@@ -56,7 +70,7 @@ pub const REVERSE_ACCEL: f32 = 9.0;
 pub const REVERSE_VMAX: f32 = 12.0;
 /// How long the brake must stay held at a standstill before reverse engages (seconds).
 pub const REVERSE_HOLD_DELAY: f32 = 0.45;
-pub const DRIFT_DECEL: f32 = 1.6;
+pub const DRIFT_DECEL: f32 = 1.8;
 pub const DRIFT_MIN_SPEED: f32 = 22.0;
 pub const WRECK_DECEL: f32 = 14.0;
 pub const WALL_SCRAPE_DECEL: f32 = 4.5;
@@ -148,7 +162,7 @@ impl Event {
 pub struct Input {
     pub steer: f32,
     pub nitro: bool,
-    /// Hold to brake; holding while steering at speed enters a drift.
+    /// Hold to brake/reverse; tap while steering at speed to enter/exit a drift (A8).
     pub brake: bool,
 }
 
@@ -202,6 +216,12 @@ pub struct Race {
     pub nitro_stage: u8,
     pub nitro_timer: f32,
     nitro_prev: bool,
+    brake_prev: bool,
+    /// Seconds spent in the current drift and while steering is straightened.
+    pub drift_time: f32,
+    drift_exit: f32,
+    /// True while the car slides along the road-edge barrier.
+    wall_contact: bool,
     pub invuln: f32,
     pub wreck_timer: f32,
     /// True while the car is driven against the track direction.
@@ -264,6 +284,10 @@ impl Race {
             nitro_stage: 0,
             nitro_timer: 0.0,
             nitro_prev: false,
+            brake_prev: false,
+            drift_time: 0.0,
+            drift_exit: 0.0,
+            wall_contact: false,
             invuln: 0.0,
             wreck_timer: 0.0,
             wrong_way: false,
@@ -431,27 +455,53 @@ impl Race {
         self.heading = wrap_angle(h - k * ds);
         let mut nd = d0 + (self.player.v * sh + self.player_vd) * dt;
         let limit = self.lateral_limit();
+        let mut contact = false;
         if nd.abs() > limit {
             let sign = nd.signum();
             nd = sign * limit;
             let lat_speed = self.player.v * sh + self.player_vd;
             if lat_speed * sign > 0.0 {
-                // Guardrail hit: reflect the outward lateral part of the heading back
-                // inwards, kill the outward slide with a small rebound and lose a share
-                // of the impact speed plus scrape drag.
+                // Guardrail slide (A8): never flip the heading. Steer the nose toward
+                // the barrier tangent, scrub the outward slide and lose speed to
+                // the hit (once) plus continuous scrape drag.
+                contact = true;
                 let impact = lat_speed.abs();
-                let (sh2, ch2) = self.heading.sin_cos();
-                if sh2 * sign > 0.0 {
-                    self.heading = (-WALL_BOUNCE * sh2).atan2(ch2);
+                let strong = !self.wall_contact;
+                // Slide along the barrier: rotate toward the nearest along-track heading
+                // (0 facing forward, ±PI while wrong-way/reversing), never flip through.
+                let target = if self.heading.cos() >= 0.0 {
+                    0.0
+                } else if self.heading >= 0.0 {
+                    std::f32::consts::PI
+                } else {
+                    -std::f32::consts::PI
+                };
+                let diff = wrap_angle(target - self.heading);
+                let align = (WALL_ALIGN_RATE * dt).min(diff.abs());
+                self.heading = wrap_angle(self.heading + diff.signum() * align);
+                if strong {
+                    self.player_vd = -sign * (impact * WALL_REBOUND_K).min(WALL_REBOUND_MAX);
+                } else {
+                    self.player_vd = 0.0;
                 }
-                self.player_vd = -sign * (impact * 0.12).min(2.5);
-                let loss = (impact * WALL_HIT_SPEED_LOSS).min(self.player.v * 0.6);
-                self.player.v =
-                    (self.player.v - loss - WALL_SCRAPE_DECEL * dt).max(0.0);
+                let mut drag = WALL_SCRAPE_DECEL * dt;
+                if strong {
+                    drag += impact * WALL_HIT_SPEED_LOSS;
+                }
+                if self.nitro_active && strong && impact > NITRO_BREAK_IMPACT {
+                    self.nitro_active = false;
+                    self.nitro_perfect = false;
+                    self.nitro_stage = 0;
+                    self.events.push(Event::new(EventKind::NitroEnd, 0.0));
+                }
+                let vdir = if self.player.v < 0.0 { -1.0 } else { 1.0 };
+                let loss = drag.min(self.player.v.abs());
+                self.player.v -= vdir * loss;
             }
             let limit_after = self.lateral_limit();
             nd = nd.clamp(-limit_after, limit_after);
         }
+        self.wall_contact = contact;
         self.player.s = s1;
         self.player.d = nd;
     }
@@ -468,6 +518,9 @@ impl Race {
         self.nitro_perfect = false;
         self.nitro_stage = 0;
         self.drift = false;
+        self.drift_time = 0.0;
+        self.drift_exit = 0.0;
+        self.wall_contact = false;
         self.hit_cd = 0.0;
         self.wrong_way = false;
         self.wrong_way_time = 0.0;
@@ -514,6 +567,9 @@ impl Race {
         self.nitro_perfect = false;
         self.nitro_stage = 0;
         self.drift = false;
+        self.drift_time = 0.0;
+        self.drift_exit = 0.0;
+        self.wall_contact = false;
         self.hit_cd = 0.0;
         self.repair_timer = 0.0;
         self.wrong_way = false;
@@ -529,6 +585,9 @@ impl Race {
         self.nitro_perfect = false;
         self.nitro_stage = 0;
         self.drift = false;
+        self.drift_time = 0.0;
+        self.drift_exit = 0.0;
+        self.wall_contact = false;
         self.wrong_way = false;
         self.wrong_way_time = 0.0;
         self.events
@@ -572,6 +631,7 @@ impl Race {
         if self.wreck_timer > 0.0 {
             self.wreck_timer -= dt;
             self.nitro_prev = input.nitro;
+            self.brake_prev = input.brake;
             self.steer_cur += (0.0 - self.steer_cur) * (8.0 * dt).min(1.0);
             // Wrecked car tumbles on with decaying speed, then respawns on track.
             self.player.v = (self.player.v - WRECK_DECEL * dt).max(0.0);
@@ -607,22 +667,36 @@ impl Race {
         let steer_in = input.steer.clamp(-1.0, 1.0);
         self.steer_cur += (steer_in - self.steer_cur) * (12.0 * dt).min(1.0);
 
-        // nitro: rising edge starts boost, repeated presses stack up to 3 levels
+        // nitro: rising edge starts boost, repeated presses stack up to 3 levels.
+        // A press inside the sweet spot (>= PERFECT_ZONE) turns the boost into
+        // Perfect Nitro: stronger acceleration/top speed and a longer timer.
         let pressed = input.nitro && !self.nitro_prev;
         self.nitro_prev = input.nitro;
         if pressed {
+            let sweet = self.nitro >= PERFECT_ZONE;
             if !self.nitro_active && self.nitro >= NITRO_MIN_START {
                 self.nitro_active = true;
                 self.nitro_stage = 1;
-                self.nitro_perfect = self.nitro >= PERFECT_ZONE;
+                self.nitro_perfect = sweet;
                 self.nitro_timer = if self.nitro_perfect { 4.0 } else { 3.2 };
                 self.drift = false;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
                 let kind = if self.nitro_perfect { EventKind::NitroPerfect } else { EventKind::NitroStart };
                 self.events.push(Event::new(kind, self.nitro));
             } else if self.nitro_active && self.nitro_stage < NITRO_STAGES && self.nitro >= NITRO_MIN_STAGE {
                 self.nitro_stage += 1;
+                if sweet && !self.nitro_perfect {
+                    self.nitro_perfect = true;
+                    self.nitro_timer += 0.8;
+                    self.events.push(Event::new(EventKind::NitroPerfect, self.nitro));
+                }
                 self.nitro_timer += if self.nitro_perfect { 1.6 } else { 1.2 };
                 self.events.push(Event::new(EventKind::NitroStart, self.nitro_stage as f32));
+            } else if self.nitro_active && self.nitro_stage >= NITRO_STAGES && sweet && !self.nitro_perfect {
+                self.nitro_perfect = true;
+                self.nitro_timer += 0.8;
+                self.events.push(Event::new(EventKind::NitroPerfect, self.nitro));
             }
         }
 
@@ -639,12 +713,43 @@ impl Race {
             }
         }
 
-        // drift: hold brake while steering at speed (nitro exits drift)
-        let can_drift = input.brake
-            && !self.nitro_active
-            && self.player.v > DRIFT_MIN_SPEED
-            && self.steer_cur.abs() > 0.15;
-        self.drift = can_drift;
+        // drift (A8): tap brake while steering at speed to enter; tap brake again
+        // or straighten the wheel to exit. Nitro press exits drift, drift charges nitro.
+        let brake_pressed = input.brake && !self.brake_prev;
+        self.brake_prev = input.brake;
+        if brake_pressed {
+            if self.drift {
+                self.drift = false;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
+            } else if !self.nitro_active
+                && self.player.v > DRIFT_MIN_SPEED
+                && steer_in.abs() >= DRIFT_ENTER_STEER
+            {
+                self.drift = true;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
+            }
+        }
+        if self.drift {
+            if self.nitro_active || self.player.v <= DRIFT_MIN_SPEED * 0.85 || self.player.v < 0.0 {
+                self.drift = false;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
+            } else {
+                self.drift_time += dt;
+                if steer_in.abs() < DRIFT_HOLD_STEER {
+                    self.drift_exit += dt;
+                    if self.drift_exit >= DRIFT_EXIT_DELAY {
+                        self.drift = false;
+                        self.drift_time = 0.0;
+                        self.drift_exit = 0.0;
+                    }
+                } else {
+                    self.drift_exit = 0.0;
+                }
+            }
+        }
 
         // longitudinal
         let tun = self.tuning;
@@ -673,7 +778,9 @@ impl Race {
             }
         } else if self.drift {
             self.player.v = (self.player.v - DRIFT_DECEL * dt).max(0.0);
-            self.nitro = (self.nitro + 0.08 * dt).min(1.0);
+            if self.drift_time >= DRIFT_CHARGE_DELAY {
+                self.nitro = (self.nitro + DRIFT_CHARGE_RATE * dt).min(1.0);
+            }
             self.reverse_hold = 0.0;
         } else if self.player.v < vmax {
             self.reverse_hold = 0.0;
@@ -693,14 +800,18 @@ impl Race {
             self.reverse_hold = 0.0;
         }
         // Manual steering: rotate the car's own heading; releasing the wheel keeps it straight.
-        let speed_steer = (self.player.v.abs() / STEER_FULL_SPEED).clamp(0.0, 1.0);
+        // Steering authority ramps up from standstill and tapers near top speed (A8 curve).
+        let speed_abs = self.player.v.abs();
+        let speed_steer = (speed_abs / STEER_FULL_SPEED).clamp(0.0, 1.0);
+        let high_speed = ((speed_abs - STEER_TAPER_START) / (NITRO_VMAX - STEER_TAPER_START)).clamp(0.0, 1.0);
+        let speed_taper = 1.0 - (1.0 - STEER_TOP_TAPER) * high_speed;
         let turn_scale = if self.drift {
             DRIFT_TURN_K * (0.5 + 0.5 * tun.handling)
         } else {
             1.0
         };
         let travel_dir = if self.player.v < 0.0 { -1.0 } else { 1.0 };
-        let turn = self.steer_cur * STEER_RATE * tun.handling * turn_scale * speed_steer * travel_dir;
+        let turn = self.steer_cur * STEER_RATE * tun.handling * turn_scale * speed_steer * speed_taper * travel_dir;
         self.heading = wrap_angle(self.heading + turn * dt);
         if self.player_vd != 0.0 {
             self.player_vd *= (1.0 - SLIDE_DAMP * dt).max(0.0);
@@ -773,6 +884,8 @@ impl Race {
                 self.player.v *= COLLISION_SPEED_KEEP;
                 self.player_vd = side * knock;
                 self.drift = false;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
             }
         } else {
             if let Some(i) = takedown {
@@ -904,7 +1017,7 @@ mod tests {
         r.ai.iter_mut().for_each(|a| a.s = 900.0);
         r.player.s = 300.0;
         r.player.d = 0.0;
-        r.player.v = 50.0;
+        r.player.v = 30.0;
         r.heading = 0.0;
         run(&mut r, 0.25, Input { steer: 1.0, ..Default::default() });
         assert!(r.heading > 0.3, "right steer turns right: heading {}", r.heading);
@@ -914,7 +1027,7 @@ mod tests {
         r.steer_cur = 0.0;
         r.player.s = 300.0;
         r.player.d = 0.0;
-        r.player.v = 50.0;
+        r.player.v = 30.0;
         r.heading = 0.0;
         r.player_vd = 0.0;
         run(&mut r, 0.25, Input { steer: -1.0, ..Default::default() });
@@ -960,19 +1073,20 @@ mod tests {
             assert!(!r.offroad(), "car left the asphalt: d={} lim={lim} h={}", r.player.d, r.heading);
             assert!(r.player.d.abs() <= lim + 1e-4, "d={} lim={lim} h={}", r.player.d, r.heading);
             assert!(r.player.d.abs() <= r.max_d() + 1e-4);
+            assert!(r.heading > -0.05, "barrier must not spin the car: h={}", r.heading);
             max_d = max_d.max(r.player.d.abs());
             min_v = min_v.min(r.player.v);
-            if r.heading < 0.0 {
+            if r.wall_contact {
                 hit_barrier = true;
             }
         }
-        assert!(hit_barrier, "guardrail must reflect the outward heading");
+        assert!(hit_barrier, "car must touch the road-edge barrier");
         assert!(max_d > r.max_d() * 0.95, "car should reach the road edge: max_d={max_d}");
         assert!(min_v < 57.0, "scraping the barrier must slow the car: min_v={min_v}");
     }
 
     #[test]
-    fn road_edge_barrier_reflects_and_slows_without_leaving_asphalt() {
+    fn road_edge_barrier_aligns_and_slows_without_spin() {
         let mut r = race();
         r.invuln = 1000.0;
         run(&mut r, 3.05, Input::default());
@@ -981,9 +1095,10 @@ mod tests {
         r.player.d = r.max_d() - 0.5;
         r.player.v = 45.0;
         r.heading = 0.35;
-        let mut reflected = false;
+        let mut touched = false;
         let mut min_v = 45.0f32;
-        for _ in 0..240 {
+        let mut min_heading = 0.35f32;
+        for _ in 0..480 {
             r.step(1.0 / 120.0, Input::default());
             let lim = r.lateral_limit();
             assert!(!r.offroad(), "d={} lim={lim} h={}", r.player.d, r.heading);
@@ -995,13 +1110,41 @@ mod tests {
                 "wheels/body leave the road texture: d={} extent={extent}",
                 r.player.d
             );
-            if r.heading < 0.0 {
-                reflected = true;
+            if r.wall_contact {
+                touched = true;
             }
+            min_heading = min_heading.min(r.heading);
             min_v = min_v.min(r.player.v);
         }
-        assert!(reflected, "outward heading must bounce off the barrier");
-        assert!(min_v < 40.0, "barrier scrape must cost speed: min_v={min_v}");
+        assert!(touched, "steep heading must hit the barrier");
+        assert!(min_heading >= -1e-4, "barrier hit must not flip the heading: {min_heading}");
+        assert!(r.heading.abs() < 0.05, "car realigns along the barrier: h={}", r.heading);
+        assert!(min_v < 40.0, "barrier hit must cost speed: min_v={min_v}");
+    }
+
+    #[test]
+    fn holding_steer_into_barrier_slides_without_spinning() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = 20.0;
+        r.player.d = r.max_d() - 1.0;
+        r.player.v = 55.0;
+        r.heading = 0.0;
+        let steer_in = Input { steer: 0.6, ..Default::default() };
+        let mut touched = false;
+        for _ in 0..(2.0 / (1.0 / 120.0)) as usize {
+            r.step(1.0 / 120.0, steer_in);
+            assert!(r.heading > -0.05 && r.heading < 1.2, "h={}", r.heading);
+            assert!(!r.offroad());
+            assert!(r.player.d.abs() <= r.lateral_limit() + 1e-4);
+            if r.wall_contact {
+                touched = true;
+            }
+        }
+        assert!(touched, "steering into the wall must reach the barrier");
+        assert!(r.player.v > 5.0, "car keeps sliding forward: v={}", r.player.v);
     }
 
     #[test]
@@ -1192,21 +1335,123 @@ mod tests {
     }
 
     #[test]
-    fn drift_charges_nitro() {
+    fn drift_tap_enters_charges_and_exits() {
         let mut r = race();
         r.invuln = 1000.0;
+        r.nitro = 0.0;
         run(&mut r, 3.05, Input::default());
         r.player.v = 45.0;
         r.player.s = 300.0;
-        r.player.d = 0.0;
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
         r.heading = 0.0;
-        r.ai.iter_mut().for_each(|a| a.s = 600.0);
+        r.player.d = 0.0;
+        // Tap brake while steering at speed enters a drift; the brake must be released.
+        r.step(1.0 / 120.0, Input { steer: 0.4, brake: true, ..Default::default() });
+        assert!(r.drift, "brake tap while steering enters drift");
         let before = r.nitro;
-        run(&mut r, 0.4, Input { steer: 0.35, brake: true, ..Default::default() });
-        assert!(r.nitro > before + 0.02, "nitro {} -> {}", before, r.nitro);
-        assert!(r.drift, "brake while steering at speed enters drift");
+        // Keep steering (no brake held): drift persists while charging nitro.
+        for i in 0..(0.5 / (1.0 / 120.0)) as usize {
+            let steer = if r.heading > 0.0 { -0.25 } else { 0.25 };
+            r.step(1.0 / 120.0, Input { steer, ..Default::default() });
+            assert!(r.drift, "drift persists while steering (step {i}, h={})", r.heading);
+        }
+        assert!(r.nitro > before + 0.02, "drift charges nitro: {} -> {}", before, r.nitro);
+        // Second brake tap exits drift.
+        r.step(1.0 / 120.0, Input { steer: 0.4, brake: true, ..Default::default() });
+        assert!(!r.drift, "second brake tap exits drift");
+        // Re-enter, then straighten the wheel for longer than the exit delay.
+        r.player.v = 45.0;
+        r.heading = 0.0;
+        r.step(1.0 / 120.0, Input { steer: 0.4, ..Default::default() });
+        r.step(1.0 / 120.0, Input { steer: 0.4, brake: true, ..Default::default() });
+        assert!(r.drift, "re-entered drift");
+        r.step(1.0 / 120.0, Input { steer: 0.0, ..Default::default() });
+        run(&mut r, DRIFT_EXIT_DELAY + 0.05, Input::default());
+        assert!(!r.drift, "straightening the wheel exits drift after delay");
+    }
+
+    #[test]
+    fn drift_tap_ignored_below_speed_or_without_steer() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = 300.0;
+        r.player.v = 10.0;
+        r.step(1.0 / 120.0, Input { steer: 0.6, brake: true, ..Default::default() });
+        assert!(!r.drift, "drift needs speed");
+        r.player.v = 45.0;
+        r.brake_prev = false;
+        r.step(1.0 / 120.0, Input { steer: 0.0, brake: true, ..Default::default() });
+        assert!(!r.drift, "drift needs steering");
+    }
+
+    #[test]
+    fn perfect_nitro_on_stack_and_high_speed_taper() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.nitro = 0.5;
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        assert!(r.nitro_active && !r.nitro_perfect);
         run(&mut r, 0.05, Input::default());
-        assert!(!r.drift, "releasing brake ends drift");
+        r.nitro = 0.8;
+        r.drain_events();
+        run(&mut r, 0.02, Input { nitro: true, ..Default::default() });
+        let ev = r.drain_events();
+        assert_eq!(r.nitro_stage, 2);
+        assert!(r.nitro_perfect, "stack press in sweet spot upgrades to perfect nitro");
+        assert!(ev.iter().any(|e| e.kind == EventKind::NitroPerfect), "events: {ev:?}");
+
+        // Steering authority tapers near top speed (curvature baseline subtracted).
+        let yaw_gain = |v: f32, steer: f32| {
+            let mut s = race();
+            s.invuln = 1000.0;
+            run(&mut s, 3.05, Input::default());
+            s.ai.iter_mut().for_each(|a| a.s = 900.0);
+            s.player.s = 300.0;
+            s.player.d = 0.0;
+            s.player.v = v;
+            s.heading = 0.0;
+            s.step(1.0 / 120.0, Input { steer, ..Default::default() });
+            for _ in 0..20 {
+                s.player.v = v;
+                s.step(1.0 / 120.0, Input { steer, ..Default::default() });
+            }
+            s.heading
+        };
+        let mid = yaw_gain(30.0, 1.0) - yaw_gain(30.0, 0.0);
+        let top = yaw_gain(80.0, 1.0) - yaw_gain(80.0, 0.0);
+        assert!(mid > 0.1, "mid-speed steering: {mid}");
+        assert!(top < mid * 0.85, "top-speed steering must taper: top={top} mid={mid}");
+    }
+
+    #[test]
+    fn hard_wall_hit_cancels_nitro() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = 300.0;
+        r.player.d = r.max_d() - 2.0;
+        r.player.v = 80.0;
+        r.heading = 0.2;
+        r.nitro = 0.5;
+        r.step(1.0 / 120.0, Input { nitro: true, ..Default::default() });
+        assert!(r.nitro_active);
+        r.drain_events();
+        let mut ended = false;
+        for _ in 0..240 {
+            r.player.v = r.player.v.max(75.0);
+            r.step(1.0 / 120.0, Input { steer: 0.4, ..Default::default() });
+            if r.drain_events().iter().any(|e| e.kind == EventKind::NitroEnd) {
+                ended = true;
+                break;
+            }
+        }
+        assert!(ended, "hard barrier hit must end nitro");
+        assert!(!r.nitro_active && !r.nitro_perfect && r.nitro_stage == 0);
+        assert!(!r.offroad());
     }
 
     #[test]

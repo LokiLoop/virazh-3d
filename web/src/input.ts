@@ -1,6 +1,6 @@
 // Input: keyboard (arrows/AD steer, Shift/Down brake, Space nitro), multi-touch zones
 // and accelerometer steering (tilt left/right in landscape).
-// Asphalt-style: hold brake while steering at speed to drift; nitro stacks up to 3 stages.
+// Asphalt-style: tap brake while steering at speed to enter/exit drift; nitro stacks up to 3 stages.
 
 import { wasmSetInput } from './api';
 import { el } from './dom';

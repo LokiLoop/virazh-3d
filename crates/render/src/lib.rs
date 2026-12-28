@@ -63,6 +63,9 @@ struct CarPartGpu {
 struct CarGpu {
     parts: Vec<CarPartGpu>,
     pivots: [Vec3; 4],
+    /// Lifts the model so the lowest wheel/body vertex sits on the road surface.
+    lift: f32,
+    wheel_r: [f32; 4],
     bind_group: wgpu::BindGroup,
 }
 
@@ -1010,7 +1013,9 @@ impl Renderer {
             ],
         });
         self.cars.retain(|(k, _)| *k != id);
-        self.cars.push((id, CarGpu { parts, pivots, bind_group }));
+        let lift = data.ground_lift();
+        let wheel_r = [data.wheel_radius(0), data.wheel_radius(1), data.wheel_radius(2), data.wheel_radius(3)];
+        self.cars.push((id, CarGpu { parts, pivots, lift, wheel_r, bind_group }));
         Ok(())
     }
 
@@ -1235,20 +1240,23 @@ impl Renderer {
                 continue;
             };
             let pivots = self.cars[ci].1.pivots;
+            let lift = self.cars[ci].1.lift;
+            let wheel_r = self.cars[ci].1.wheel_r;
+            let model = cr.model * Mat4::from_translation(Vec3::new(0.0, lift, 0.0));
             let mut put = |s: usize, m: Mat4, extra: [f32; 4]| {
                 let u = ModelUniform { model: m.to_cols_array_2d(), extra };
                 let b = bytemuck::bytes_of(&u);
                 let o = s * XF_STRIDE as usize;
                 xf_bytes[o..o + b.len()].copy_from_slice(b);
             };
-            put(slot, cr.model, cr.paint);
+            put(slot, model, cr.paint);
             for i in 0..4 {
                 let steer = if i < 2 { cr.steer * 0.42 } else { 0.0 };
-                let radius = pivots[i].y.max(0.16);
+                let radius = wheel_r[i].max(0.16);
                 let local = Mat4::from_translation(pivots[i])
                     * Mat4::from_rotation_y(steer)
                     * Mat4::from_rotation_x(cr.spin / radius);
-                put(slot + 1 + i, cr.model * local, cr.rim);
+                put(slot + 1 + i, model * local, cr.rim);
             }
             draws.push((ci, slot));
             slot += 5;

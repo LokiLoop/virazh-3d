@@ -19,6 +19,8 @@ pub const FOLIAGE_KIND: f32 = -8.0;
 pub const PROP_KIND: f32 = -9.0;
 pub const GLASS_KIND: f32 = -10.0;
 pub const EMIT_KIND: f32 = -11.0;
+/// Vertical offset of the painted road ribbon above the track frame (`f.pos`).
+pub const ROAD_SURFACE_LIFT: f32 = 0.02;
 
 #[derive(Clone, Debug, Default)]
 pub struct Mesh {
@@ -2811,7 +2813,7 @@ pub fn build_world(track: &Track) -> Mesh {
             for col in 0..=cols {
                 let t = col as f32 / cols as f32 * 2.0 - 1.0;
                 let d = t * half;
-                let p = f.pos + f.right * d + f.up * 0.02;
+                let p = f.pos + f.right * d + f.up * ROAD_SURFACE_LIFT;
                 m.verts.push(Vertex {
                     pos: p.to_array(),
                     normal: f.up.to_array(),

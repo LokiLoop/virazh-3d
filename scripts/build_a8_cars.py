@@ -692,7 +692,14 @@ def make_car_assets(obb, slug, paint_hex):
     body_pos = np.concatenate(parts["body"]["pos"]).astype(np.float64)
     mn = body_pos.min(axis=0)
     mx = body_pos.max(axis=0)
-    shift = np.array([-(mn[0] + mx[0]) * 0.5, -mn[1], -(mn[2] + mx[2]) * 0.5], dtype=np.float32)
+    # Ground reference includes the wheels (their vertices are local to the pivot, which can
+    # sit lower than the body after scaling), so tyres rest on y = 0 instead of sinking in.
+    min_y = mn[1]
+    for k in PARTS:
+        if k.startswith("wheel") and pivots[k] is not None and parts[k]["pos"]:
+            wp = np.concatenate(parts[k]["pos"]).astype(np.float64)
+            min_y = min(min_y, float(pivots[k][1] + wp[:, 1].min()))
+    shift = np.array([-(mn[0] + mx[0]) * 0.5, -min_y, -(mn[2] + mx[2]) * 0.5], dtype=np.float32)
     for k in PARTS:
         if k.startswith("wheel"):
             pv = pivots[k]

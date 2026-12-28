@@ -17,6 +17,34 @@ pub struct CarData {
     pub parts: Vec<CarPart>,
 }
 
+impl CarData {
+    /// Height the lowest tyre/body vertex sits below the model origin (>= 0).
+    /// Wheels are stored relative to their own pivot, body/glass relative to the car centre;
+    /// shifting by this lift puts every wheel flush on the road surface.
+    pub fn ground_lift(&self) -> f32 {
+        let mut min_y = f32::INFINITY;
+        for (i, part) in self.parts.iter().enumerate() {
+            let offset = if i >= 2 { part.pivot.y } else { 0.0 };
+            for v in &part.verts {
+                min_y = min_y.min(offset + v.pos[1]);
+            }
+        }
+        if min_y.is_finite() { (-min_y).max(0.0) } else { 0.0 }
+    }
+
+    /// Wheel visual radius (half of the local Y span) with a pivot-height fallback.
+    pub fn wheel_radius(&self, wheel: usize) -> f32 {
+        let Some(part) = self.parts.get(2 + wheel) else { return 0.33 };
+        let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+        for v in &part.verts {
+            lo = lo.min(v.pos[1]);
+            hi = hi.max(v.pos[1]);
+        }
+        let r = (hi - lo) * 0.5;
+        if r.is_finite() && r > 0.05 { r } else { part.pivot.y.max(0.16) }
+    }
+}
+
 struct Cursor<'a> {
     data: &'a [u8],
     pos: usize,
@@ -200,6 +228,31 @@ mod tests {
         let v = &d.parts[0].verts[0];
         assert!((v.kind - 0.85).abs() < 1e-6);
         assert_eq!(v.color, [1.0, 128.0 / 255.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn ground_lift_puts_lowest_wheel_on_ground() {
+        let v = |y: f32| Vertex {
+            pos: [0.0, y, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            color: [1.0; 4],
+            uv: [0.0; 2],
+            kind: 0.0,
+        };
+        let part = |verts: Vec<Vertex>, pivot: Vec3| CarPart { verts, indices: vec![], pivot };
+        let d = CarData {
+            parts: vec![
+                part(vec![v(0.02), v(1.2)], Vec3::ZERO),
+                part(vec![v(0.0)], Vec3::ZERO),
+                part(vec![v(-0.3), v(0.36)], Vec3::new(0.8, 0.33, 1.3)),
+                part(vec![v(-0.35), v(0.31)], Vec3::new(-0.8, 0.33, 1.3)),
+                part(vec![v(-0.1)], Vec3::new(0.8, 0.33, -1.3)),
+                part(vec![v(-0.1)], Vec3::new(-0.8, 0.33, -1.3)),
+            ],
+        };
+        // Lowest wheel bottom = 0.33 - 0.35 = -0.02.
+        assert!((d.ground_lift() - 0.02).abs() < 1e-6);
+        assert!((d.wheel_radius(0) - 0.33).abs() < 1e-5);
     }
 
     #[test]
