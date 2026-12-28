@@ -139,6 +139,45 @@ export const dailyScope = (day = dayKey()) => `daily:${day}`;
 export const weeklyScope = (week = weekKey()) => `weekly:${week}`;
 export const seedScope = (seed: number) => `seed:${seed >>> 0}`;
 export const mapScope = (id: number) => `map:${id}`;
+// ---------- daily events (special rule modes) ----------
+export type EventId = 'knockout' | 'drift' | 'elim';
+export type EventDef = {
+  id: EventId;
+  title: string;
+  desc: string;
+  map: number;
+  /** Time limit in seconds (0 = no timer, ends by finish line / elimination). */
+  limit: number;
+  /** Takedowns, drift seconds or rivals to eliminate depending on the event. */
+  need: number;
+  rewardCoins: number;
+  rewardXp: number;
+};
+export const ELIM_FIRST = 12;
+export const ELIM_TICK = 9;
+/** Number of elimination checks that have happened by race time `t` (first at ELIM_FIRST, then every ELIM_TICK). */
+export function elimTicksDue(t: number, need: number): number {
+  if (t < ELIM_FIRST) return 0;
+  return Math.min(need, Math.floor((t - ELIM_FIRST) / ELIM_TICK + 1e-6) + 1);
+}
+export const EVENTS: EventDef[] = [
+  { id: 'knockout', title: 'НОКАУТ-РАШ', desc: 'Сбей 2 соперника в нитро и финишируй за 60 секунд.', map: 0, limit: 60, need: 2, rewardCoins: 800, rewardXp: 40 },
+  { id: 'drift', title: 'ДРИФТ-МАСТЕР', desc: 'Набери 2.0 с суммарного дрифта и финишируй за 90 секунд.', map: 4, limit: 90, need: 2, rewardCoins: 700, rewardXp: 35 },
+  { id: 'elim', title: 'НА ВЫЖИВАНИЕ', desc: 'Первый выбывает через 12 с, затем каждые 9 с. Не окажись позади всех и останься один.', map: 2, limit: 0, need: 3, rewardCoins: 900, rewardXp: 45 },
+];
+export const eventById = (id: string | null): EventDef | null => EVENTS.find((e) => e.id === id) ?? null;
+export function eventGoalText(ev: EventDef): string {
+  if (ev.id === 'knockout') return `${ev.need} нокдауна и финиш за ${ev.limit} с`;
+  if (ev.id === 'drift') return `${ev.need.toFixed(1)} с дрифта и финиш за ${ev.limit} с`;
+  return `пережить ${ev.need} выбывания (первое через ${ELIM_FIRST} с, далее каждые ${ELIM_TICK} с)`;
+}
+export type EventDayState = { done: string[]; best: Record<string, number> };
+export const eventScope = (id: string, day = dayKey()) => `event:${id}:${day}`;
+export function readEventState(day = dayKey()): EventDayState {
+  const raw = readJson<Partial<EventDayState>>('virazh3d.events.' + day, {});
+  return { done: Array.isArray(raw.done) ? raw.done : [], best: raw.best && typeof raw.best === 'object' ? raw.best : {} };
+}
+
 export function dailyTarget(length: number): number {
   return Math.round(length / 43 + 1);
 }
@@ -365,6 +404,10 @@ export type RaceSummary = {
   boardRank: number | null;
   missionsDone: string[];
   passXp: number;
+  eventDone: boolean;
+  eventTitle: string | null;
+  eventReward: number;
+  eventXp: number;
 };
 export type FinishInput = {
   place: number;
@@ -376,6 +419,9 @@ export type FinishInput = {
   takedowns: number;
   perfectNitros: number;
   nearMisses: number;
+  /** Rivals removed in the elimination event mode. */
+  eliminated?: number;
+  playerOut?: boolean;
 };
 
 export function finishRun(inp: FinishInput): RaceSummary {
@@ -389,6 +435,10 @@ export function finishRun(inp: FinishInput): RaceSummary {
   let coins = inp.coinsBase;
   let boardRank: number | null = null;
   let challengeCode: string | null = null;
+  let eventDone = false;
+  let eventTitle: string | null = null;
+  let eventReward = 0;
+  let eventXpGain = 0;
 
   if (mode === 'daily') {
     const st = dailyState(today);
@@ -412,6 +462,33 @@ export function finishRun(inp: FinishInput): RaceSummary {
     if (targetBeaten) coins += 400;
     challengeCode = state.challenge.code;
     addToBoard('challenge:' + state.challenge.code.slice(0, 40), 'ТЫ', inp.time);
+  } else if (mode === 'event' && state.raceEvent) {
+    const ev = eventById(state.raceEvent);
+    if (ev) {
+      eventTitle = ev.title;
+      const elim = inp.eliminated ?? 0;
+      const inTime = ev.limit <= 0 || inp.time <= ev.limit;
+      eventDone =
+        ev.id === 'knockout'
+          ? !inp.playerOut && inTime && inp.takedowns >= ev.need
+          : ev.id === 'drift'
+            ? !inp.playerOut && inTime && inp.drift >= ev.need
+            : !inp.playerOut && elim >= ev.need;
+      if (eventDone) {
+        const st = readEventState(today);
+        record = !st.best[ev.id] || inp.time < st.best[ev.id];
+        if (record) st.best[ev.id] = inp.time;
+        if (!st.done.includes(ev.id)) {
+          st.done.push(ev.id);
+          coins += ev.rewardCoins;
+          eventReward = ev.rewardCoins;
+          eventXpGain = ev.rewardXp;
+        }
+        writeJson('virazh3d.events.' + today, st);
+        boardRank = addToBoard(eventScope(ev.id, today), 'ТЫ', inp.time);
+        trackMetric('events');
+      }
+    }
   } else {
     const key = scope.startsWith('seed:') ? 'virazh3d.seedbest.' + scope : '';
     const mapId = Number(scope.replace('map:', ''));
@@ -446,7 +523,7 @@ export function finishRun(inp: FinishInput): RaceSummary {
     daily: mode === 'daily' ? 1 : 0,
     weekly: mode === 'weekly' ? 1 : 0,
   });
-  const passXp = addPassXp(10 + (inp.place === 1 ? 8 : inp.place <= 3 ? 4 : 0) + Math.min(10, Math.floor(inp.drift)));
+  const passXp = addPassXp(10 + (inp.place === 1 ? 8 : inp.place <= 3 ? 4 : 0) + Math.min(10, Math.floor(inp.drift)) + eventXpGain);
   trackMetric('finishes');
   trackMetric(`mode:${mode}`);
   if (challengeCode) trackMetric('challengeCodes');
@@ -469,6 +546,10 @@ export function finishRun(inp: FinishInput): RaceSummary {
     boardRank,
     missionsDone,
     passXp,
+    eventDone,
+    eventTitle,
+    eventReward,
+    eventXp: eventXpGain,
   };
 }
 

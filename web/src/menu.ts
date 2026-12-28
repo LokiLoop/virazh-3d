@@ -209,6 +209,7 @@ export function applyMap(id: number, announce = false) {
   currentSeed = 0;
   state.raceSeed = null;
   state.raceMode = 'sprint';
+  state.raceEvent = null;
   state.raceScope = mapScope(m.id);
   state.challenge = null;
   saveMap(m.id);

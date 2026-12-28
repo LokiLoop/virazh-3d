@@ -1,7 +1,7 @@
 // Minimal shared UI state (avoids circular imports between ui/menu/telegram/input).
 
 export type Ui = 'loading' | 'menu' | 'race' | 'paused' | 'finish';
-export type RaceMode = 'sprint' | 'daily' | 'weekly' | 'challenge' | 'seed';
+export type RaceMode = 'sprint' | 'daily' | 'weekly' | 'challenge' | 'seed' | 'event';
 
 export const state: {
   ui: Ui;
@@ -11,6 +11,8 @@ export const state: {
   photo: boolean;
   onboarding: boolean;
   raceMode: RaceMode;
+  /** Active daily event id (raceMode === 'event'). */
+  raceEvent: string | null;
   raceScope: string;
   raceSeed: number | null;
   trackLength: number;
@@ -25,6 +27,7 @@ export const state: {
   photo: false,
   onboarding: false,
   raceMode: 'sprint',
+  raceEvent: null,
   raceScope: 'map:0',
   raceSeed: null,
   trackLength: 0,

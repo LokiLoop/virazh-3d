@@ -332,6 +332,28 @@ impl Game {
         self.bursts.clear();
     }
 
+    /// Force-finishes a live race with the current standings (event timers).
+    pub fn finish_now(&mut self) {
+        if let Some(mut race) = self.race.take() {
+            race.finish_now();
+            for ev in race.drain_events() {
+                self.push_race_event(ev.kind, ev.value);
+            }
+            self.race = Some(race);
+        }
+    }
+
+    /// Elimination event tick; returns 0 = rival removed, 1 = player out, 2 = win, 3 = no-op.
+    pub fn elimination_tick(&mut self) -> i32 {
+        let Some(mut race) = self.race.take() else { return 3 };
+        let code = race.elimination_tick();
+        for ev in race.drain_events() {
+            self.push_race_event(ev.kind, ev.value);
+        }
+        self.race = Some(race);
+        code
+    }
+
     pub fn pause(&mut self) {
         self.screens.pause();
     }
@@ -847,7 +869,7 @@ impl Game {
                     .collect();
                 let ghost_delta = self.ghost_delta(race);
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{}}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":{},\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{},\"elimAi\":{},\"playerOut\":{}}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -857,6 +879,7 @@ impl Game {
                     race.nitro_stage,
                     race.drift,
                     race.place(),
+                    1 + race.ai.len(),
                     race.progress(),
                     race.time,
                     race.coins_taken,
@@ -882,6 +905,8 @@ impl Game {
                     race.drift_best,
                     race.perfect_nitros,
                     race.knockdowns,
+                    race.eliminated_ai,
+                    race.player_out,
                 )
             }
             _ => "{\"scene\":\"menu\"}".to_string(),

@@ -1,6 +1,8 @@
 // Screens, race flow, HUD and event presentation.
 
 import {
+  wasmEliminationTick,
+  wasmFinishNow,
   wasmPause,
   wasmResume,
   wasmSetGhost,
@@ -14,7 +16,7 @@ import { $, el, fmtTime, hide, isTouch, setText, show, toggle } from './dom';
 import { closeHub, openHub, refreshDailyChip } from './hub';
 import { clearInputs, prepareTilt } from './input';
 import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, syncBackButton, syncMenuUi } from './menu';
-import { finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
+import { ELIM_FIRST, ELIM_TICK, elimTicksDue, eventById, finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { state, type Ui } from './state';
 import { addCoins, readBest, starsForPlace, writeBest } from './storage';
@@ -187,6 +189,7 @@ export function startRace() {
   el.hud.classList.remove('scrape');
   uiCue('confirm');
   void prepareTilt();
+  elimTicks = 0;
   trackMetric('races');
   if (state.raceMode === 'daily') trackMetric('dailyRuns');
   if (state.raceMode === 'weekly') trackMetric('weeklyRuns');
@@ -211,7 +214,9 @@ export function startRace() {
           ? `ВЫЗОВ · ЦЕЛЬ ${fmtTime(state.challenge.time)}`
           : state.raceMode === 'seed'
             ? `ТРАССА #${state.raceSeed}`
-            : '';
+            : state.raceMode === 'event' && state.raceEvent
+              ? (eventHudLabel({ time: 0 }) ?? '')
+              : '';
   if (modeLabel) {
     el.hudMode.textContent = modeLabel;
     show(el.hudMode);
@@ -227,6 +232,7 @@ export function toMenu() {
   clearInputs();
   uiCue('click');
   state.raceMode = 'sprint';
+  state.raceEvent = null;
   state.challenge = null;
   state.raceScope = mapScope(getCurrentMapId());
   state.raceSeed = null;
@@ -314,6 +320,52 @@ let lastHud: Hud = { scene: 'menu' };
 
 export const getLastHud = () => lastHud;
 
+// ---------- daily events: HUD label + tick driver ----------
+let elimTicks = 0;
+
+function eventHudLabel(hud: Partial<Hud>): string | null {
+  const ev = eventById(state.raceEvent);
+  if (!ev) return null;
+  const t = hud.time ?? 0;
+  if (ev.id === 'knockout') {
+    const left = Math.max(0, ev.limit - t);
+    return `НОКАУТ ${Math.min(ev.need, hud.takedowns ?? 0)}/${ev.need} · ${fmtTime(left)}`;
+  }
+  if (ev.id === 'drift') {
+    const left = Math.max(0, ev.limit - t);
+    return `ДРИФТ ${Math.min(ev.need, hud.driftTotal ?? 0).toFixed(1)}/${ev.need.toFixed(1)} С · ${fmtTime(left)}`;
+  }
+  const done = hud.elimAi ?? 0;
+  if (done >= ev.need || hud.playerOut) return `ВЫЖИВАНИЕ ${done}/${ev.need} · ${hud.playerOut ? 'ВЫБЫЛ' : 'ПОБЕДА'}`;
+  const next = ELIM_FIRST + done * ELIM_TICK;
+  return `ВЫЖИВАНИЕ ${done}/${ev.need} · ВЫБЫВАНИЕ ${fmtTime(Math.max(0, next - t))}`;
+}
+
+/** Drives event rules between sim steps. Returns true when a wasm call may have emitted events. */
+export function tickRaceEvent(hud: Hud): boolean {
+  if (state.raceMode !== 'event' || !state.raceEvent || state.photo) return false;
+  if (hud.phase !== 'racing') return false;
+  const ev = eventById(state.raceEvent);
+  if (!ev) return false;
+  const t = hud.time ?? 0;
+  if (ev.limit > 0 && t >= ev.limit) {
+    wasmFinishNow();
+    return true;
+  }
+  if (ev.id === 'elim') {
+    const due = elimTicksDue(t, ev.need);
+    if (due > elimTicks) {
+      elimTicks = due;
+      const res = wasmEliminationTick();
+      if (res === 0) showToast(`СОПЕРНИК ВЫБЫЛ · ОСТАЛОСЬ ${ev.need - elimTicks + 1}`, 'pink', 1600);
+      else if (res === 1) showToast('ТЫ ВЫБЫЛ', 'crash', 1600);
+      else if (res === 2) showToast('ПОСЛЕДНИЙ СОПЕРНИК ВЫБЫЛ!', 'gold', 1600);
+      return res !== 3;
+    }
+  }
+  return false;
+}
+
 export function updateHud(hud: Hud) {
   if (hud.scene !== 'race' || state.ui === 'menu') return;
   lastHud = hud;
@@ -383,6 +435,13 @@ export function updateHud(hud: Hud) {
   el.damageBox.setAttribute('aria-valuenow', String(Math.round(dmg)));
   el.damageBox.classList.toggle('high', dmg >= 70);
   el.damageBox.classList.toggle('danger', dmg >= 100);
+  if (state.raceMode === 'event' && state.raceEvent) {
+    const label = eventHudLabel(hud);
+    if (label) {
+      setText(el.hudMode, label);
+      show(el.hudMode);
+    }
+  }
   drawMinimap(hud);
 }
 
@@ -487,6 +546,8 @@ function onFinish(hud: Hud) {
       takedowns: hud.takedowns ?? 0,
       perfectNitros: hud.perfectNitros ?? 0,
       nearMisses: hud.nearMisses ?? 0,
+      eliminated: hud.elimAi ?? 0,
+      playerOut: !!hud.playerOut,
     });
   } catch (e) {
     console.warn('finish meta failed:', e);
@@ -495,6 +556,7 @@ function onFinish(hud: Hud) {
       drift: hud.driftTotal ?? 0, driftBest: hud.driftBest ?? 0, takedowns: hud.takedowns ?? 0,
       perfectNitros: hud.perfectNitros ?? 0, nearMisses: hud.nearMisses ?? 0, record: false,
       targetBeaten: false, target: null, challengeCode: null, boardRank: null, missionsDone: [], passXp: 0,
+      eventDone: false, eventTitle: null, eventReward: 0, eventXp: 0,
     };
   }
   lastSummary = summary;
@@ -532,8 +594,13 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
       writeBest(mapId, { time: data.time, place: data.place, splits });
     }
   }
-  toggle(el.finishRecord, 'hidden', !isRecord);
-  if (isRecord) el.finishRecord.textContent = summary.mode === 'daily' && summary.targetBeaten ? 'ЦЕЛЬ ДНЯ ВЗЯТА!' : 'НОВЫЙ РЕКОРД!';
+  if (summary.mode === 'event' && summary.eventTitle) {
+    toggle(el.finishRecord, 'hidden', false);
+    el.finishRecord.textContent = summary.eventDone ? `${summary.eventTitle}: ВЫПОЛНЕНО!` : `${summary.eventTitle}: ПРОВАЛЕНО`;
+  } else {
+    toggle(el.finishRecord, 'hidden', !isRecord);
+    if (isRecord) el.finishRecord.textContent = summary.mode === 'daily' && summary.targetBeaten ? 'ЦЕЛЬ ДНЯ ВЗЯТА!' : 'НОВЫЙ РЕКОРД!';
+  }
   // Extras: drift, takedowns, perfect nitro, target, pass XP, missions.
   el.finishExtra.textContent = '';
   el.finishExtra.classList.remove('hidden');
@@ -544,6 +611,9 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
     el.finishExtra.append(c);
   };
   if (summary.target !== null) chip(`ЦЕЛЬ ${fmtTime(summary.target)} ${summary.targetBeaten ? '— ВЗЯТА' : '— НЕ ВЗЯТА'}`, summary.targetBeaten);
+  if (summary.eventTitle) chip(`СОБЫТИЕ: ${summary.eventDone ? 'ВЫПОЛНЕНО' : 'ПРОВАЛЕНО'}`, summary.eventDone);
+  if (summary.eventReward > 0) chip(`+${summary.eventReward} МОНЕТ ЗА СОБЫТИЕ`, true);
+  if (summary.eventXp > 0) chip(`+${summary.eventXp} XP ЗА СОБЫТИЕ`, true);
   if (summary.drift > 0) chip(`ДРИФТ ${summary.drift.toFixed(1)} С`);
   if (summary.takedowns > 0) chip(`НОКДАУНЫ ${summary.takedowns}`);
   if (summary.perfectNitros > 0) chip(`PERFECT ×${summary.perfectNitros}`);

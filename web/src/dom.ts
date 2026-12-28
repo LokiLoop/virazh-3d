@@ -104,6 +104,7 @@ export const el = {
   btnShare: $<HTMLButtonElement>('#btn-share'),
   btnDaily: $<HTMLButtonElement>('#btn-daily'),
   dailyChipSub: $('#daily-chip-sub'),
+  btnEvents: $<HTMLButtonElement>('#btn-events'),
   btnWeekly: $<HTMLButtonElement>('#btn-weekly'),
   btnSeason: $<HTMLButtonElement>('#btn-season'),
   btnShop: $<HTMLButtonElement>('#btn-shop'),

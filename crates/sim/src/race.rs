@@ -247,6 +247,10 @@ pub struct Race {
     pub coins_taken: u32,
     pub finish_time: f32,
     pub finish_place: u32,
+    /// Rivals removed by the elimination event mode.
+    pub eliminated_ai: u32,
+    /// True when the player was knocked out of the elimination event mode.
+    pub player_out: bool,
     next_sector: usize,
 }
 
@@ -311,6 +315,8 @@ impl Race {
             coins_taken: 0,
             finish_time: 0.0,
             finish_place: 0,
+            eliminated_ai: 0,
+            player_out: false,
             next_sector: 0,
         };
         let _ = length;
@@ -609,6 +615,40 @@ impl Race {
         self.wrong_way_time = 0.0;
         self.events
             .push(Event::new(EventKind::Finish, self.finish_place as f32));
+    }
+
+    /// Ends the race immediately with the current standings (event timer).
+    pub fn finish_now(&mut self) {
+        if self.phase == Phase::Racing {
+            self.finish();
+        }
+    }
+
+    /// Elimination event tick: drops the trailing rival, or ends the race when the player is last
+    /// or the last rival is gone. Returns 0 = rival removed, 1 = player out, 2 = all rivals out
+    /// (win), 3 = no-op (not racing / no rivals).
+    pub fn elimination_tick(&mut self) -> i32 {
+        if self.phase != Phase::Racing || self.ai.is_empty() {
+            return 3;
+        }
+        let mut worst = 0usize;
+        for i in 1..self.ai.len() {
+            if self.ai[i].s < self.ai[worst].s {
+                worst = i;
+            }
+        }
+        if self.player.s <= self.ai[worst].s {
+            self.player_out = true;
+            self.finish();
+            return 1;
+        }
+        self.ai.remove(worst);
+        self.eliminated_ai += 1;
+        if self.ai.is_empty() {
+            self.finish();
+            return 2;
+        }
+        0
     }
 
     fn update_ai(&mut self, dt: f32) {
@@ -1823,6 +1863,56 @@ mod tests {
         }
         assert!(r.drift_total > 0.8, "drift_total {}", r.drift_total);
         assert!(r.drift_best > 0.8, "drift_best {}", r.drift_best);
+    }
+
+    #[test]
+    fn finish_now_ends_race_with_current_place() {
+        let mut r = race();
+        run_auto(&mut r, 3.05, Input::default());
+        assert_eq!(r.phase, Phase::Racing);
+        r.finish_now();
+        assert_eq!(r.phase, Phase::Finished);
+        assert_eq!(r.finish_place, r.place());
+        assert!(r.drain_events().iter().any(|e| e.kind == EventKind::Finish));
+        // second call is a no-op
+        let t = r.finish_time;
+        r.finish_now();
+        assert_eq!(r.finish_time, t);
+    }
+
+    #[test]
+    fn elimination_removes_trailing_rival_and_ends_on_win_or_ko() {
+        let mut r = race();
+        run_auto(&mut r, 3.05, Input::default());
+        r.ai[0].s = 500.0;
+        r.ai[1].s = 520.0;
+        r.ai[2].s = 540.0;
+        r.player.s = 600.0;
+        assert_eq!(r.elimination_tick(), 0);
+        assert_eq!(r.ai.len(), 2);
+        assert_eq!(r.eliminated_ai, 1);
+        assert!(r.ai.iter().all(|a| a.s > 500.0), "slowest rival removed");
+        assert_eq!(r.elimination_tick(), 0);
+        let ev = r.drain_events();
+        assert!(!ev.iter().any(|e| e.kind == EventKind::Finish));
+        assert_eq!(r.elimination_tick(), 2, "last rival removed ends the race");
+        assert_eq!(r.phase, Phase::Finished);
+        assert_eq!(r.finish_place, 1);
+        assert_eq!(r.eliminated_ai, 3);
+        assert!(r.drain_events().iter().any(|e| e.kind == EventKind::Finish));
+
+        // Player behind every rival is knocked out.
+        let mut r2 = race();
+        run_auto(&mut r2, 3.05, Input::default());
+        r2.player.s = 400.0;
+        r2.ai[0].s = 450.0;
+        r2.ai[1].s = 470.0;
+        r2.ai[2].s = 490.0;
+        assert_eq!(r2.elimination_tick(), 1);
+        assert!(r2.player_out);
+        assert_eq!(r2.phase, Phase::Finished);
+        assert_eq!(r2.finish_place, 4);
+        assert_eq!(r2.ai.len(), 3);
     }
 
 }

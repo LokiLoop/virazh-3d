@@ -17,6 +17,9 @@ import {
   dailyState,
   dailyTarget,
   dayKey,
+  EVENTS,
+  eventGoalText,
+  readEventState,
   fmtCoins,
   importReplay,
   missionProgress,
@@ -43,15 +46,17 @@ import {
   type Settings,
 } from './meta';
 import { API_URL, createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, telegramShareUrl } from './online';
+import { mapInfo } from './menu';
 import { state } from './state';
 import { inTelegram, tg } from './telegram';
 
-export type HubKind = 'daily' | 'weekly' | 'season' | 'shop' | 'community' | 'settings' | 'share';
+export type HubKind = 'daily' | 'weekly' | 'events' | 'season' | 'shop' | 'community' | 'settings' | 'share';
 
 export type HubActions = {
   startDaily: () => void;
   startWeekly: () => void;
   startSeed: (seed: number) => void;
+  startEvent: (id: string) => void;
   startChallenge: (code: string) => void;
   applySettings: () => void;
   refreshMenu: () => void;
@@ -210,6 +215,46 @@ function renderWeekly(body: HTMLElement) {
     }),
     btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()),
   );
+  body.append(act);
+}
+
+function renderEvents(body: HTMLElement) {
+  const day = dayKey();
+  const st = readEventState(day);
+  const intro = h('div', 'hub-hero');
+  const left = h('div');
+  left.append(h('h3', '', 'ЕЖЕДНЕВНЫЕ СОБЫТИЯ'), h('small', '', `Награды раз в день · сброс ${day}`));
+  intro.append(left, h('span', 'hub-tag gold', `${st.done.length}/${EVENTS.length}`));
+  body.append(intro);
+  body.append(h('p', '', 'Особые правила на фиксированных трассах. Выполни цель — получи монеты и XP сезона один раз в день.'));
+  for (const ev of EVENTS) {
+    const done = st.done.includes(ev.id);
+    const best = st.best[ev.id];
+    const card = h('div', 'event-card hub-card' + (done ? ' done' : ''));
+    const head = h('div', 'event-head');
+    const tt = h('div');
+    tt.append(
+      h('h4', '', `${ev.title}${done ? ' · ВЫПОЛНЕНО ✓' : ''}`),
+      h('small', '', `${mapInfo(ev.map)?.name ?? `Трасса ${ev.map}`} · ${eventGoalText(ev)}`),
+    );
+    head.append(tt);
+    const reward = h('div', 'event-reward');
+    reward.append(h('b', '', `+${ev.rewardCoins} МОНЕТ`), h('small', '', `+${ev.rewardXp} XP`));
+    head.append(reward);
+    card.append(head, h('p', '', ev.desc));
+    const foot = h('div', 'event-foot');
+    foot.append(h('small', '', best ? `ЛУЧШЕЕ ВРЕМЯ: ${fmtTime(best)}` : 'ЛУЧШЕЕ ВРЕМЯ: —'));
+    const go = btn(done ? 'ЕЩЁ ЗАЕЗД' : 'ЕХАТЬ', done ? 'btn btn-ghost' : 'btn btn-primary', () => {
+      uiCue('confirm');
+      actions?.startEvent(ev.id);
+    });
+    go.dataset.event = ev.id;
+    foot.append(go);
+    card.append(foot);
+    body.append(card);
+  }
+  const act = h('div', 'hub-actions');
+  act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
 
@@ -644,6 +689,7 @@ export function initHub(a: HubActions) {
   const map: [HTMLElement | null, HubKind][] = [
     [el.btnDaily, 'daily'],
     [el.btnWeekly, 'weekly'],
+    [el.btnEvents, 'events'],
     [el.btnSeason, 'season'],
     [el.btnShop, 'shop'],
     [el.btnCommunity, 'community'],
@@ -694,6 +740,7 @@ const BIOME_RU: Record<string, string> = { coast: 'побережье', city: '�
 const TITLES: Record<HubKind, [string, string]> = {
   daily: ['ТРАССА ДНЯ', 'НОВЫЙ СИД КАЖДЫЙ ДЕНЬ'],
   weekly: ['ТУРНИР НЕДЕЛИ', 'КАРТА НЕДЕЛИ · ТОП-100'],
+  events: ['СОБЫТИЯ', 'ОСОБЫЕ РЕЖИМЫ · НАГРАДЫ РАЗ В ДЕНЬ'],
   season: ['СЕЗОН И МИССИИ', 'БЕСПЛАТНЫЙ КОСМЕТИЧЕСКИЙ ПРОПУСК'],
   shop: ['ШОП', 'ТОЛЬКО КОСМЕТИКА'],
   community: ['СООБЩЕСТВО', 'ТРАССЫ ПО СИДУ · ВЫЗОВЫ · ПОВТОРЫ'],
@@ -712,6 +759,7 @@ export function openHub(kind: HubKind, summary?: RaceSummary) {
   el.hubBody.scrollTop = 0;
   if (kind === 'daily') renderDaily(el.hubBody);
   else if (kind === 'weekly') renderWeekly(el.hubBody);
+  else if (kind === 'events') renderEvents(el.hubBody);
   else if (kind === 'season') renderSeason(el.hubBody);
   else if (kind === 'shop') renderShop(el.hubBody);
   else if (kind === 'community') renderCommunity(el.hubBody);

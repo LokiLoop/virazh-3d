@@ -49,6 +49,8 @@ import {
   dailyState,
   decodeChallenge,
   encodeChallenge,
+  eventById,
+  eventScope,
   importReplay,
   missionProgress,
   metricsSummary,
@@ -122,6 +124,7 @@ import {
   startRace,
   syncFxButtons,
   toMenu,
+  tickRaceEvent,
   togglePhoto,
   updateHud,
 } from './ui';
@@ -174,6 +177,7 @@ function startDaily() {
   const seed = dailySeed();
   const info = applySeedTrack(seed);
   state.raceMode = 'daily';
+  state.raceEvent = null;
   state.raceScope = dailyScope();
   state.raceSeed = seed;
   state.trackLength = info?.length ?? 0;
@@ -185,6 +189,7 @@ function startWeekly() {
   const seed = weeklySeed();
   const info = applySeedTrack(seed);
   state.raceMode = 'weekly';
+  state.raceEvent = null;
   state.raceScope = weeklyScope();
   state.raceSeed = seed;
   state.trackLength = info?.length ?? 0;
@@ -196,9 +201,24 @@ function startSeed(seed: number) {
   const s = seed >>> 0;
   const info = applySeedTrack(s);
   state.raceMode = 'seed';
+  state.raceEvent = null;
   state.raceScope = seedScope(s);
   state.raceSeed = s;
   state.trackLength = info?.length ?? 0;
+  startRace();
+}
+
+function startEvent(id: string) {
+  const ev = eventById(id);
+  if (!ev) return;
+  finishUiToRace();
+  applyMap(ev.map);
+  state.raceMode = 'event';
+  state.raceEvent = ev.id;
+  state.raceScope = eventScope(ev.id);
+  state.raceSeed = null;
+  state.challenge = null;
+  state.trackLength = 0;
   startRace();
 }
 
@@ -217,6 +237,7 @@ function acceptChallenge(rawCode: string): { ok: boolean; kind: 'challenge' | 's
   if (c.map >= 0 && c.map < getMaps().length) {
     applyMap(c.map);
     state.raceMode = 'challenge';
+    state.raceEvent = null;
     state.challenge = { code: c.code, map: c.map, seed: null, time: c.time, ghost: c.samples };
     state.raceScope = 'challenge:' + c.code.slice(0, 60);
     state.raceSeed = null;
@@ -264,7 +285,8 @@ function loop(now: number) {
     if (state.ui === 'race') {
       computeInput();
       wasmFrame(dt);
-      const hud = JSON.parse(wasmHudJson()) as Hud;
+      let hud = JSON.parse(wasmHudJson()) as Hud;
+      if (tickRaceEvent(hud)) hud = JSON.parse(wasmHudJson()) as Hud;
       recordGhostSample(hud);
       updateHud(hud);
       const evs = JSON.parse(wasmEventsJson()) as GameEvent[];
@@ -366,6 +388,7 @@ async function boot() {
     startDaily,
     startWeekly,
     startSeed,
+    startEvent,
     startChallenge: (code) => {
       const res = acceptChallenge(code);
       if (!res.ok) trackMetric('challengeBad');
@@ -413,6 +436,14 @@ async function boot() {
     setInput: (steer: number, nitro: boolean, brake: boolean) => wasmSetInput(steer, nitro, brake),
     frame: (dt: number) => wasmFrame(dt),
     fastForward: (s: number) => wasmFastForward(s),
+    /** Test hook: drives event timers/elimination ticks (same call the render loop makes). */
+    tickEvent: () => {
+      try {
+        return tickRaceEvent(JSON.parse(wasmHudJson()) as Hud);
+      } catch {
+        return false;
+      }
+    },
     /** Test hook: feeds current HUD into the ghost recorder (same call the render loop makes). */
     sampleGhost: () => {
       try {
@@ -456,6 +487,7 @@ async function boot() {
     startDaily,
     startWeekly,
     startSeed,
+    startEvent,
     acceptChallenge,
     challenge: (code: string) => acceptChallenge(code),
     launch: (search?: string, startParam?: string) =>

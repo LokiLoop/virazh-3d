@@ -7,6 +7,8 @@ import init, {
   resize as wasmResize,
   set_input as wasmSetInput,
   start_race as wasmStartRace,
+  finish_now as wasmFinishNow,
+  elimination_tick as wasmEliminationTick,
   pause as wasmPause,
   resume as wasmResume,
   to_menu as wasmToMenu,
@@ -46,6 +48,8 @@ export {
   wasmResize,
   wasmSetInput,
   wasmStartRace,
+  wasmFinishNow,
+  wasmEliminationTick,
   wasmPause,
   wasmResume,
   wasmToMenu,
@@ -114,6 +118,8 @@ export type Hud = {
   driftBest?: number;
   perfectNitros?: number;
   takedowns?: number;
+  elimAi?: number;
+  playerOut?: boolean;
 };
 
 export type MapShape = { id: number; length: number; half: number; pts: number[] };

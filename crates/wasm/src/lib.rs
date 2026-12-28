@@ -53,6 +53,16 @@ pub fn start_race() {
 }
 
 #[wasm_bindgen]
+pub fn finish_now() {
+    with_game(|g| g.finish_now(), ());
+}
+
+#[wasm_bindgen]
+pub fn elimination_tick() -> i32 {
+    with_game(|g| g.elimination_tick(), 3)
+}
+
+#[wasm_bindgen]
 pub fn pause() {
     with_game(|g| g.pause(), ());
 }
