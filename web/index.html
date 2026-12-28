@@ -141,20 +141,20 @@
           <p class="garage-blurb" id="garage-blurb"></p>
 
           <div class="garage-tabs" id="garage-tabs" role="tablist" aria-label="Тюнинг">
-            <button class="garage-tab on" type="button" role="tab" data-tab="performance" aria-selected="true">PERFORMANCE</button>
-            <button class="garage-tab" type="button" role="tab" data-tab="nitro" aria-selected="false">NITRO</button>
-            <button class="garage-tab" type="button" role="tab" data-tab="tuning" aria-selected="false">TUNING</button>
-            <button class="garage-tab" type="button" role="tab" data-tab="paint" aria-selected="false">PAINT</button>
-            <button class="garage-tab" type="button" role="tab" data-tab="rims" aria-selected="false">RIMS</button>
-            <button class="garage-tab" type="button" role="tab" data-tab="body" aria-selected="false">BODY KITS</button>
+            <button class="garage-tab on" id="tab-performance" type="button" role="tab" data-tab="performance" aria-selected="true" aria-controls="pane-performance" tabindex="0">PERFORMANCE</button>
+            <button class="garage-tab" id="tab-nitro" type="button" role="tab" data-tab="nitro" aria-selected="false" aria-controls="pane-nitro" tabindex="-1">NITRO</button>
+            <button class="garage-tab" id="tab-tuning" type="button" role="tab" data-tab="tuning" aria-selected="false" aria-controls="pane-tuning" tabindex="-1">TUNING</button>
+            <button class="garage-tab" id="tab-paint" type="button" role="tab" data-tab="paint" aria-selected="false" aria-controls="pane-paint" tabindex="-1">PAINT</button>
+            <button class="garage-tab" id="tab-rims" type="button" role="tab" data-tab="rims" aria-selected="false" aria-controls="pane-rims" tabindex="-1">RIMS</button>
+            <button class="garage-tab" id="tab-body" type="button" role="tab" data-tab="body" aria-selected="false" aria-controls="pane-body" tabindex="-1">BODY KITS</button>
           </div>
           <div class="garage-panes" id="garage-panes">
-            <div class="garage-pane" data-pane="performance"></div>
-            <div class="garage-pane hidden" data-pane="nitro"></div>
-            <div class="garage-pane hidden" data-pane="tuning"></div>
-            <div class="garage-pane hidden" data-pane="paint"></div>
-            <div class="garage-pane hidden" data-pane="rims"></div>
-            <div class="garage-pane hidden" data-pane="body"></div>
+            <div class="garage-pane" id="pane-performance" data-pane="performance" role="tabpanel" aria-labelledby="tab-performance"></div>
+            <div class="garage-pane hidden" id="pane-nitro" data-pane="nitro" role="tabpanel" aria-labelledby="tab-nitro"></div>
+            <div class="garage-pane hidden" id="pane-tuning" data-pane="tuning" role="tabpanel" aria-labelledby="tab-tuning"></div>
+            <div class="garage-pane hidden" id="pane-paint" data-pane="paint" role="tabpanel" aria-labelledby="tab-paint"></div>
+            <div class="garage-pane hidden" id="pane-rims" data-pane="rims" role="tabpanel" aria-labelledby="tab-rims"></div>
+            <div class="garage-pane hidden" id="pane-body" data-pane="body" role="tabpanel" aria-labelledby="tab-body"></div>
           </div>
 
           <div class="garage-buy">

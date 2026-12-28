@@ -349,15 +349,32 @@ function buildUpgradeUi() {
         `<div class="swatches" aria-hidden="true">${sw}</div><span class="soon-badge">СКОРО</span></div>`;
     }
   }
-  el.garageTabs?.querySelectorAll<HTMLButtonElement>('.garage-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tab = btn.dataset.tab as GarageTab | undefined;
-      if (!tab || tab === activeTab) return;
-      uiCue('click');
-      activeTab = tab;
-      renderTab();
+  const tabs = [...(el.garageTabs?.querySelectorAll<HTMLButtonElement>('.garage-tab') ?? [])];
+  if (el.garageTabs && el.garageTabs.dataset.bound !== '1') {
+    el.garageTabs.dataset.bound = '1';
+    for (const btn of tabs) {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as GarageTab | undefined;
+        if (!tab || tab === activeTab) return;
+        uiCue('click');
+        activeTab = tab;
+        renderTab();
+      });
+    }
+    el.garageTabs.addEventListener('keydown', (e) => {
+      const idx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (idx < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
     });
-  });
+  }
   renderTab();
 }
 
@@ -366,6 +383,7 @@ function renderTab() {
     const on = btn.dataset.tab === activeTab;
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
   });
   el.garagePanes?.querySelectorAll<HTMLElement>('.garage-pane').forEach((pane) => {
     pane.classList.toggle('hidden', pane.dataset.pane !== activeTab);
@@ -741,6 +759,22 @@ function buildGarage() {
     el.garageBases.append(chip);
     chipByBase.set(b.id, chip);
   }
+  el.garageBases.onkeydown = (e) => {
+    const chips = [...el.garageBases.querySelectorAll<HTMLButtonElement>('.base-chip')];
+    const idx = chips.indexOf(document.activeElement as HTMLButtonElement);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % chips.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + chips.length) % chips.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = chips.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    const target = chips[next];
+    target.click();
+    target.focus();
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
   buildUpgradeUi();
 }
 
