@@ -1551,6 +1551,46 @@ body.touch .menu-hint { display: none; }
   text-shadow: 0 4px 0 #5a0b30, 0 0 30px rgba(255, 45, 149, 0.8);
 }
 .wreck small { font-family: var(--font); font-size: 0.2em; letter-spacing: 0.3em; color: var(--gold); }
+.wrong-way {
+  position: absolute;
+  left: 50%;
+  top: 32%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 22px;
+  text-align: center;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: clamp(28px, 5.5vw, 58px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(120, 8, 40, 0.74);
+  border: 2px solid var(--pink);
+  border-radius: 10px;
+  box-shadow: 0 0 28px rgba(255, 45, 149, 0.55);
+  text-shadow: 0 3px 0 #5a0b30;
+  pointer-events: none;
+  animation: wrong-way-pulse 0.9s ease-in-out infinite;
+}
+.wrong-way small {
+  font-family: var(--font);
+  font-style: normal;
+  font-size: clamp(11px, 1.6vw, 15px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+}
+@keyframes wrong-way-pulse {
+  50% { opacity: 0.72; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrong-way { animation: none; }
+}
 
 /* ---------- touch ---------- */
 #touch { position: fixed; inset: 0; z-index: 12; pointer-events: none; }

@@ -295,6 +295,7 @@ impl Game {
             EventKind::Land => ("land", 0.3 + (value * 0.15).min(0.3)),
             EventKind::Takedown => ("takedown", 0.4),
             EventKind::Crash => ("crash", 0.3 + (value / 15.0).clamp(0.0, 1.0) * 0.6),
+            EventKind::WrongWay => ("wrong_way", 0.0),
             EventKind::Respawn => ("respawn", 0.35),
             EventKind::Finish => ("finish", 0.2),
         };
@@ -379,7 +380,7 @@ impl Game {
         let (nitro_k, speed, speed_kmh, nitro_active, nitro_perfect) = match &self.race {
             Some(race) if self.screens.in_race() => {
                 let k = if race.nitro_active { if race.nitro_perfect { 1.0 } else { 0.65 } } else { 0.0 };
-                (k, (race.player.v / BASE_VMAX).clamp(0.0, 1.2), race.speed_kmh(), race.nitro_active, race.nitro_perfect)
+                (k, (race.player.v.abs() / BASE_VMAX).clamp(0.0, 1.2), race.speed_kmh(), race.nitro_active, race.nitro_perfect)
             }
             _ => (0.0, 0.0, 0.0, false, false),
         };
@@ -728,7 +729,7 @@ impl Game {
                     .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
                     .collect();
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -746,6 +747,8 @@ impl Game {
                     race.finish_place,
                     race.finish_time,
                     race.wreck_timer > 0.0,
+                    race.wrong_way,
+                    race.wrong_way_remaining(),
                     race.damage,
                     race.near_misses,
                     race.best_combo_air,
@@ -785,9 +788,9 @@ impl Game {
     pub fn dbg_json(&self) -> String {
         match &self.race {
             Some(race) => format!(
-                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"heading\":{:.3},\"offroad\":{},\"vd\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\",\"damage\":{:.1},\"wreck\":{},\"hitCd\":{:.2}}}",
-                race.player.s, race.player.d, race.player.v, race.heading, race.offroad(), race.player_vd, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase,
-                race.damage, race.wreck_timer > 0.0, race.hit_cd
+                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"heading\":{:.3},\"offroad\":{},\"limit\":{:.2},\"vd\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\",\"damage\":{:.1},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"hitCd\":{:.2}}}",
+                race.player.s, race.player.d, race.player.v, race.heading, race.offroad(), race.lateral_limit(), race.player_vd, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase,
+                race.damage, race.wreck_timer > 0.0, race.wrong_way, race.wrong_way_remaining(), race.hit_cd
             ),
             None => "{}".to_string(),
         }

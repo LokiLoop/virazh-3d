@@ -33,6 +33,8 @@ export const el = {
   toast: $('#toast'),
   split: $('#hud-split'),
   wreck: $('#wreck'),
+  wrongWay: $('#wrong-way'),
+  wrongWayTimer: $('#wrong-way-timer'),
   damageBox: $('#hud-damage-box'),
   damageFill: $('#hud-damage-fill'),
   damageVal: $('#hud-damage-val'),

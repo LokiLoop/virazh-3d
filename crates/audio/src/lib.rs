@@ -81,6 +81,7 @@ impl Mixer {
             EventKind::Land => ("car_land", 0.55 + value.clamp(0.0, 1.0) * 0.25, 1.0),
             EventKind::Takedown => ("near_miss", 0.9, 0.78),
             EventKind::Crash => ("crash", 0.55 + (value / 15.0).clamp(0.0, 1.0) * 0.45, 1.0),
+            EventKind::WrongWay => return,
             EventKind::Respawn => ("respawn", 0.55, 1.0),
             EventKind::Finish => {
                 let id = match value.round() as i32 {

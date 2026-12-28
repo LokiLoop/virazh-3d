@@ -92,6 +92,7 @@ export function startRace() {
   clearInputs();
   hide(el.countdown);
   hide(el.wreck);
+  hide(el.wrongWay);
   el.toast.classList.remove('on');
   el.flash.className = '';
   el.finishRecord.classList.add('hidden');
@@ -200,6 +201,10 @@ export function updateHud(hud: Hud) {
   );
   el.tint.style.opacity = active ? (perfect ? '1' : '0.55') : '0';
   toggle(el.wreck, 'hidden', !hud.wreck);
+  toggle(el.wrongWay, 'hidden', !hud.wrongWay);
+  if (hud.wrongWay) {
+    setText(el.wrongWayTimer, `ВОЗВРАТ НА ТРАССУ ЧЕРЕЗ ${Math.ceil(Math.max(0, hud.wrongIn ?? 0))} С`);
+  }
   const dmg = Math.max(0, Math.min(100, hud.damage ?? 0));
   el.damageFill.style.width = `${dmg.toFixed(1)}%`;
   setText(el.damageVal, `${Math.round(dmg)}%`);
@@ -247,7 +252,18 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
       flash('crash');
       if (ev.v > 0) showToast(`УРОН −${Math.round(ev.v)}%`, 'pink', 800);
       break;
+    case 'wrong_way':
+      showToast('НЕ ТУДА!', 'pink', 1400);
+      uiCue('deny');
+      break;
+    case 'respawn':
+      if (ev.v >= 0.5) {
+        hide(el.wrongWay);
+        showToast('НА ТРАССУ!', 'gold', 1200);
+      }
+      break;
     case 'finish':
+      hide(el.wrongWay);
       onFinish(hud);
       break;
   }

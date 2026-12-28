@@ -20,9 +20,9 @@ let lastSent = '';
 // Lateral gravity component along the logical screen-right axis, calibrated against the
 // grip at race start/resume; manual keys/buttons override tilt while held.
 const DEG = Math.PI / 180;
-const TILT_DEADZONE = 0.055; // ~3 deg before steering starts
-const TILT_FULL = 0.42; // ~25 deg to full lock
-const TILT_SMOOTH = 0.25; // low-pass per orientation event
+const TILT_DEADZONE = 0.05; // ~3 deg before steering starts
+const TILT_FULL = 0.38; // ~22 deg to full lock
+const TILT_SMOOTH = 0.28; // low-pass per orientation event
 
 type TiltPermission = 'unknown' | 'granted' | 'denied';
 type PermissionCtor = { requestPermission?: () => Promise<string> };
@@ -37,13 +37,16 @@ let tiltZero = 0;
 let tiltSteer = 0;
 let tiltPermission: TiltPermission = 'unknown';
 let tiltPending = false;
+let tiltRequest: Promise<boolean | null> | null = null;
 
 function logicalRightAngle(): number {
-  const so = screen.orientation as ScreenOrientation | undefined;
+  // Legacy `window.orientation` uses the standard counter-clockwise angle; iOS 16.4+
+  // reports `screen.orientation.angle` with the opposite sign, so prefer the legacy value.
   const legacy = (window as Window & { orientation?: number }).orientation;
-  let a = so?.angle ?? legacy ?? 0;
+  const so = screen.orientation as ScreenOrientation | undefined;
+  let a = typeof legacy === 'number' && Number.isFinite(legacy) ? legacy : (so?.angle ?? 0);
   // CSS force-land rotates the viewport 90 deg clockwise in portrait clients.
-  if (document.body.classList.contains('force-land')) a -= 90;
+  if (document.body.classList.contains('force-land')) a += 90;
   return a * DEG;
 }
 
@@ -54,8 +57,9 @@ function tiltFromEvent(e: DeviceOrientationEvent): number | null {
   const t = logicalRightAngle();
   const br = b * DEG;
   const gr = g * DEG;
-  // Gravity in device coords (cos b sin g, -sin b, -cos b cos g) dotted with screen-right (cos t, sin t, 0).
-  return Math.cos(br) * Math.sin(gr) * Math.cos(t) - Math.sin(br) * Math.sin(t);
+  // Gravity in device coords (cos b sin g, -sin b, -cos b cos g) dotted with the logical
+  // screen-right axis (cos t, -sin t, 0).
+  return Math.cos(br) * Math.sin(gr) * Math.cos(t) + Math.sin(br) * Math.sin(t);
 }
 
 function onOrientation(e: DeviceOrientationEvent) {
@@ -142,18 +146,27 @@ async function askTiltPermission(): Promise<boolean | null> {
   }
 }
 
+function requestTiltOnce(): Promise<boolean | null> {
+  if (tiltRequest) return tiltRequest;
+  tiltPending = true;
+  updateTiltButton();
+  tiltRequest = askTiltPermission().then((ok) => {
+    tiltPending = false;
+    tiltRequest = null;
+    updateTiltButton();
+    return ok;
+  });
+  return tiltRequest;
+}
+
 export async function toggleTilt() {
   if (tiltPending || !tiltSupported) return;
   if (tiltEnabled) {
     setTilt(false);
     return;
   }
-  tiltPending = true;
-  updateTiltButton();
-  const ok = await askTiltPermission();
-  tiltPending = false;
+  const ok = await requestTiltOnce();
   if (ok === true) setTilt(true);
-  else updateTiltButton();
 }
 
 /** Call from a user gesture entering/resuming a race: iOS asks for sensor permission here, neutral grip is recalibrated. */
@@ -165,7 +178,7 @@ export async function prepareTilt() {
     setTilt(false);
     return;
   }
-  const ok = await askTiltPermission();
+  const ok = await requestTiltOnce();
   if (ok === true) recenterTilt();
   else if (ok === false) setTilt(false);
 }
@@ -176,6 +189,7 @@ export function tiltState() {
     enabled: tiltEnabled,
     pending: tiltPending,
     permission: tiltPermission,
+    angle: Math.round(logicalRightAngle() / DEG),
     raw: tiltRaw,
     zero: tiltZero,
     steer: tiltSteer,
