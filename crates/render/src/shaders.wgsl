@@ -985,6 +985,14 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
         let paint_col = xf.extra.rgb * (0.16 + lum * 1.85);
         base = mix(base, paint_col, clamp(xf.extra.a, 0.0, 1.0));
     }
+    // wheel finish override (wheel slots carry negative strength): tint rims, keep dark/rough tires
+    if (xf.extra.a < 0.0 && em_f < 0.01) {
+        let k = clamp(-xf.extra.a, 0.0, 1.0);
+        let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let is_rim = select(0.0, 1.0, (metal_f > 0.25 && rough_f < 0.75) || lum > 0.12);
+        let rim_col = xf.extra.rgb * (0.22 + lum * 1.7);
+        base = mix(base, rim_col, k * is_rim);
+    }
     var metal = metal_f;
     var rough = clamp(rough_f, 0.05, 1.0);
     var n_ts = vec2<f32>(0.0);

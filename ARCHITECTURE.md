@@ -3,7 +3,7 @@
 Игра — статический сайт: Rust-ядро компилируется в WASM (wgpu 31 / WebGL2), фронтенд на TypeScript/Vite отвечает за DOM, ввод, Telegram Mini App и WebAudio. Логика гонки, сцены, настройки, ассет-парсеры и микшер живут в Rust; браузерные API — в TS.
 
 ```
-web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
+web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
                         │
                         ▼
                    crates/game  ──► crates/plugins ──► crates/audio ──► crates/core
@@ -75,7 +75,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
 
 | Ассет | Формат | Где |
 | --- | --- | --- |
-| Машины | `.vcar` v2 (меши + материал, квантизация) + basecolor/detail `.webp` | `web/public/assets/cars/` (8 баз, 44 машины, 28 МБ) |
+| Машины | `.vcar` v2 (меши + материал, квантизация) + basecolor/detail `.webp` | `web/public/assets/cars/` (4 базы, 20 машин, 16 МБ) |
 | Окружение | `.vprop` (вершины `pos/normal/color/uv(material,roughness)/kind`) | `web/public/assets/sculta/props.bin` (1.1 МБ) |
 | Трасса/карта | `map_shape_json`, `maps_json` (длина, половина, трамплины, полилиния) | генерируется в `virazh-sim` |
 | Музыка | `manifest.json` `{tracks:[{id,title,artist,file}]}` + 37 `.m4a` AAC-LC 32 кГц 48 кбит/с | `web/public/assets/music/` (41 МБ) |
@@ -89,7 +89,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
 
 | Модуль | Ответственность |
 | --- | --- |
-| `api.ts` | Типизированные обёртки 27 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…), включая `wasmSetTuning`/`wasmSetPaint`/`wasmSetShowroom`. |
+| `api.ts` | Типизированные обёртки 28 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…), включая `wasmSetTuning`/`wasmSetPaint`/`wasmSetRim`/`wasmSetShowroom`. |
 | `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), `starsForPlace` (3/2/1/0), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
 | `dom.ts` | `$`, `canvas`, `el` (меню, гараж, карты, плеер, пауза), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
 | `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
@@ -100,6 +100,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
 | `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, выбор, `prefetchBase`, вкладки и апгрейды, `applySelectedTuning`, `syncShowroom`, PR, `updateGarage`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`, звёзды и `tourStats`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
 | `upgrades.ts` | Прокачка в духе A8: `UPGRADE_KEYS`, цены `upgradeCost`, книга `readBook`/`buyUpgrade` (`virazh3d.upgrades`), `tuningFor`/`tunedCar` → `CarTuning`, `tunedStats`, `performanceRating`. |
 | `paint.ts` | Кузовные краски: палитра `PAINTS`, книга `readPaints`/`paintOf`/`setPaint` (`virazh3d.paints`), перевод sRGB → linear для шейдера. |
+| `rims.ts` | Диски: палитра `RIMS`, книга `readRims`/`rimOf`/`setRim` (`virazh3d.rims`), `rimRgb` для шейдера. |
 | `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
 | `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
@@ -112,7 +113,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
 - Playwright (Chromium + SwiftShader) в `/tmp/opencode`:
-  - `hub-layout.mjs`, `hub-mobile.mjs` — меню/гараж/карты на 1280×720, 640×360, 784×360, 844×390 и portrait `force-land`: без выходов за экран и пересечений, все 8 баз/23 карточки доступны;
+  - `hub-layout.mjs`, `hub-mobile.mjs` — меню/гараж/карты на 1280×720, 640×360, 784×360, 844×390 и portrait `force-land`: без выходов за экран и пересечений, все 4 базы/23 карточки доступны;
   - `hub-flow.mjs` — десктоп: плеер, гараж (все машины открыты при `CAR_PURCHASES = false`, загрузка ассета, синхронизация с меню), карты (Альпы/Токио), старт гонки, пауза, возврат;
   - `hub-touch.mjs` — тач 640×360: тапы по гаражу/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками (тормоз/нитро), пауза, меню;
   - `hub-perf.mjs` — запросы и КБ до `ready` и через 4.5 с (машины, соперники, аудио, музыка);

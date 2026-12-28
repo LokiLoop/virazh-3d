@@ -44,6 +44,7 @@ pub struct Game {
     lineup: [u32; 4],
     tuning: CarTuning,
     paints: [[f32; 4]; 64],
+    rims: [[f32; 4]; 64],
     showroom: bool,
     showroom_id: u32,
     showroom_t: f32,
@@ -121,6 +122,7 @@ impl Game {
             lineup: [0, 2, 4, 6],
             tuning: CarTuning::default(),
             paints: [[0.0; 4]; 64],
+            rims: [[0.0; 4]; 64],
             showroom: false,
             showroom_id: 0,
             showroom_t: 0.0,
@@ -177,6 +179,14 @@ impl Game {
     pub fn set_paint(&mut self, id: u32, r: f32, g: f32, b: f32, a: f32) {
         if let Some(p) = self.paints.get_mut(id as usize) {
             *p = [r.max(0.0), g.max(0.0), b.max(0.0), a.clamp(0.0, 1.0)];
+        }
+    }
+
+    /// Sets a wheel finish override (linear rgb + strength; a <= 0 restores stock rims).
+    pub fn set_rim(&mut self, id: u32, r: f32, g: f32, b: f32, a: f32) {
+        if let Some(p) = self.rims.get_mut(id as usize) {
+            let a = a.clamp(0.0, 1.0);
+            *p = if a > 0.0 { [r.max(0.0), g.max(0.0), b.max(0.0), -a] } else { [0.0; 4] };
         }
     }
 
@@ -617,7 +627,8 @@ impl Game {
         if self.renderer.has_car(car_id) {
             self.spin[slot] = (self.spin[slot] + speed * dt) % 100000.0;
             let paint = self.paints.get(car_id as usize).copied().unwrap_or([0.0; 4]);
-            self.car_draws.push(CarRender { car_id, model, steer, spin: self.spin[slot], paint });
+            let rim = self.rims.get(car_id as usize).copied().unwrap_or([0.0; 4]);
+            self.car_draws.push(CarRender { car_id, model, steer, spin: self.spin[slot], paint, rim });
         } else {
             let col = CAR_COLORS[slot];
             self.dyn_mesh.append(&self.car_tpl, &model, Some(col));

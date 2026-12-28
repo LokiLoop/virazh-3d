@@ -36,6 +36,7 @@ import { clearInputs, computeInput, initInput } from './input';
 import {
   applyMap,
   applyStoredPaints,
+  applyStoredRims,
   buyOrSelect,
   closeGarage,
   closeMaps,
@@ -60,6 +61,7 @@ import { minimapInfo, syncMinimapSize } from './minimap';
 import { state } from './state';
 import { addCoins, readBest, readCoins, readSavedMap } from './storage';
 import { readPaints } from './paint';
+import { readRims } from './rims';
 import { readBook, tunedCar, type UpgradeKey } from './upgrades';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
@@ -262,6 +264,8 @@ async function boot() {
     upgrade: (axis: UpgradeKey) => tryUpgrade(axis),
     paints: () => readPaints(),
     applyPaints: () => applyStoredPaints(),
+    rims: () => readRims(),
+    applyRims: () => applyStoredRims(),
     tour: () => tourStats(),
     tuning: () => {
       const m = getManifest();

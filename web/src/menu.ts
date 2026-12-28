@@ -5,6 +5,7 @@ import {
   wasmSelectMap,
   wasmSetLineup,
   wasmSetPaint,
+  wasmSetRim,
   wasmSetShowroom,
   wasmSetTuning,
   type BaseInfo,
@@ -17,6 +18,7 @@ import { uiCue } from './audio';
 import { el, fmtTime, hide, setText, show } from './dom';
 import { loadMapShape } from './minimap';
 import { PAINTS, paintOf, paintRgb, readPaints, setPaint } from './paint';
+import { RIMS, readRims, rimOf, rimRgb, setRim } from './rims';
 import { state } from './state';
 import {
   readBest,
@@ -347,6 +349,26 @@ function choosePaint(id: string) {
   renderPaints();
 }
 
+function pushRim(key: number, id: string) {
+  const rgb = rimRgb(id);
+  if (rgb) wasmSetRim(key, rgb[0], rgb[1], rgb[2], 1.0);
+  else wasmSetRim(key, 0, 0, 0, 0);
+}
+
+export function applyStoredRims() {
+  for (const [k, id] of Object.entries(readRims())) {
+    const key = Number(k);
+    if (Number.isFinite(key)) pushRim(key, id);
+  }
+}
+
+function chooseRim(id: string) {
+  setRim(previewKey, id);
+  pushRim(previewKey, id);
+  uiCue(id === 'stock' ? 'click' : 'confirm');
+  renderRims();
+}
+
 /** Keeps the 3D showroom turntable in sync with the previewed car while the garage is open. */
 function syncShowroom() {
   if (!state.garageOpen) return;
@@ -366,7 +388,6 @@ const paneOf: Record<UpgradeKey, GarageTab> = {
   brake: 'tuning',
 };
 const COSMETIC_PANES: { tab: GarageTab; title: string; note: string; swatches?: string[] }[] = [
-  { tab: 'rims', title: 'ДИСКИ', note: 'Кованые диски и карбон — скоро.', swatches: ['#c9d3e3', '#1b1e2a', '#ffb347', '#5ad1ff'] },
   { tab: 'body', title: 'BODY KITS', note: 'Обвесы, спойлеры и неон-подсветка — скоро.', swatches: ['#ff2d95', '#2de2ff', '#ffd44d'] },
 ];
 
@@ -399,6 +420,23 @@ function buildUpgradeUi() {
         btn.addEventListener('click', () => {
           const id = btn.dataset.paint;
           if (id) choosePaint(id);
+        });
+      });
+    }
+    const rimPane = el.garagePanes.querySelector<HTMLElement>('[data-pane="rims"]');
+    if (rimPane && !rimPane.dataset.built) {
+      rimPane.dataset.built = '1';
+      rimPane.innerHTML =
+        `<div class="paint-note"><b>ДИСКИ</b><span>Финиш колёсных дисков в шоуруме и на трассе</span></div>` +
+        `<div class="paint-grid" role="group" aria-label="Диски">${RIMS.map(
+          (r) =>
+            `<button class="paint-btn rim-btn" type="button" data-rim="${r.id}" aria-pressed="false" title="${r.name}">` +
+            `<i style="--sw:${r.hex ?? 'transparent'}"${r.hex ? '' : ' class="stock"'} aria-hidden="true"></i><span>${r.name}</span></button>`,
+        ).join('')}</div>`;
+      rimPane.querySelectorAll<HTMLButtonElement>('.rim-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.rim;
+          if (id) chooseRim(id);
         });
       });
     }
@@ -440,6 +478,7 @@ function buildUpgradeUi() {
   }
   renderTab();
   renderPaints();
+  renderRims();
 }
 
 function renderTab() {
@@ -487,6 +526,17 @@ function renderPaints() {
   const cur = paintOf(previewKey);
   pane.querySelectorAll<HTMLButtonElement>('.paint-btn').forEach((btn) => {
     const on = btn.dataset.paint === cur;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+}
+
+function renderRims() {
+  const pane = el.garagePanes?.querySelector<HTMLElement>('[data-pane="rims"]');
+  if (!pane) return;
+  const cur = rimOf(previewKey);
+  pane.querySelectorAll<HTMLButtonElement>('.rim-btn').forEach((btn) => {
+    const on = btn.dataset.rim === cur;
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', String(on));
   });
@@ -717,6 +767,7 @@ function updateGarage() {
     }
     renderUpgrades(sel);
     renderPaints();
+    renderRims();
     const act = actionState(sel);
     el.garageAction.textContent = act.label;
     el.garageAction.disabled = act.disabled;
@@ -919,7 +970,7 @@ export function initMaps(list: MapInfo[]) {
 
 export async function loadCars(): Promise<number> {
   const t0 = performance.now();
-  const res = await fetch(new URL('./assets/cars/manifest.json?v=4', document.baseURI));
+  const res = await fetch(new URL('./assets/cars/manifest.json?v=5', document.baseURI));
   if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
   manifest = (await res.json()) as CarManifest;
   let firstFree = 0;
@@ -945,6 +996,7 @@ export async function loadCars(): Promise<number> {
   buildGarage();
   applySelectedTuning();
   applyStoredPaints();
+  applyStoredRims();
   renderSelectedCar();
   renderCoins();
   updateGarage();

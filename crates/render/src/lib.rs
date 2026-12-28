@@ -50,6 +50,8 @@ pub struct CarRender {
     pub spin: f32,
     /// Body paint override: linear rgb + strength (a = 0 keeps stock paint).
     pub paint: [f32; 4],
+    /// Wheel finish override: linear rgb + negative strength (a < 0 tints rims, 0 keeps stock).
+    pub rim: [f32; 4],
 }
 
 struct CarPartGpu {
@@ -1246,7 +1248,7 @@ impl Renderer {
                 let local = Mat4::from_translation(pivots[i])
                     * Mat4::from_rotation_y(steer)
                     * Mat4::from_rotation_x(cr.spin / radius);
-                put(slot + 1 + i, cr.model * local, [0.0; 4]);
+                put(slot + 1 + i, cr.model * local, cr.rim);
             }
             draws.push((ci, slot));
             slot += 5;

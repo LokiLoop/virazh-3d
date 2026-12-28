@@ -1,69 +1,39 @@
 {
   "bases": [
     {
-      "id": "aurora",
-      "name": "Аврора",
-      "tagline": "Ретро-футуризм · клинья и подъёмные фары",
-      "accent": "#ff5a36",
-      "cars": [
-        { "id": "r9", "name": "Аврора R9", "slug": "1980s-sports-car", "class": "S", "price": 0, "stats": { "speed": 5, "accel": 4, "handling": 4, "nitro": 4 }, "blurb": "Клин 80-х с подъёмными фарами. Стартовая машина." },
-        { "id": "zr", "name": "Аврора ZR", "slug": "1990s-sports-car", "class": "A", "price": 2000, "stats": { "speed": 4, "accel": 5, "handling": 4, "nitro": 4 }, "blurb": "Гладкое купе 90-х с антикрылом и низкой посадкой." },
-        { "id": "atom", "name": "Аврора Атом", "slug": "atomic-age-car", "class": "B", "price": 2200, "stats": { "speed": 4, "accel": 4, "handling": 3, "nitro": 5 }, "blurb": "Атомпанк-футуризм 50-х: плавники и хром." },
-        { "id": "coupe", "name": "Аврора Купе", "slug": "1970s-coupe", "class": "B", "price": 1600, "stats": { "speed": 4, "accel": 3, "handling": 4, "nitro": 3 }, "blurb": "Двухдверное купе 70-х: длинный капот, узкая крыша." },
-        { "id": "sedan", "name": "Аврора Седан", "slug": "1980s-sedan", "class": "C", "price": 900, "stats": { "speed": 3, "accel": 3, "handling": 3, "nitro": 3 }, "blurb": "Квадратный седан 80-х: надёжный и недорогой." },
-        { "id": "hatch", "name": "Аврора Хэтч", "slug": "1990s-hatchback", "class": "C", "price": 700, "stats": { "speed": 3, "accel": 3, "handling": 4, "nitro": 2 }, "blurb": "Лёгкий городской хэтч 90-х: паркуется где угодно." }
-      ]
-    },
-    {
-      "id": "sirius",
-      "name": "Сириус",
-      "tagline": "Гран-туреры · длинный капот и хром",
-      "accent": "#38e8ff",
-      "cars": [
-        { "id": "gt", "name": "Сириус GT", "slug": "1960s-sports-car", "class": "A", "price": 1500, "stats": { "speed": 4, "accel": 4, "handling": 3, "nitro": 3 }, "blurb": "Классический фастбэк с длинным капотом и спицами." },
-        { "id": "cabrio", "name": "Сириус Кабрио", "slug": "1960s-convertible", "class": "B", "price": 2500, "stats": { "speed": 3, "accel": 3, "handling": 4, "nitro": 3 }, "blurb": "Открытый гран-турер: небо всегда с тобой." },
-        { "id": "road", "name": "Сириус Роадстер", "slug": "1950s-roadster", "class": "B", "price": 2000, "stats": { "speed": 4, "accel": 4, "handling": 4, "nitro": 3 }, "blurb": "Роадстер 50-х: открытый кузов и хромированные дуги." },
-        { "id": "classic", "name": "Сириус Классик", "slug": "1950s-sedan", "class": "C", "price": 800, "stats": { "speed": 2, "accel": 2, "handling": 3, "nitro": 3 }, "blurb": "Пятидесятые без спешки: круглая классика." },
-        { "id": "wagon", "name": "Сириус Вагон", "slug": "1950s-station-wagon", "class": "C", "price": 1000, "stats": { "speed": 3, "accel": 2, "handling": 3, "nitro": 3 }, "blurb": "Универсал 50-х с рейлингами: для всей семьи." },
-        { "id": "micro", "name": "Сириус Микро", "slug": "1960s-microbus", "class": "C", "price": 1100, "stats": { "speed": 2, "accel": 2, "handling": 4, "nitro": 4 }, "blurb": "Микробус 60-х: круглый нос, панорамные стёкла." }
-      ]
-    },
-    {
-      "id": "vega",
-      "name": "Вега",
-      "tagline": "Ралли и город · лёгкие и юркие",
-      "accent": "#b6ff3b",
-      "cars": [
-        { "id": "rs", "name": "Вега RS", "slug": "rally-car", "class": "B", "price": 1800, "stats": { "speed": 3, "accel": 4, "handling": 5, "nitro": 4 }, "blurb": "Раллийный боец: расширители арок, крыло и доп-фары." },
-        { "id": "st", "name": "Вега ST", "slug": "1980s-hatchback", "class": "C", "price": 1200, "stats": { "speed": 3, "accel": 3, "handling": 4, "nitro": 3 }, "blurb": "Городской хэтч 80-х: простой и цепкий." },
-        { "id": "offroad", "name": "Вега Оффроуд", "slug": "1990s-off-roader", "class": "B", "price": 1900, "stats": { "speed": 3, "accel": 3, "handling": 4, "nitro": 4 }, "blurb": "Рамный внедорожник 90-х: высоко сидит, далеко видит." },
-        { "id": "van", "name": "Вега Вэн", "slug": "1980s-van", "class": "C", "price": 1100, "stats": { "speed": 3, "accel": 2, "handling": 3, "nitro": 3 }, "blurb": "Фургон 80-х: квадратный, вместительный, брутальный." },
-        { "id": "city90", "name": "Вега 90", "slug": "1990s-compact-car", "class": "C", "price": 900, "stats": { "speed": 3, "accel": 3, "handling": 4, "nitro": 2 }, "blurb": "Компакт 90-х: маленький, шустрый, городской." },
-        { "id": "city60", "name": "Вега 60", "slug": "1960s-compact-car", "class": "C", "price": 600, "stats": { "speed": 2, "accel": 2, "handling": 3, "nitro": 2 }, "blurb": "Первый компакт 60-х: простой и обаятельный." }
-      ]
-    },
-    {
-      "id": "antares",
-      "name": "Антарес",
-      "tagline": "Американа и круизеры · масл и хром",
-      "accent": "#ff2d95",
-      "cars": [
-        { "id": "v8", "name": "Антарес V8", "slug": "muscle-car", "class": "S", "price": 3500, "stats": { "speed": 5, "accel": 5, "handling": 2, "nitro": 4 }, "blurb": "Масл-кар с полосами, горбом на капоте и парой выхлопов." },
-        { "id": "low", "name": "Антарес Лоу", "slug": "lowrider", "class": "B", "price": 2800, "stats": { "speed": 3, "accel": 2, "handling": 3, "nitro": 5 }, "blurb": "Низкий круизер на спицах: длинный, как закат." },
-        { "id": "pickup", "name": "Антарес Пикап", "slug": "1970s-pickup-truck", "class": "C", "price": 1300, "stats": { "speed": 3, "accel": 3, "handling": 3, "nitro": 3 }, "blurb": "Пикап 70-х: кузов-борт и характер рабочей лошадки." },
-        { "id": "sedan", "name": "Антарес Седан", "slug": "1970s-sedan", "class": "C", "price": 1000, "stats": { "speed": 3, "accel": 3, "handling": 2, "nitro": 3 }, "blurb": "Полноразмерный седан 70-х: диван на колёсах." },
-        { "id": "wagon", "name": "Антарес Универсал", "slug": "1980s-station-wagon", "class": "C", "price": 1100, "stats": { "speed": 3, "accel": 2, "handling": 3, "nitro": 3 }, "blurb": "Деревянный универсал 80-х: семейный круизер." },
-        { "id": "hatch", "name": "Антарес Хэтч", "slug": "1970s-hatchback", "class": "C", "price": 800, "stats": { "speed": 2, "accel": 3, "handling": 3, "nitro": 2 }, "blurb": "Хэтчбек 70-х: скромный снаружи, громкий внутри." }
-      ]
-    },
-    {
       "id": "kestrel",
       "name": "Кестрел",
       "tagline": "GT3 · омологация Solstice",
       "accent": "#ffcf4a",
       "cars": [
-        { "id": "gt3", "name": "Кестрел GT3", "slug": "solstice-gt3", "class": "S", "price": 5000, "stats": { "speed": 5, "accel": 5, "handling": 5, "nitro": 4 }, "blurb": "Омологационный GT3 из Solstice: карбон, антикрыло, секвентал." },
-        { "id": "gt3s", "name": "Кестрел GT3 Эво", "slug": "solstice-gt3-s", "class": "S", "price": 6500, "stats": { "speed": 5, "accel": 5, "handling": 5, "nitro": 5 }, "blurb": "Эво-версия GT3: полночный синий, циан и полный пакет нитро." }
+        {
+          "id": "gt3",
+          "name": "Кестрел GT3",
+          "slug": "solstice-gt3",
+          "class": "S",
+          "price": 5000,
+          "stats": {
+            "speed": 5,
+            "accel": 5,
+            "handling": 5,
+            "nitro": 4
+          },
+          "blurb": "Омологационный GT3 из Solstice: карбон, антикрыло, секвентал."
+        },
+        {
+          "id": "gt3s",
+          "name": "Кестрел GT3 Эво",
+          "slug": "solstice-gt3-s",
+          "class": "S",
+          "price": 6500,
+          "stats": {
+            "speed": 5,
+            "accel": 5,
+            "handling": 5,
+            "nitro": 5
+          },
+          "blurb": "Эво-версия GT3: полночный синий, циан и полный пакет нитро."
+        }
       ]
     }
   ]

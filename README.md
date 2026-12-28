@@ -3,8 +3,8 @@
 Аркадная гонка для Telegram Mini App: wgpu 31 / WebGL2 (Rust → WASM) + TypeScript/Vite. (Ранее — «Back to the Future: Трассы Цереры».)
 
 - Живая версия: https://lokiloop.github.io/virazh-3d/
-- 44 машины в 8 базах, см. `CREDITS.md`: 26 из Grab3D (CC0) и Solstice (MIT) + 18 из Asphalt 8 (Gameloft; demo-ассеты до замены на лицензионно чистые)
-- Гараж: 3D-шоурум (подиум на трассе, орбитальная камера, `wasmSetShowroom`), 8 баз, 6 моделей в базе, вкладки Performance/Nitro/Tuning/Paint/Rims/Body Kits, PR (Performance Rating) и 5 осей прокачки (speed/accel/handling/nitro/brake, по 5 уровней, цены в монетах, `localStorage['virazh3d.upgrades']`), 10 кузовных красок (шейдерный перекрас clearcoat-панелей по машине, `wasmSetPaint`, `localStorage['virazh3d.paints']`); тюнинг выбранной машины уходит в симуляцию (`wasmSetTuning`). награда за заезд: собранные монеты ×10 + бонус за место (1000/650/350/200) + чистые обгоны ×25. Покупка машин временно отключена (`CAR_PURCHASES = false` в `web/src/menu.ts`) — все 44 машины открыты, ключ монет `virazh3d.coins` сохранён
+- 20 машин в 4 базах, см. `CREDITS.md`: 2 из Solstice (MIT) + 18 из Asphalt 8 (Gameloft; demo-ассеты до замены на лицензионно чистые)
+- Гараж: 3D-шоурум (подиум на трассе, орбитальная камера, `wasmSetShowroom`), 4 базы, 20 машин, вкладки Performance/Nitro/Tuning/Paint/Rims/Body Kits, PR (Performance Rating) и 5 осей прокачки (speed/accel/handling/nitro/brake, по 5 уровней, цены в монетах, `localStorage['virazh3d.upgrades']`), 10 кузовных красок (шейдерный перекрас clearcoat-панелей по машине, `wasmSetPaint`, `localStorage['virazh3d.paints']`) и 10 финишей дисков (тинт металлических ободов, шины не затрагиваются, `wasmSetRim`, `localStorage['virazh3d.rims']`); тюнинг выбранной машины уходит в симуляцию (`wasmSetTuning`). награда за заезд: собранные монеты ×10 + бонус за место (1000/650/350/200) + чистые обгоны ×25. Покупка машин временно отключена (`CAR_PURCHASES = false` в `web/src/menu.ts`) — все 20 машин открыты, ключ монет `virazh3d.coins` сохранён
 - 23 уникальные трассы с выбором карты, рекордами, звёздами World Tour и метками трамплинов (1-е место — 3 звезды, 2-е — 2, 3-е — 1; прогресс ★ N/69 в шапке карты и на карточке рекорда, звёзды на панели финиша): 11 исходных биомов + Альпы, Барселона, Китайская стена, Дубай, Французская Гвиана, Исландия, Лондон, Монако, Невада, Порт Сан-Диего, Венеция, Токио. Каждая — свой закрытый сплайн (centripetal Catmull-Rom + сглаживание, равномерный arc-length LUT), без повторяющихся радиальных шаблонов
 - Главное меню в стиле Velocity X (неон, тёмно-синий/маджента/циан/оранжевый): топ-бар «СЕЗОН 2026» и монеты, World Tour-карточка текущей трассы, карточка машины с PR, «СТАРТ», «ГАРАЖ», «КАРТЫ», рестайл-плеер; attract-камера за машиной над дорогой. Хаб на container queries (портрет/ландшафт/короткие экраны)
 - Мини-плеер в меню: 37 треков (`.m4a`, 32 кГц / 48 кбит/с, `web/public/assets/music/manifest.json`), play/пауза, prev/next, seek, время, mute; первый тап вне плеера запускает музыку
@@ -29,7 +29,7 @@ Rust-ядро разбито на воркспейс-крейты, фронте�
 | `crates/plugins` | `Plugin` API, `AudioPlugin`, `PluginHost` |
 | `crates/game` | интеграция: кадр, HUD, события, сцены, плагины, эффекты |
 | `crates/render` | wgpu-рендерер и WGSL-шейдеры |
-| `crates/wasm` | 27 экспортов wasm-bindgen для веба |
+| `crates/wasm` | 28 экспортов wasm-bindgen для веба |
 
 ## Разработка
 
@@ -81,11 +81,10 @@ python3 scripts/build_music.py   # -> web/public/assets/music/*.m4a + manifest.j
 python3 scripts/build_sculta.py   # sculta/*.sculta -> web/public/assets/sculta/props.bin
 ```
 
-Пересборка исходных 26 машин из GLB (исходники Grab3D в `assets/cars-src/`, GT3 — экспорт `tools/blender/gt3r` из Solstice):
+Пересборка GT3 из экспорта `tools/blender/gt3r` (GLB в репозиторий не входит, формат — общий с `scripts/build_cars.py`):
 
 ```bash
-python3 scripts/build_cars.py
-python3 scripts/build_gt3.py assets/cars-src/gt3r.glb
+python3 scripts/build_gt3.py <path>/gt3r.glb
 ```
 
 Деплой — GitHub Actions (`.github/workflows/pages.yml`) на каждый push в `main`.
@@ -97,5 +96,5 @@ python3 scripts/build_gt3.py assets/cars-src/gt3r.glb
 - Геометрия мира выросла ~1.7× по вершинам относительно радиальных трасс (3.8M → 6.5M вершин на все 23 карты, 6.5M / 5.6M треугольников суммарно; худшая «Китайская стена» ~424k вершин / 402k треугольников, 25.7 мс native release): строится одна трасса при выборе карты и кэшируется.
 - Соперники на первых секундах могут использовать шаблон-заглушку, пока модель догружается в фоне; выбор другой машины/базы в гараже грузит ассет по требованию.
 - Настройки звука — mute в меню-плеере (`#pl-mute`) и паузе, громкости музыки/эффектов — ползунки в паузе; отдельной панели настроек нет.
-- `dist` ≈ 74 МБ статики (машины 28 МБ, музыка 41 МБ, звук 2 МБ, `props.bin` 1.1 МБ) — грузится лениво в браузер, но требует статического хостинга с большим лимитом.
+- `dist` ≈ 62 МБ статики (машины 16 МБ, музыка 41 МБ, звук 2 МБ, `props.bin` 1.1 МБ) — грузится лениво в браузер, но требует статического хостинга с большим лимитом.
 - Нет PWA/офлайн-режима.
