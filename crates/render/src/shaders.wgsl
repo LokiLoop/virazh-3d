@@ -905,7 +905,10 @@ fn fs_world(in: VOut) -> @location(0) vec4<f32> {
         lit += sun_col * spec * 0.42;
         lit += sky_gradient(reflect(-v, n)) * pow(1.0 - nv, 4.0) * 0.10;
         lit = min(lit, vec3<f32>(1.5));
-        lit = mix(lit, base * 1.85, emissive);
+        // emissive: subtle breathing plus a travelling glint along world x+z (neon rails/lights)
+        let flow = pow(max(sin(time * 2.0 - (in.world.x + in.world.z) * 0.35), 0.0), 14.0);
+        let emit_k = 1.78 + 0.14 * sin(time * 1.7 + in.world.x * 0.1 + in.world.z * 0.1) + flow * 0.8;
+        lit = mix(lit, base * emit_k, emissive);
         // lightning brightens the scene briefly
         lit += base * vec3<f32>(0.65, 0.74, 0.95) * g.neon_a.w * 0.55;
     }

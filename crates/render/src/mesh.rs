@@ -204,6 +204,30 @@ impl Mesh {
         self.idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
+    /// Push a single indexed vertex (uv 0,0) and return its index.
+    #[inline]
+    fn vtx(&mut self, p: Vec3, n: Vec3, c: [f32; 4], kind: f32) -> u32 {
+        let i = self.verts.len() as u32;
+        self.verts.push(Vertex {
+            pos: p.to_array(),
+            normal: n.normalize_or_zero().to_array(),
+            color: c,
+            uv: [0.0, 0.0],
+            kind,
+        });
+        i
+    }
+
+    #[inline]
+    fn tri_i(&mut self, a: u32, b: u32, c: u32) {
+        self.idx.extend_from_slice(&[a, b, c]);
+    }
+
+    #[inline]
+    fn quad_i(&mut self, a: u32, b: u32, c: u32, d: u32) {
+        self.idx.extend_from_slice(&[a, b, c, a, c, d]);
+    }
+
     /// Quad with per-vertex normals and colours (smooth-shaded natural surfaces).
     pub fn quad_n(&mut self, pts: [Vec3; 4], normals: [Vec3; 4], colors: [[f32; 4]; 4], kind: f32) {
         let base = self.verts.len() as u32;
@@ -532,34 +556,57 @@ fn tube(m: &mut Mesh, a: Vec3, b: Vec3, r0: f32, r1: f32, c0: [f32; 4], c1: [f32
 }
 
 /// Smooth organic blob (ellipsoid) with noise displacement; used for canopies and bushes.
+/// Indexed: two jittered latitude rings wrapped around shared poles (16 verts, 28 tris).
 fn blob(m: &mut Mesh, center: Vec3, rx: f32, ry: f32, rz: f32, seed: u32, col_lo: [f32; 4], col_hi: [f32; 4], kind: f32, rough: f32) {
-    let rings = 5usize;
-    let cols = 8usize;
-    let mut pos = Vec::with_capacity(rings * (cols + 1));
-    let mut col = Vec::with_capacity(rings * (cols + 1));
-    for r in 0..rings {
-        let t = r as f32 / (rings - 1) as f32;
+    let cols = 7usize;
+    let col_k = |cy: f32, n: f32| -> [f32; 4] {
+        let k = ((cy * 0.5 + 0.5).clamp(0.0, 1.0) * 0.78 + n * 0.22).clamp(0.0, 1.0);
+        [
+            col_lo[0] + (col_hi[0] - col_lo[0]) * k,
+            col_lo[1] + (col_hi[1] - col_lo[1]) * k,
+            col_lo[2] + (col_hi[2] - col_lo[2]) * k,
+            1.0,
+        ]
+    };
+    let n_sp = hash(seed.wrapping_mul(31));
+    let sp = m.vtx(
+        center + Vec3::new(0.0, -ry * (1.0 + (n_sp - 0.5) * rough), 0.0),
+        Vec3::NEG_Y,
+        col_k(-1.0, n_sp),
+        kind,
+    );
+    let mut ring_start = [0u32; 2];
+    for r in 0..2usize {
+        let t = (r + 1) as f32 / 3.0;
         let lat = (t - 0.5) * std::f32::consts::PI;
         let (sl, cl) = lat.sin_cos();
-        let cy = cl;
-        for c in 0..=cols {
-            let a = c as f32 / cols as f32 * TAU_2 + seed as f32 * 0.7 + r as f32 * 0.25;
+        ring_start[r] = m.verts.len() as u32;
+        for c in 0..cols {
+            let a = c as f32 / cols as f32 * TAU_2 + seed as f32 * 0.7 + (r + 1) as f32 * 0.25;
             let (sa, ca) = a.sin_cos();
-            let n = hash(seed.wrapping_mul(31) ^ (r as u32 * 17 + c as u32 * 7));
+            let n = hash(seed.wrapping_mul(31) ^ ((r + 1) as u32 * 17 + c as u32 * 7));
             let bump = 1.0 + (n - 0.5) * rough;
-            let p = center + Vec3::new(ca * sl * rx * bump, cy * ry * bump, sa * sl * rz * bump);
-            pos.push(p);
-            let k = (cy * 0.5 + 0.5).clamp(0.0, 1.0) * 0.78 + n * 0.22;
-            let k2 = k.clamp(0.0, 1.0);
-            col.push([
-                col_lo[0] + (col_hi[0] - col_lo[0]) * k2,
-                col_lo[1] + (col_hi[1] - col_lo[1]) * k2,
-                col_lo[2] + (col_hi[2] - col_lo[2]) * k2,
-                1.0,
-            ]);
+            let p = center + Vec3::new(ca * sl * rx * bump, cl * ry * bump, sa * sl * rz * bump);
+            let nrm = Vec3::new(ca * sl / rx, cl / ry, sa * sl / rz);
+            m.vtx(p, nrm, col_k(cl, n), kind);
         }
     }
-    emit_grid(m, &pos, &col, rings, cols + 1, kind);
+    let n_np = hash(seed.wrapping_mul(53));
+    let np = m.vtx(
+        center + Vec3::new(0.0, ry * (1.0 + (n_np - 0.5) * rough), 0.0),
+        Vec3::Y,
+        col_k(1.0, n_np),
+        kind,
+    );
+    let (r1, r2) = (ring_start[0], ring_start[1]);
+    for c in 0..cols {
+        let c1 = (c + 1) % cols;
+        let (a, b) = (c as u32, c1 as u32);
+        m.tri_i(sp, r1 + b, r1 + a);
+        m.tri_i(r1 + a, r1 + b, r2 + b);
+        m.tri_i(r1 + a, r2 + b, r2 + a);
+        m.tri_i(r2 + a, r2 + b, np);
+    }
 }
 
 // Terrain rolling relief amplitude per look (0 = flat shelf).
@@ -649,21 +696,39 @@ fn palm(mesh: &mut Mesh, base: Vec3, height: f32, seed: u32, th: &Theme) {
     let leaf_dark = c3(mix3(th.prop, [0.02, 0.05, 0.02], 0.25), 0.95);
     let leaf = c3(mix3(th.prop, th.prop_hi, 0.45), 1.0);
     let leaf_hi = c3(mix3(th.prop, th.prop_hi, 0.75), 1.08);
-    let segs = 6;
-    let sides = 6;
-    let mut prev_center = base;
-    let mut prev_r = 0.27;
-    for seg in 0..segs {
-        let t1 = (seg + 1) as f32 / segs as f32;
-        let c1 = base + Vec3::Y * (height * t1) + bend_dir * (bend * t1 * t1) * 0.55;
-        let r1 = 0.27 - 0.13 * t1;
-        let col = if seg % 2 == 0 { trunk } else { trunk_hi };
-        tube(mesh, prev_center, c1, prev_r, r1, col, col, sides, 0.0, 0.04);
-        prev_center = c1;
-        prev_r = r1;
+    // continuous bent trunk: indexed rings with radial normals
+    let rows = 4usize;
+    let sides = 5usize;
+    let tbase = mesh.verts.len() as u32;
+    for r in 0..rows {
+        let t = r as f32 / (rows - 1) as f32;
+        let c = base + Vec3::Y * (height * t) + bend_dir * (bend * t * t) * 0.55;
+        let rad = 0.27 - 0.13 * t;
+        let col = if r % 2 == 0 { trunk } else { trunk_hi };
+        for s in 0..sides {
+            let a = s as f32 / sides as f32 * TAU_2;
+            let (sa, ca) = a.sin_cos();
+            mesh.vtx(c + Vec3::new(ca, 0.0, sa) * rad, Vec3::new(ca, 0.0, sa), col, 0.0);
+        }
     }
-    let top = prev_center;
-    let fronds = 13;
+    for r in 0..rows - 1 {
+        for s in 0..sides {
+            let s1 = (s + 1) % sides;
+            let a = tbase + (r * sides + s) as u32;
+            let b = tbase + (r * sides + s1) as u32;
+            let c = tbase + ((r + 1) * sides + s1) as u32;
+            let d = tbase + ((r + 1) * sides + s) as u32;
+            mesh.quad_i(a, b, c, d);
+        }
+    }
+    let top = base + Vec3::Y * height + bend_dir * bend * 0.55;
+    let tip = mesh.vtx(top, Vec3::Y, trunk_hi, 0.0);
+    let last = tbase + ((rows - 1) * sides) as u32;
+    for s in 0..sides {
+        mesh.tri_i(last + s as u32, last + ((s + 1) % sides) as u32, tip);
+    }
+    // drooping fronds: 8 shared verts (spine + folded blade) per frond
+    let fronds = 12;
     for i in 0..fronds {
         let a = i as f32 / fronds as f32 * TAU_2 + hash(seed + i as u32) * 0.42;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
@@ -676,29 +741,25 @@ fn palm(mesh: &mut Mesh, base: Vec3, height: f32, seed: u32, th: &Theme) {
         let wscale = 0.86 + hash(seed + 13 + i as u32) * 0.34;
         let w0 = side * (0.34 * wscale);
         let w1 = side * (0.27 * wscale);
-        let w2 = side * (0.11 * wscale);
         let col = if i % 3 == 0 { leaf_hi } else if i % 3 == 1 { leaf } else { leaf_dark };
         let col_edge = mix4(mix4(col, c3(th.prop, 1.0), 0.45), [0.0, 0.0, 0.0, 1.0], 0.08);
         let n0 = Vec3::new(dir.x * 0.30, 0.92, dir.z * 0.30);
         let n1 = Vec3::new(dir.x * 0.45, 0.80, dir.z * 0.45);
-        // spine + drooping blade in two segments, folded along the midrib
-        mesh.tri_n(top, p1 + w0, p1, n0, n1, n0, col, col_edge, col, FOLIAGE_KIND);
-        mesh.tri_n(top, p1, p1 - w0, n0, n0, n1, col, col, col_edge, FOLIAGE_KIND);
-        mesh.quad_n(
-            [p1 + w0, p2 + w1, p2, p1],
-            [n1, n1, n1, n1],
-            [col_edge, col_edge, col, col],
-            FOLIAGE_KIND,
-        );
-        mesh.quad_n(
-            [p1, p2, p2 - w1, p1 - w0],
-            [n1, n1, n1, n1],
-            [col, col, col_edge, col_edge],
-            FOLIAGE_KIND,
-        );
-        mesh.tri_n(p2 + w1, p3, p2, n1, n1, n1, col_edge, col, col, FOLIAGE_KIND);
-        mesh.tri_n(p2 - w1, p2, p3, n1, n1, n1, col_edge, col, col, FOLIAGE_KIND);
-        let _ = w2;
+        let fb = mesh.verts.len() as u32;
+        mesh.vtx(top, n0, col, FOLIAGE_KIND); // 0
+        mesh.vtx(p1 + w0, n1, col_edge, FOLIAGE_KIND); // 1
+        mesh.vtx(p1, n0, col, FOLIAGE_KIND); // 2
+        mesh.vtx(p1 - w0, n1, col_edge, FOLIAGE_KIND); // 3
+        mesh.vtx(p2 + w1, n1, col_edge, FOLIAGE_KIND); // 4
+        mesh.vtx(p2, n1, col, FOLIAGE_KIND); // 5
+        mesh.vtx(p2 - w1, n1, col_edge, FOLIAGE_KIND); // 6
+        mesh.vtx(p3, n1, col, FOLIAGE_KIND); // 7
+        mesh.tri_i(fb, fb + 1, fb + 2);
+        mesh.tri_i(fb, fb + 2, fb + 3);
+        mesh.quad_i(fb + 1, fb + 4, fb + 5, fb + 2);
+        mesh.quad_i(fb + 2, fb + 5, fb + 6, fb + 3);
+        mesh.tri_i(fb + 4, fb + 7, fb + 5);
+        mesh.tri_i(fb + 6, fb + 5, fb + 7);
     }
 }
 
@@ -719,10 +780,19 @@ fn lamp(mesh: &mut Mesh, base: Vec3, toward_road: Vec3, th: &Theme) {
     };
     mesh.box_at(arm1, arm_half(0.42), metal, 0.0, false);
     mesh.box_at(arm2, arm_half(0.42), metal, 0.0, false);
-    let head = base + Vec3::Y * 6.8 + toward_road * 1.45;
-    mesh.box_at(head + Vec3::Y * 0.06, Vec3::new(0.26, 0.05, 0.15), metal, 0.0, false);
     let glow = base + Vec3::Y * 6.74 + toward_road * 1.45;
-    mesh.box_at(glow, Vec3::new(0.21, 0.05, 0.11), c3(warm, 1.0), 1.0, false);
+    let tang = Vec3::new(toward_road.z, 0.0, -toward_road.x);
+    let (gw, gd) = (0.21f32, 0.11f32);
+    mesh.quad(
+        glow - tang * gw - toward_road * gd - Vec3::Y * 0.05,
+        glow + tang * gw - toward_road * gd - Vec3::Y * 0.05,
+        glow + tang * gw + toward_road * gd - Vec3::Y * 0.05,
+        glow - tang * gw + toward_road * gd - Vec3::Y * 0.05,
+        Vec3::NEG_Y,
+        c3(warm, 1.0),
+        1.0,
+        false,
+    );
 }
 
 fn mountain(mesh: &mut Mesh, base: Vec3, radius: f32, height: f32, seed: u32, th: &Theme, snow: bool) {
@@ -1004,12 +1074,14 @@ fn pine(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme, snow: bool) {
     let bark = rgba(0.17, 0.11, 0.075, 1.0);
     let bark_hi = rgba(0.25, 0.17, 0.11, 1.0);
     let trunk_h = h * 0.46;
-    tube(m, base, base + Vec3::Y * trunk_h, h * 0.028 + 0.06, h * 0.014 + 0.02, bark, bark_hi, 7, 0.0, 0.05);
+    tube(m, base, base + Vec3::Y * trunk_h, h * 0.028 + 0.06, h * 0.014 + 0.02, bark, bark_hi, 5, 0.0, 0.05);
     let col_rim = c3(mix3(th.prop, th.prop_hi, 0.22), 1.0);
     let col_apex = c3(mix3(th.prop, th.prop_hi, 0.72), 1.06);
     let snow_rim = rgba(0.82, 0.88, 0.96, 1.0);
     let snow_apex = rgba(0.94, 0.96, 1.0, 1.0);
-    let tiers = 6usize;
+    // Indexed cone tiers: shared rim ring + apex (9 verts / tier, plus 9 for snow cap).
+    let tiers = 5usize;
+    let sides = 8usize;
     for k in 0..tiers {
         let t = k as f32 / (tiers - 1) as f32;
         let y0 = base.y + h * (0.17 + t * 0.60);
@@ -1019,36 +1091,39 @@ fn pine(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme, snow: bool) {
             continue;
         }
         let c_rim = if k % 2 == 0 { col_rim } else { mix4(col_rim, col_apex, 0.25) };
+        let rim_c = [c_rim[0] * 0.86, c_rim[1] * 0.88, c_rim[2] * 0.86, 1.0];
         let apex = Vec3::new(base.x, y0 + tier_h, base.z);
-        let sides = 11usize;
         let rot = hash(seed + k as u32 * 3) * 0.6;
+        let ring = m.verts.len() as u32;
         for i in 0..sides {
-            let a0 = i as f32 / sides as f32 * TAU_2 + rot;
-            let a1 = (i + 1) as f32 / sides as f32 * TAU_2 + rot;
-            let j0 = 0.88 + 0.24 * hash(seed + k as u32 * 17 + i as u32);
-            let j1 = 0.88 + 0.24 * hash(seed + k as u32 * 17 + (i + 1) as u32);
-            let p0 = Vec3::new(base.x + a0.cos() * r * j0, y0, base.z + a0.sin() * r * j0);
-            let p1 = Vec3::new(base.x + a1.cos() * r * j1, y0, base.z + a1.sin() * r * j1);
-            let n0 = Vec3::new(a0.cos() * tier_h, r, a0.sin() * tier_h).normalize();
-            let n1 = Vec3::new(a1.cos() * tier_h, r, a1.sin() * tier_h).normalize();
-            let na = (n0 + n1 + Vec3::Y).normalize();
-            // darken the underside rim slightly, light the tips
-            let rim_c = [c_rim[0] * 0.86, c_rim[1] * 0.88, c_rim[2] * 0.86, 1.0];
-            m.tri_n(p0, p1, apex, n0, n1, na, rim_c, rim_c, col_apex, FOLIAGE_KIND);
+            let a = i as f32 / sides as f32 * TAU_2 + rot;
+            let (sa, ca) = a.sin_cos();
+            let j = 0.88 + 0.24 * hash(seed + k as u32 * 17 + i as u32);
+            let p = Vec3::new(base.x + ca * r * j, y0, base.z + sa * r * j);
+            let n = Vec3::new(ca * tier_h, r, sa * tier_h);
+            m.vtx(p, n, rim_c, FOLIAGE_KIND);
+        }
+        let ai = m.vtx(apex, Vec3::Y, col_apex, FOLIAGE_KIND);
+        for i in 0..sides {
+            let j = (i + 1) % sides;
+            m.tri_i(ring + i as u32, ring + j as u32, ai);
         }
         if snow {
             let sr = r * 0.52;
             let sy = y0 + tier_h * 0.48;
             let sheight = tier_h * 0.52;
+            let sring = m.verts.len() as u32;
             for i in 0..sides {
-                let a0 = i as f32 / sides as f32 * TAU_2 + rot;
-                let a1 = (i + 1) as f32 / sides as f32 * TAU_2 + rot;
-                let p0 = Vec3::new(base.x + a0.cos() * sr, sy, base.z + a0.sin() * sr);
-                let p1 = Vec3::new(base.x + a1.cos() * sr, sy, base.z + a1.sin() * sr);
-                let n0 = Vec3::new(a0.cos() * sheight, sr, a0.sin() * sheight).normalize();
-                let n1 = Vec3::new(a1.cos() * sheight, sr, a1.sin() * sheight).normalize();
-                let na = (n0 + n1 + Vec3::Y).normalize();
-                m.tri_n(p0, p1, Vec3::new(base.x, sy + sheight, base.z), n0, n1, na, snow_rim, snow_rim, snow_apex, FOLIAGE_KIND);
+                let a = i as f32 / sides as f32 * TAU_2 + rot;
+                let (sa, ca) = a.sin_cos();
+                let p = Vec3::new(base.x + ca * sr, sy, base.z + sa * sr);
+                let n = Vec3::new(ca * sheight, sr, sa * sheight);
+                m.vtx(p, n, snow_rim, FOLIAGE_KIND);
+            }
+            let sai = m.vtx(Vec3::new(base.x, sy + sheight, base.z), Vec3::Y, snow_apex, FOLIAGE_KIND);
+            for i in 0..sides {
+                let j = (i + 1) % sides;
+                m.tri_i(sring + i as u32, sring + j as u32, sai);
             }
         }
     }
@@ -1065,7 +1140,7 @@ fn tree(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme) {
     let r = h * (0.275 + hash(seed) * 0.05);
     // central crown plus overlapping satellite lobes for a full, irregular silhouette
     blob(m, base + Vec3::new(0.0, h * 0.63, 0.0), r, r * 0.84, r * 0.94, seed + 1, col_lo, col_hi, FOLIAGE_KIND, 0.22);
-    let lobes = 6u32;
+    let lobes = 5u32;
     for k in 0..lobes {
         let a = k as f32 / lobes as f32 * TAU_2 + hash(seed + k * 7) * 0.8;
         let rr = r * (0.54 + hash(seed + k * 11 + 3) * 0.20);
@@ -1221,8 +1296,25 @@ fn coral(m: &mut Mesh, base: Vec3, s: f32, seed: u32, th: &Theme) {
         let a = hash(seed + k * 5) * TAU_2;
         let lean = Vec3::new(a.cos(), 0.0, a.sin()) * (s * 0.5 * hash(seed + k * 3 + 1));
         let c = cols[((seed as usize + k as usize) * 2) % 3];
-        m.box_at(base + Vec3::Y * (s * 0.38) + lean * 0.5, Vec3::new(s * 0.15, s * 0.38, s * 0.15), c, 0.0, false);
-        m.box_at(base + Vec3::Y * (s * 0.78) + lean, Vec3::new(s * 0.3, s * 0.14, s * 0.3), c, 0.0, false);
+        soft_box(m, base + Vec3::Y * (s * 0.38) + lean * 0.5, Vec3::new(s * 0.15, s * 0.38, s * 0.15), c);
+        soft_box(m, base + Vec3::Y * (s * 0.78) + lean, Vec3::new(s * 0.3, s * 0.14, s * 0.3), c);
+    }
+}
+
+/// Indexed rounded-normal box (8 shared verts, 12 tris) for small organic props.
+fn soft_box(m: &mut Mesh, center: Vec3, half: Vec3, col: [f32; 4]) {
+    let base = m.verts.len() as u32;
+    for i in 0..8u32 {
+        let s = Vec3::new(
+            if i & 1 == 0 { -1.0 } else { 1.0 },
+            if i & 2 == 0 { -1.0 } else { 1.0 },
+            if i & 4 == 0 { -1.0 } else { 1.0 },
+        );
+        let p = center + Vec3::new(s.x * half.x, s.y * half.y, s.z * half.z);
+        m.vtx(p, s.normalize(), col, 0.0);
+    }
+    for f in [[0u32, 2, 6, 4], [1, 3, 7, 5], [0, 1, 5, 4], [2, 3, 7, 6], [0, 1, 3, 2], [4, 5, 7, 6]] {
+        m.quad_i(base + f[0], base + f[1], base + f[2], base + f[3]);
     }
 }
 
@@ -1242,16 +1334,18 @@ fn turbine(m: &mut Mesh, base: Vec3, h: f32, spin: f32, th: &Theme) {
     }
 }
 
+/// Indexed cone: shared rim ring + apex (sides + 1 verts, sides tris).
 fn cone(m: &mut Mesh, base: Vec3, r: f32, h: f32, col: [f32; 4], sides: usize) {
-    let apex = base + Vec3::Y * h;
+    let ring = m.verts.len() as u32;
     for i in 0..sides {
-        let a0 = i as f32 / sides as f32 * TAU_2;
-        let a1 = (i + 1) as f32 / sides as f32 * TAU_2;
-        let p0 = base + Vec3::new(a0.cos() * r, 0.0, a0.sin() * r);
-        let p1 = base + Vec3::new(a1.cos() * r, 0.0, a1.sin() * r);
-        let am = (a0 + a1) * 0.5;
-        let n = Vec3::new(am.cos() * 0.4, 0.88, am.sin() * 0.4);
-        m.tri(p0, p1, apex, n, col, 0.0, false);
+        let a = i as f32 / sides as f32 * TAU_2;
+        let (sa, ca) = a.sin_cos();
+        let p = base + Vec3::new(ca * r, 0.0, sa * r);
+        m.vtx(p, Vec3::new(ca * h, r, sa * h), col, 0.0);
+    }
+    let ai = m.vtx(base + Vec3::Y * h, Vec3::Y, col, 0.0);
+    for i in 0..sides {
+        m.tri_i(ring + i as u32, ring + ((i + 1) % sides) as u32, ai);
     }
 }
 
@@ -1648,7 +1742,7 @@ fn great_wall(m: &mut Mesh, track: &Track, th: &Theme) {
     let stone_d = c3([0.42, 0.41, 0.36], 1.0);
     let roof = c3(mix3([0.16, 0.25, 0.20], th.building[1], 0.3), 1.0);
     let red = c3([0.82, 0.14, 0.1], 1.0);
-    let seg = 4.0f32;
+    let seg = 6.0f32;
     for &(a, b) in &[(0.12f32, 0.44f32), (0.58, 0.90)] {
         let s0 = len * a;
         let s1 = len * b;
@@ -1668,13 +1762,20 @@ fn great_wall(m: &mut Mesh, track: &Track, th: &Theme) {
             let base_rel = gy - f.pos.y;
             let mut l = Mesh::new();
             l.box_at(Vec3::new(0.0, 2.3, 0.0), Vec3::new(1.7, 3.5, seg * 0.56), stone, 0.0, false);
-            for k in 0..2 {
-                let zz = (k as f32 - 0.5) * seg * 0.42;
-                l.box_at(Vec3::new(-1.15, 6.3, zz), Vec3::new(0.62, 0.55, 0.55), stone_d, 0.0, false);
-                l.box_at(Vec3::new(1.15, 6.3, zz), Vec3::new(0.62, 0.55, 0.55), stone_d, 0.0, false);
-            }
-            // stepped walkway hint on top
-            l.box_at(Vec3::new(0.0, 5.95, 0.0), Vec3::new(0.85, 0.18, seg * 0.55), stone_d, 0.0, false);
+            // one long crenel per side per segment; gaps between segments read as battlements
+            l.box_at(Vec3::new(-1.15, 6.3, 0.0), Vec3::new(0.62, 0.55, seg * 0.30), stone_d, 0.0, false);
+            l.box_at(Vec3::new(1.15, 6.3, 0.0), Vec3::new(0.62, 0.55, seg * 0.30), stone_d, 0.0, false);
+            // walkway strip as a single top quad
+            l.quad(
+                Vec3::new(-0.85, 6.05, seg * 0.55),
+                Vec3::new(0.85, 6.05, seg * 0.55),
+                Vec3::new(0.85, 6.05, -seg * 0.55),
+                Vec3::new(-0.85, 6.05, -seg * 0.55),
+                Vec3::Y,
+                stone_d,
+                0.0,
+                false,
+            );
             if i % 11 == 0 {
                 l.box_at(Vec3::new(0.0, 4.6, 0.0), Vec3::new(3.0, 4.6, 3.0), stone, 0.0, false);
                 l.box_at(Vec3::new(0.0, 9.5, 0.0), Vec3::new(3.3, 0.5, 3.3), stone_d, 0.0, false);
@@ -1684,10 +1785,21 @@ fn great_wall(m: &mut Mesh, track: &Track, th: &Theme) {
                         l.box_at(Vec3::new(sx, 12.3, sz), Vec3::new(0.35, 0.45, 0.35), stone_d, 0.0, false);
                     }
                 }
-                // dark arched window slits on tower faces
+                // dark window slits as flat quads on the two long faces
                 for sgn in [-1.0f32, 1.0] {
-                    l.box_at(Vec3::new(sgn * 3.03, 5.0, 0.0), Vec3::new(0.06, 1.7, 0.7), c3([0.07, 0.07, 0.08], 1.0), 0.0, false);
-                    l.box_at(Vec3::new(0.0, 5.0, sgn * 3.03), Vec3::new(0.7, 1.7, 0.06), c3([0.07, 0.07, 0.08], 1.0), 0.0, false);
+                    let nx = Vec3::X * sgn;
+                    let c = c3([0.07, 0.07, 0.08], 1.0);
+                    let p = Vec3::new(sgn * 3.03, 5.0, 0.0);
+                    l.quad(
+                        p - Vec3::Z * 0.7 - Vec3::Y * 1.7,
+                        p + Vec3::Z * 0.7 - Vec3::Y * 1.7,
+                        p + Vec3::Z * 0.7 + Vec3::Y * 1.7,
+                        p - Vec3::Z * 0.7 + Vec3::Y * 1.7,
+                        nx,
+                        c,
+                        0.0,
+                        false,
+                    );
                 }
                 gable_roof(&mut l, 0.0, 0.0, 6.4, 6.4, 11.95, 2.3, roof, 0.0);
                 l.box_at(Vec3::new(0.0, 16.0, 0.0), Vec3::new(0.07, 2.2, 0.07), stone_d, 0.0, false);
@@ -2804,7 +2916,7 @@ pub fn build_world(track: &Track) -> Mesh {
     {
         let rows = (len / 1.0).round().max(8.0) as usize;
         let step = len / rows as f32;
-        let cols = 8usize;
+        let cols = 4usize;
         let n_rows = rows + 1;
         let base = m.verts.len() as u32;
         for row in 0..n_rows {
@@ -2838,7 +2950,7 @@ pub fn build_world(track: &Track) -> Mesh {
     // ---- embankments: rolling natural shelves on land sides, beach drops elsewhere
     let (left_shelf, right_shelf) = shelf_sides(look);
     {
-        let rows = (len / 2.0).round().max(8.0) as usize;
+        let rows = (len / 2.5).round().max(8.0) as usize;
         let step = len / rows as f32;
         let n_rows = rows + 1;
         let cityish = matches!(look, Look::Coast | Look::City | Look::Harbor);
@@ -2890,7 +3002,9 @@ pub fn build_world(track: &Track) -> Mesh {
         let rail_low = rgba(0.22, 0.22, 0.21, 1.0);
         let post_col = rgba(0.105, 0.10, 0.095, 1.0);
         let refl = rgba(1.0, 0.80, 0.46, 1.0);
-        let n = (len / 2.5).round().max(4.0) as usize;
+        let led = th.night > 0.35;
+        let led_col = c3(mix3(th.accent, th.neon_a, 0.45), 1.05);
+        let n = (len / 3.0).round().max(4.0) as usize;
         let step = len / n as f32;
         for side in [-1.0f32, 1.0] {
             for i in 0..n {
@@ -2903,6 +3017,7 @@ pub fn build_world(track: &Track) -> Mesh {
                 let b1 = f1.pos + f1.right * d;
                 let inward = -f0.right * side;
                 let th_v = inward * 0.16;
+                // two beams: road-facing + top faces only (back face is never seen from the road)
                 for (y0, y1, col, depth) in [(0.44f32, 0.72f32, rail_col, 0.16f32), (0.20, 0.31, rail_low, 0.10)] {
                     let t0 = b0 + Vec3::Y * y0;
                     let t1 = b1 + Vec3::Y * y0;
@@ -2911,13 +3026,49 @@ pub fn build_world(track: &Track) -> Mesh {
                     let tv = th_v * (depth / 0.16);
                     m.quad(t0, t1, u1, u0, inward, col, 0.0, false);
                     m.quad(u0, u1, u1 - tv, u0 - tv, Vec3::Y, col, 0.0, false);
-                    m.quad(u1 - tv, u0 - tv, t0 - tv, t1 - tv, -inward, col, 0.0, false);
+                }
+                if led {
+                    // emissive LED strip along the top of the upper beam (night themes)
+                    let (la, lb) = (0.02f32, 0.14f32);
+                    let y = 0.726;
+                    m.quad(
+                        b0 + Vec3::Y * y - inward * la,
+                        b1 + Vec3::Y * y - inward * la,
+                        b1 + Vec3::Y * y - inward * lb,
+                        b0 + Vec3::Y * y - inward * lb,
+                        Vec3::Y,
+                        led_col,
+                        1.0,
+                        false,
+                    );
                 }
                 if i % 2 == 0 {
+                    let tan = f0.tangent;
+                    // post + reflector as single road-facing quads (culling is off)
                     let pc = b0 + Vec3::Y * 0.36 - inward * 0.08;
-                    m.box_at(pc, Vec3::new(0.07, 0.38, 0.07), post_col, 0.0, false);
+                    let (pw, ph) = (0.07f32, 0.38f32);
+                    m.quad(
+                        pc - tan * pw - Vec3::Y * ph,
+                        pc + tan * pw - Vec3::Y * ph,
+                        pc + tan * pw + Vec3::Y * ph,
+                        pc - tan * pw + Vec3::Y * ph,
+                        inward,
+                        post_col,
+                        0.0,
+                        false,
+                    );
                     let rc = b0 + Vec3::Y * 0.58 + inward * 0.02;
-                    m.box_at(rc, Vec3::new(0.11, 0.045, 0.02), refl, 1.0, false);
+                    let (rw, rh) = (0.11f32, 0.045f32);
+                    m.quad(
+                        rc - tan * rw - Vec3::Y * rh,
+                        rc + tan * rw - Vec3::Y * rh,
+                        rc + tan * rw + Vec3::Y * rh,
+                        rc - tan * rw + Vec3::Y * rh,
+                        inward,
+                        refl,
+                        1.0,
+                        false,
+                    );
                 }
             }
         }

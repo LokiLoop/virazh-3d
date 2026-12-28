@@ -273,6 +273,13 @@ fn make_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> w
 
 impl Renderer {
     pub async fn new(canvas: HtmlCanvasElement) -> Result<Self, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = canvas;
+            return Err("virazh-render requires wasm32".to_string());
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
         let width = canvas.width().max(1);
         let height = canvas.height().max(1);
 
@@ -958,6 +965,7 @@ impl Renderer {
             cars: Vec::new(),
             info,
         })
+        }
     }
 
     pub fn has_car(&self, id: u32) -> bool {
