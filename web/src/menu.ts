@@ -4,6 +4,7 @@ import {
   wasmLoadCar,
   wasmSelectMap,
   wasmSetLineup,
+  wasmSetPaint,
   wasmSetShowroom,
   wasmSetTuning,
   type BaseInfo,
@@ -15,6 +16,7 @@ import {
 import { uiCue } from './audio';
 import { el, fmtTime, hide, setText, show } from './dom';
 import { loadMapShape } from './minimap';
+import { PAINTS, paintOf, paintRgb, readPaints, setPaint } from './paint';
 import { state } from './state';
 import {
   readBest,
@@ -300,6 +302,26 @@ function applySelectedTuning() {
   wasmSetTuning(t.speed, t.accel, t.handling, t.nitro, t.brake);
 }
 
+function pushPaint(key: number, id: string) {
+  const rgb = paintRgb(id);
+  if (rgb) wasmSetPaint(key, rgb[0], rgb[1], rgb[2], 1.0);
+  else wasmSetPaint(key, 0, 0, 0, 0);
+}
+
+export function applyStoredPaints() {
+  for (const [k, id] of Object.entries(readPaints())) {
+    const key = Number(k);
+    if (Number.isFinite(key)) pushPaint(key, id);
+  }
+}
+
+function choosePaint(id: string) {
+  setPaint(previewKey, id);
+  pushPaint(previewKey, id);
+  uiCue(id === 'stock' ? 'click' : 'confirm');
+  renderPaints();
+}
+
 /** Keeps the 3D showroom turntable in sync with the previewed car while the garage is open. */
 function syncShowroom() {
   if (!state.garageOpen) return;
@@ -319,7 +341,6 @@ const paneOf: Record<UpgradeKey, GarageTab> = {
   brake: 'tuning',
 };
 const COSMETIC_PANES: { tab: GarageTab; title: string; note: string; swatches?: string[] }[] = [
-  { tab: 'paint', title: 'КУЗОВНЫЕ КРАСКИ', note: 'Неоновые лаки откроются в следующем сезоне.', swatches: ['#ff2d95', '#ff7a1a', '#2de2ff', '#ffd44d', '#7c4dff', '#e8edf7'] },
   { tab: 'rims', title: 'ДИСКИ', note: 'Кованые диски и карбон — скоро.', swatches: ['#c9d3e3', '#1b1e2a', '#ffb347', '#5ad1ff'] },
   { tab: 'body', title: 'BODY KITS', note: 'Обвесы, спойлеры и неон-подсветка — скоро.', swatches: ['#ff2d95', '#2de2ff', '#ffd44d'] },
 ];
@@ -338,6 +359,23 @@ function buildUpgradeUi() {
         `<div class="upg-control"><span class="upg-pips">${pips}</span><button class="upg-btn" type="button"></button></div>`;
       row.querySelector<HTMLButtonElement>('.upg-btn')!.addEventListener('click', () => tryUpgrade(axis));
       pane.append(row);
+    }
+    const paintPane = el.garagePanes.querySelector<HTMLElement>('[data-pane="paint"]');
+    if (paintPane && !paintPane.dataset.built) {
+      paintPane.dataset.built = '1';
+      paintPane.innerHTML =
+        `<div class="paint-note"><b>КУЗОВНЫЕ КРАСКИ</b><span>Лак меняет цвет кузова в шоуруме и на трассе</span></div>` +
+        `<div class="paint-grid" role="group" aria-label="Краски кузова">${PAINTS.map(
+          (p) =>
+            `<button class="paint-btn" type="button" data-paint="${p.id}" aria-pressed="false" title="${p.name}">` +
+            `<i style="--sw:${p.hex ?? 'transparent'}"${p.hex ? '' : ' class="stock"'} aria-hidden="true"></i><span>${p.name}</span></button>`,
+        ).join('')}</div>`;
+      paintPane.querySelectorAll<HTMLButtonElement>('.paint-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.paint;
+          if (id) choosePaint(id);
+        });
+      });
     }
     for (const c of COSMETIC_PANES) {
       const pane = el.garagePanes.querySelector<HTMLElement>(`[data-pane="${c.tab}"]`);
@@ -376,6 +414,7 @@ function buildUpgradeUi() {
     });
   }
   renderTab();
+  renderPaints();
 }
 
 function renderTab() {
@@ -414,6 +453,17 @@ function renderUpgrades(car: CarInfo) {
       btn.dataset.state = poor ? 'poor' : 'ok';
       btn.title = poor ? `Нужно ${fmtCoins(cost)} монет` : `Улучшить: ${UPGRADE_LABELS[axis]}`;
     }
+  });
+}
+
+function renderPaints() {
+  const pane = el.garagePanes?.querySelector<HTMLElement>('[data-pane="paint"]');
+  if (!pane) return;
+  const cur = paintOf(previewKey);
+  pane.querySelectorAll<HTMLButtonElement>('.paint-btn').forEach((btn) => {
+    const on = btn.dataset.paint === cur;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
   });
 }
 
@@ -641,6 +691,7 @@ function updateGarage() {
       }).join('');
     }
     renderUpgrades(sel);
+    renderPaints();
     const act = actionState(sel);
     el.garageAction.textContent = act.label;
     el.garageAction.disabled = act.disabled;
@@ -868,6 +919,7 @@ export async function loadCars(): Promise<number> {
   activeBaseId = baseByKey.get(selectedKey)?.id ?? manifest.bases[0].id;
   buildGarage();
   applySelectedTuning();
+  applyStoredPaints();
   renderSelectedCar();
   renderCoins();
   updateGarage();

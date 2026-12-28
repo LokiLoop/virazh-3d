@@ -26,6 +26,7 @@ import init, {
   settings_json as wasmSettingsJson,
   plugins_json as wasmPluginsJson,
   set_tuning as wasmSetTuning,
+  set_paint as wasmSetPaint,
   set_showroom as wasmSetShowroom,
 } from './wasm/virazh.js';
 
@@ -56,6 +57,7 @@ export {
   wasmSettingsJson,
   wasmPluginsJson,
   wasmSetTuning,
+  wasmSetPaint,
   wasmSetShowroom,
 };
 

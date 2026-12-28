@@ -126,6 +126,11 @@ pub fn set_tuning(speed: f32, accel: f32, handling: f32, nitro: f32, brake: f32)
 }
 
 #[wasm_bindgen]
+pub fn set_paint(id: u32, r: f32, g: f32, b: f32, a: f32) {
+    with_game(|game| game.set_paint(id, r, g, b, a), ());
+}
+
+#[wasm_bindgen]
 pub fn set_showroom(car_id: i32) {
     with_game(|g| g.set_showroom(car_id), ());
 }

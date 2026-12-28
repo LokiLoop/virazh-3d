@@ -43,6 +43,7 @@ pub struct Game {
     last_ok: [bool; 4],
     lineup: [u32; 4],
     tuning: CarTuning,
+    paints: [[f32; 4]; 64],
     showroom: bool,
     showroom_id: u32,
     showroom_t: f32,
@@ -119,6 +120,7 @@ impl Game {
             last_ok: [false; 4],
             lineup: [0, 2, 4, 6],
             tuning: CarTuning::default(),
+            paints: [[0.0; 4]; 64],
             showroom: false,
             showroom_id: 0,
             showroom_t: 0.0,
@@ -169,6 +171,13 @@ impl Game {
 
     pub fn set_tuning(&mut self, speed: f32, accel: f32, handling: f32, nitro: f32, brake: f32) {
         self.tuning = CarTuning { speed, accel, handling, nitro, brake }.clamped();
+    }
+
+    /// Sets a body paint override (linear rgb + strength; a <= 0 restores stock paint).
+    pub fn set_paint(&mut self, id: u32, r: f32, g: f32, b: f32, a: f32) {
+        if let Some(p) = self.paints.get_mut(id as usize) {
+            *p = [r.max(0.0), g.max(0.0), b.max(0.0), a.clamp(0.0, 1.0)];
+        }
     }
 
     /// Enables the 3D showroom for `car_id` (or leaves it with a negative id).
@@ -607,7 +616,8 @@ impl Game {
         self.dyn_mesh.blob_shadow(&model);
         if self.renderer.has_car(car_id) {
             self.spin[slot] = (self.spin[slot] + speed * dt) % 100000.0;
-            self.car_draws.push(CarRender { car_id, model, steer, spin: self.spin[slot] });
+            let paint = self.paints.get(car_id as usize).copied().unwrap_or([0.0; 4]);
+            self.car_draws.push(CarRender { car_id, model, steer, spin: self.spin[slot], paint });
         } else {
             let col = CAR_COLORS[slot];
             self.dyn_mesh.append(&self.car_tpl, &model, Some(col));

@@ -35,6 +35,7 @@ import { canvas, el, hide, show } from './dom';
 import { clearInputs, computeInput, initInput } from './input';
 import {
   applyMap,
+  applyStoredPaints,
   buyOrSelect,
   closeGarage,
   closeMaps,
@@ -57,6 +58,7 @@ import {
 import { minimapInfo, syncMinimapSize } from './minimap';
 import { state } from './state';
 import { addCoins, readBest, readCoins, readSavedMap } from './storage';
+import { readPaints } from './paint';
 import { readBook, tunedCar, type UpgradeKey } from './upgrades';
 import { inTelegram, setupTelegram, syncView, tg } from './telegram';
 import {
@@ -257,6 +259,8 @@ async function boot() {
     buy: () => buyOrSelect(),
     upgrades: () => readBook(),
     upgrade: (axis: UpgradeKey) => tryUpgrade(axis),
+    paints: () => readPaints(),
+    applyPaints: () => applyStoredPaints(),
     tuning: () => {
       const m = getManifest();
       const sel = selectedCarKey();

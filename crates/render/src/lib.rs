@@ -48,6 +48,8 @@ pub struct CarRender {
     pub steer: f32,
     /// Distance rolled by the wheels (rotation = spin / wheel radius).
     pub spin: f32,
+    /// Body paint override: linear rgb + strength (a = 0 keeps stock paint).
+    pub paint: [f32; 4],
 }
 
 struct CarPartGpu {
@@ -595,7 +597,7 @@ impl Renderer {
             label: Some("xform"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
@@ -1231,20 +1233,20 @@ impl Renderer {
                 continue;
             };
             let pivots = self.cars[ci].1.pivots;
-            let mut put = |s: usize, m: Mat4| {
-                let u = ModelUniform { model: m.to_cols_array_2d(), extra: [0.0; 4] };
+            let mut put = |s: usize, m: Mat4, extra: [f32; 4]| {
+                let u = ModelUniform { model: m.to_cols_array_2d(), extra };
                 let b = bytemuck::bytes_of(&u);
                 let o = s * XF_STRIDE as usize;
                 xf_bytes[o..o + b.len()].copy_from_slice(b);
             };
-            put(slot, cr.model);
+            put(slot, cr.model, cr.paint);
             for i in 0..4 {
                 let steer = if i < 2 { cr.steer * 0.42 } else { 0.0 };
                 let radius = pivots[i].y.max(0.16);
                 let local = Mat4::from_translation(pivots[i])
                     * Mat4::from_rotation_y(steer)
                     * Mat4::from_rotation_x(cr.spin / radius);
-                put(slot + 1 + i, cr.model * local);
+                put(slot + 1 + i, cr.model * local, [0.0; 4]);
             }
             draws.push((ci, slot));
             slot += 5;

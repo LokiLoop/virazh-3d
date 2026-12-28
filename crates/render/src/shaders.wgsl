@@ -979,6 +979,12 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
     if (has_tex) {
         base = textureSample(car_tex, car_samp, uv).rgb * in.color.rgb;
     }
+    // body paint override: recolour clearcoat panels by luminance, keep texture shading
+    if (clearcoat && xf.extra.a > 0.0) {
+        let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let paint_col = xf.extra.rgb * (0.16 + lum * 1.85);
+        base = mix(base, paint_col, clamp(xf.extra.a, 0.0, 1.0));
+    }
     var metal = metal_f;
     var rough = clamp(rough_f, 0.05, 1.0);
     var n_ts = vec2<f32>(0.0);
