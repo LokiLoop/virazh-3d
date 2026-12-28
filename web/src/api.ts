@@ -83,6 +83,7 @@ export type Hud = {
   finishPlace?: number;
   finishTime?: number;
   wreck?: boolean;
+  damage?: number;
   nearMisses?: number;
   bestAir?: number;
   invuln?: number;

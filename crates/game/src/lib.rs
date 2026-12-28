@@ -294,7 +294,7 @@ impl Game {
             EventKind::Jump => ("jump", 0.2),
             EventKind::Land => ("land", 0.3 + (value * 0.15).min(0.3)),
             EventKind::Takedown => ("takedown", 0.4),
-            EventKind::Crash => ("crash", 1.0),
+            EventKind::Crash => ("crash", 0.3 + (value / 15.0).clamp(0.0, 1.0) * 0.6),
             EventKind::Respawn => ("respawn", 0.35),
             EventKind::Finish => ("finish", 0.2),
         };
@@ -734,7 +734,7 @@ impl Game {
                     .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
                     .collect();
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"rivals\":[{}]}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"rivals\":[{}]}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -752,6 +752,7 @@ impl Game {
                     race.finish_place,
                     race.finish_time,
                     race.wreck_timer > 0.0,
+                    race.damage,
                     race.near_misses,
                     race.best_combo_air,
                     race.invuln,
@@ -789,8 +790,9 @@ impl Game {
     pub fn dbg_json(&self) -> String {
         match &self.race {
             Some(race) => format!(
-                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\"}}",
-                race.player.s, race.player.d, race.player.v, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase
+                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\",\"damage\":{:.1},\"wreck\":{},\"hitCd\":{:.2}}}",
+                race.player.s, race.player.d, race.player.v, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase,
+                race.damage, race.wreck_timer > 0.0, race.hit_cd
             ),
             None => "{}".to_string(),
         }

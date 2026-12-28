@@ -198,6 +198,12 @@ export function updateHud(hud: Hud) {
   );
   el.tint.style.opacity = active ? (perfect ? '1' : '0.55') : '0';
   toggle(el.wreck, 'hidden', !hud.wreck);
+  const dmg = Math.max(0, Math.min(100, hud.damage ?? 0));
+  el.damageFill.style.width = `${dmg.toFixed(1)}%`;
+  setText(el.damageVal, `${Math.round(dmg)}%`);
+  el.damageBox.setAttribute('aria-valuenow', String(Math.round(dmg)));
+  el.damageBox.classList.toggle('high', dmg >= 70);
+  el.damageBox.classList.toggle('danger', dmg >= 100);
   drawMinimap(hud);
 }
 
@@ -237,6 +243,7 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
       break;
     case 'crash':
       flash('crash');
+      if (ev.v > 0) showToast(`УРОН −${Math.round(ev.v)}%`, 'pink', 800);
       break;
     case 'finish':
       onFinish(hud);

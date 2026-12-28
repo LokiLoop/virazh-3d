@@ -1318,6 +1318,25 @@ body.touch .menu-hint { display: none; }
 .hud-chip.hud-time { padding: 0 2px; background: none; border: 0; font-size: 22px; font-weight: 900; font-style: italic; color: #fff; }
 .hud-coins { color: var(--gold); padding: 3px 9px; font-size: 14px; }
 .hud-coins.bump { animation: bump 0.22s ease-out; }
+.hud-damage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 9px;
+  background: rgba(8, 10, 30, 0.68);
+  border: 1px solid rgba(155, 185, 255, 0.16);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.hud-damage b { min-width: 3.2ch; text-align: right; font-size: 11px; font-weight: 900; font-style: italic; color: var(--cyan); }
+.hud-damage-track { width: 46px; height: 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.hud-damage-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #2de2ff, #ffd44d 55%, #ff2d95); transition: width 0.15s ease; }
+.hud-damage.high b { color: var(--gold); }
+.hud-damage.danger { border-color: rgba(255, 45, 149, 0.65); box-shadow: 0 0 12px rgba(255, 45, 149, 0.35); }
+.hud-damage.danger b { color: #ff5a8a; }
 @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.22); } 100% { transform: scale(1); } }
 
 .hud-tags {
@@ -1878,6 +1897,8 @@ body.land-short .hud-lap { font-size: 10px; }
 body.land-short .hud-lap b { font-size: 12px; }
 body.land-short .hud-chip.hud-time { font-size: 18px; }
 body.land-short .hud-coins { font-size: 12px; padding: 2px 7px; }
+body.land-short .hud-damage { padding: 2px 6px; font-size: 8px; gap: 4px; }
+body.land-short .hud-damage-track { width: 34px; }
 body.land-short .hud-tags { top: calc(58px + var(--safe-t)); gap: 6px; }
 body.land-short .tag { padding: 3px 9px; font-size: 9px; }
 body.land-short .toast { top: 40%; padding: 5px 12px 5px 10px; font-size: 11px; }
@@ -1912,6 +1933,8 @@ body.land-short:not(.touch) .hud-lap { font-size: 11px; }
 body.land-short:not(.touch) .hud-lap b { font-size: 14px; }
 body.land-short:not(.touch) .hud-chip.hud-time { font-size: 22px; }
 body.land-short:not(.touch) .hud-coins { font-size: 14px; padding: 3px 9px; }
+body.land-short:not(.touch) .hud-damage { padding: 3px 8px; font-size: 9px; gap: 5px; }
+body.land-short:not(.touch) .hud-damage-track { width: 46px; }
 body.land-short:not(.touch) .hud-tags { top: calc(70px + var(--safe-t)); }
 body.land-short:not(.touch) .toast { top: 42%; padding: 7px 14px 7px 12px; font-size: 13px; }
 body.land-short:not(.touch) .split { top: calc(98px + var(--safe-t)); font-size: 11px; padding: 4px 11px; }

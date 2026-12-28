@@ -17,7 +17,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 
 | Крейт | Файлы | Ответственность |
 | --- | --- | --- |
-| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика A8 (`set_input(steer, nitro, brake)`: тормоз, дрифт = тормоз+руль ≥22 км/ч с накоплением нитро, нитро 3 стадии, идеальный нитро ≥70%, нокдаун в нитро `EventKind::Takedown`, авария/респавн 1.5 с), трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 23 теста. |
+| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика A8 (`set_input(steer, nitro, brake)`: тормоз, дрифт = тормоз+руль ≥22 км/ч с накоплением нитро, нитро 3 стадии, идеальный нитро ≥70%, нокдаун в нитро `EventKind::Takedown`, столкновение — 5–15% урона по скорости с кулдауном 0.8 с, авария только при уроне >100%, авторемонт +5% каждые 2 с без столкновений, респавн 1.5 с), трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 27 тестов. |
 | `virazh-core` | `config.rs`, `scene.rs` | `Settings { music, sfx, muted, music_vol, sfx_vol }` (громкости 0–100) с толерантным JSON (`to_json`/`from_json`, значения зажимаются в диапазон); `Screen { Menu, Race, Paused, Finish }` и `SceneManager` с допустимыми переходами (`enter_menu`, `start_race`, `pause`, `resume`, `finish`, `in_race`, `race_live`). 3 теста. |
 | `virazh-assets` | `vcar.rs`, `vprop.rs`, `lib.rs` | `Vertex` (+`STRIDE`), парсер машин `.vcar` (`parse_vcar` → `CarData`/`CarPart`), библиотека окружения `.vprop` (`PropLib`, `PropModel`, `with_model`). 6 тестов. |
 | `virazh-audio` | `lib.rs` | `Mixer`: маппинг `EventKind` → cue, UI-cue, состояние двигателя (`set_engine(speed_kmh, nitro, on)`), `drain_json()` → `{cues:[{id,gain,pitch}], engine:{on,rpm,gain,nitro}, music, sfx, muted}`. При `muted`, `sfx=false` или `sfx_vol=0` cue не ставятся и двигатель выключен. 4 теста. |
@@ -101,7 +101,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 | `upgrades.ts` | Прокачка в духе A8: `UPGRADE_KEYS`, цены `upgradeCost`, книга `readBook`/`buyUpgrade` (`virazh3d.upgrades`), `tuningFor`/`tunedCar` → `CarTuning`, `tunedStats`, `performanceRating`. |
 | `paint.ts` | Кузовные краски: палитра `PAINTS`, книга `readPaints`/`paintOf`/`setPaint` (`virazh3d.paints`), перевод sRGB → linear для шейдера. |
 | `rims.ts` | Диски: палитра `RIMS`, книга `readRims`/`rimOf`/`setRim` (`virazh3d.rims`), `rimRgb` для шейдера. |
-| `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
+| `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud` (включая индикатор повреждений `#hud-damage-box`), `handleEvent`, финиш и сплиты. |
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
 | `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
 
@@ -109,7 +109,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 
 ## Проверка
 
-- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 40 тестов (sim 24, core 3, assets 6, audio 4, plugins 3).
+- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 43 теста (sim 27, core 3, assets 6, audio 4, plugins 3).
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
 - Playwright (Chromium + SwiftShader) в `/tmp/opencode`:

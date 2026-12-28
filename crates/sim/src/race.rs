@@ -13,6 +13,19 @@ pub const TAKEDOWN_NITRO: f32 = 0.08;
 pub const TAKEDOWN_STUN: f32 = 1.6;
 pub const CRASH_LOCK: f32 = 1.5;
 pub const INVULN_TIME: f32 = 2.2;
+/// Collision damage percentage at standstill and at `DAMAGE_MAX_SPEED_KMH` (linear in between).
+pub const DAMAGE_MIN_PCT: f32 = 5.0;
+pub const DAMAGE_MAX_PCT: f32 = 15.0;
+pub const DAMAGE_MAX_SPEED_KMH: f32 = 300.0;
+/// The car wrecks only when accumulated damage goes above this threshold.
+pub const DAMAGE_WRECK_PCT: f32 = 100.0;
+/// Auto-repair: after this many seconds without a collision, heal `DAMAGE_REPAIR_STEP` percent.
+pub const DAMAGE_REPAIR_INTERVAL: f32 = 2.0;
+pub const DAMAGE_REPAIR_STEP: f32 = 5.0;
+/// Seconds between two counted collisions with rivals; also the invulnerability window after impact.
+pub const COLLISION_COOLDOWN: f32 = 0.8;
+/// Speed retained after a non-lethal collision.
+pub const COLLISION_SPEED_KEEP: f32 = 0.72;
 pub const BRAKE_DECEL: f32 = 30.0;
 pub const DRIFT_DECEL: f32 = 1.6;
 pub const DRIFT_MIN_SPEED: f32 = 22.0;
@@ -54,6 +67,12 @@ impl CarTuning {
 
 pub fn sector_split(index: usize, length: f32) -> f32 {
     length * (index as f32 + 1.0) / 3.0
+}
+
+/// Damage percentage dealt by one collision at the given speed: 5% at rest, 15% at 300 km/h+.
+pub fn collision_damage(speed_kmh: f32) -> f32 {
+    let k = (speed_kmh.abs() / DAMAGE_MAX_SPEED_KMH).clamp(0.0, 1.0);
+    DAMAGE_MIN_PCT + (DAMAGE_MAX_PCT - DAMAGE_MIN_PCT) * k
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +174,11 @@ pub struct Race {
     nitro_prev: bool,
     pub invuln: f32,
     pub wreck_timer: f32,
+    /// Accumulated crash damage, percent (0..=100). Wreck is triggered only above 100 before clamping.
+    pub damage: f32,
+    pub repair_timer: f32,
+    /// Countdown to the next collision that can deal damage.
+    pub hit_cd: f32,
     pub drift: bool,
     ground_slope: f32,
     pub near_misses: u32,
@@ -212,6 +236,9 @@ impl Race {
             nitro_prev: false,
             invuln: 0.0,
             wreck_timer: 0.0,
+            damage: 0.0,
+            repair_timer: 0.0,
+            hit_cd: 0.0,
             drift: false,
             ground_slope: 0.0,
             near_misses: 0,
@@ -350,6 +377,20 @@ impl Race {
         }
     }
 
+    fn wreck(&mut self) {
+        self.wreck_timer = CRASH_LOCK;
+        self.player_vd = 0.0;
+        self.player_vy = 0.0;
+        self.airborne = false;
+        self.player_h = self.track.ramp_height(self.player.s);
+        self.nitro_active = false;
+        self.nitro_perfect = false;
+        self.nitro_stage = 0;
+        self.drift = false;
+        self.hit_cd = 0.0;
+        self.repair_timer = 0.0;
+    }
+
     fn finish(&mut self) {
         self.phase = Phase::Finished;
         self.finish_time = self.time;
@@ -410,6 +451,9 @@ impl Race {
                 self.wreck_timer = 0.0;
                 self.player.v = 20.0;
                 self.player_vd = 0.0;
+                self.damage = 0.0;
+                self.repair_timer = 0.0;
+                self.hit_cd = 0.0;
                 self.drift = false;
                 self.invuln = INVULN_TIME;
                 self.events.push(Event::new(EventKind::Respawn, 0.0));
@@ -418,6 +462,22 @@ impl Race {
         }
         if self.invuln > 0.0 {
             self.invuln = (self.invuln - dt).max(0.0);
+        }
+        if self.hit_cd > 0.0 {
+            self.hit_cd = (self.hit_cd - dt).max(0.0);
+        }
+        // Auto-repair: clean driving heals damage in fixed steps at a fixed interval.
+        if self.damage > 0.0 {
+            self.repair_timer += dt;
+            if self.repair_timer >= DAMAGE_REPAIR_INTERVAL {
+                self.repair_timer -= DAMAGE_REPAIR_INTERVAL;
+                self.damage = (self.damage - DAMAGE_REPAIR_STEP).max(0.0);
+                if self.damage <= 0.0 {
+                    self.repair_timer = 0.0;
+                }
+            }
+        } else {
+            self.repair_timer = 0.0;
         }
 
         let steer_in = input.steer.clamp(-1.0, 1.0);
@@ -599,7 +659,7 @@ impl Race {
         let p_s = self.player.s;
         let p_d = self.player.d;
         let p_prev = prev_s;
-        let mut crash = false;
+        let mut impact: Option<(f32, f32)> = None;
         let mut near: Option<f32> = None;
         let mut takedown: Option<usize> = None;
         for i in 0..self.ai.len() {
@@ -611,12 +671,14 @@ impl Race {
                 && !(self.airborne && self.player_h > 1.3)
             {
                 if self.nitro_active {
-                    // Nitro shockwave: rivals are knocked down instead of wrecking the player.
+                    // Nitro shockwave: rivals are knocked down instead of damaging the player.
                     if self.ai[i].stun <= 0.0 {
                         takedown = Some(i);
                     }
-                } else if self.invuln <= 0.0 {
-                    crash = true;
+                } else if self.invuln <= 0.0 && self.hit_cd <= 0.0 {
+                    let dmg = collision_damage(self.speed_kmh());
+                    let side = if dd >= 0.0 { -1.0 } else { 1.0 };
+                    impact = Some((dmg, side));
                     break;
                 }
             }
@@ -624,17 +686,20 @@ impl Race {
                 near = Some(dd.signum());
             }
         }
-        if crash {
-            self.wreck_timer = CRASH_LOCK;
-            self.player_vd = 0.0;
-            self.player_vy = 0.0;
-            self.airborne = false;
-            self.player_h = self.track.ramp_height(self.player.s);
-            self.nitro_active = false;
-            self.nitro_perfect = false;
-            self.nitro_stage = 0;
-            self.drift = false;
-            self.events.push(Event::new(EventKind::Crash, 0.0));
+        if let Some((dmg, side)) = impact {
+            self.hit_cd = COLLISION_COOLDOWN;
+            self.repair_timer = 0.0;
+            let total = self.damage + dmg;
+            self.events.push(Event::new(EventKind::Crash, dmg));
+            if total > DAMAGE_WRECK_PCT {
+                self.damage = DAMAGE_WRECK_PCT;
+                self.wreck();
+            } else {
+                self.damage = total;
+                self.player.v *= COLLISION_SPEED_KEEP;
+                self.player_vd = side * 4.2;
+                self.drift = false;
+            }
         } else {
             if let Some(i) = takedown {
                 let side = (self.ai[i].d - p_d).signum();
@@ -903,37 +968,121 @@ mod tests {
     }
 
     #[test]
-    fn crash_and_respawn() {
+    fn collision_damage_scales_with_speed() {
+        assert!((collision_damage(0.0) - 5.0).abs() < 1e-4);
+        assert!((collision_damage(150.0) - 10.0).abs() < 1e-4);
+        assert!((collision_damage(300.0) - 15.0).abs() < 1e-4);
+        assert!((collision_damage(999.0) - 15.0).abs() < 1e-4);
+    }
+
+    fn hit_rival_once(r: &mut Race, speed: f32) -> Vec<Event> {
+        run(r, 3.05, Input::default());
+        r.ai[1].s = 500.0;
+        r.ai[2].s = 600.0;
+        r.player.s = r.ai[0].s;
+        r.player.d = r.ai[0].d;
+        r.player.v = speed;
+        r.invuln = 0.0;
+        r.hit_cd = 0.0;
+        r.step(1.0 / 120.0, Input { brake: true, ..Default::default() });
+        r.drain_events()
+    }
+
+    #[test]
+    fn collision_damage_depends_on_speed_in_race() {
+        let mut slow = race();
+        slow.damage = 0.0;
+        let ev_slow = hit_rival_once(&mut slow, 5.0);
+        let dmg_slow = ev_slow.iter().find(|e| e.kind == EventKind::Crash).expect("crash event").value;
+
+        let mut fast = race();
+        fast.damage = 0.0;
+        let ev_fast = hit_rival_once(&mut fast, 80.0);
+        let dmg_fast = ev_fast.iter().find(|e| e.kind == EventKind::Crash).expect("crash event").value;
+
+        assert!((5.0..=6.5).contains(&dmg_slow), "slow impact dmg={dmg_slow}");
+        assert!((13.5..=15.0).contains(&dmg_fast), "fast impact dmg={dmg_fast}");
+        assert!(dmg_fast > dmg_slow);
+        assert_eq!(slow.wreck_timer, 0.0, "one hit must not wreck");
+        assert_eq!(slow.damage, dmg_slow);
+        assert!(slow.hit_cd > 0.0);
+    }
+
+    #[test]
+    fn collision_accumulates_and_wrecks_only_above_100() {
         let mut r = race();
         run(&mut r, 3.05, Input::default());
-        // place the player right on the first rival
-        r.player.v = 50.0;
-        r.player.s = r.ai[0].s - 2.0;
-        r.player.d = r.ai[0].d;
+        r.ai[1].s = 500.0;
+        r.ai[2].s = 600.0;
         r.invuln = 0.0;
-        let mut crashed = false;
-        let mut respawned = false;
-        let mut placed = false;
-        for _ in 0..(3.0 / (1.0 / 120.0)) as usize {
-            if !placed {
-                r.player.s = r.ai[0].s - 2.0;
-                r.player.d = r.ai[0].d;
-                placed = true;
-            }
-            r.step(1.0 / 120.0, Input::default());
-            for e in r.drain_events() {
-                if e.kind == EventKind::Crash {
-                    crashed = true;
-                }
-                if e.kind == EventKind::Respawn {
-                    respawned = true;
-                }
-            }
+        r.player.v = 0.0;
+        r.damage = 0.0;
+        let brake = Input { brake: true, ..Default::default() };
+        // 20 collisions at standstill = 5% each = exactly 100%: still no wreck.
+        for n in 1..=20 {
+            r.hit_cd = 0.0;
+            r.player.s = r.ai[0].s;
+            r.player.d = r.ai[0].d;
+            r.step(1.0 / 120.0, brake);
+            let ev = r.drain_events();
+            assert!(ev.iter().any(|e| e.kind == EventKind::Crash), "hit {n} must emit Crash");
+            assert!((r.damage - n as f32 * 5.0).abs() < 1e-3, "hit {n}: damage={}", r.damage);
+            assert_eq!(r.wreck_timer, 0.0, "hit {n} at {}% must not wreck", r.damage);
         }
-        assert!(crashed, "collision with a rival must wreck the player");
-        assert!(respawned, "player must respawn after the lock");
+        assert!((r.damage - 100.0).abs() < 1e-3);
+        // Overlap without cooldown ending must not deal damage every frame.
+        r.player.s = r.ai[0].s;
+        r.player.d = r.ai[0].d;
+        r.step(1.0 / 120.0, brake);
+        r.drain_events();
+        assert!((r.damage - 100.0).abs() < 1e-3, "cooldown must block repeated damage");
+        // 21st counted collision pushes damage above 100% -> wreck.
+        r.hit_cd = 0.0;
+        r.player.s = r.ai[0].s;
+        r.player.d = r.ai[0].d;
+        r.step(1.0 / 120.0, brake);
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Crash));
+        assert!(r.wreck_timer > 0.0, "damage above 100% must wreck");
+        assert_eq!(r.damage, DAMAGE_WRECK_PCT);
+        // Automatic respawn after CRASH_LOCK restores the car.
+        run(&mut r, CRASH_LOCK + 0.05, brake);
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Respawn), "events: {:?}", ev);
+        assert_eq!(r.wreck_timer, 0.0);
+        assert_eq!(r.damage, 0.0, "respawn restores damage");
         assert!(r.player.v > 0.0);
         assert!(r.invuln > 0.0);
+    }
+
+    #[test]
+    fn auto_repair_heals_with_interval() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        r.invuln = 1000.0;
+        r.damage = 12.0;
+        r.repair_timer = 0.0;
+        let brake = Input { brake: true, ..Default::default() };
+        run(&mut r, DAMAGE_REPAIR_INTERVAL - 0.1, brake);
+        assert!((r.damage - 12.0).abs() < 1e-4, "no repair before interval: {}", r.damage);
+        run(&mut r, 0.2, brake);
+        assert!((r.damage - 7.0).abs() < 1e-3, "first repair step: {}", r.damage);
+        run(&mut r, DAMAGE_REPAIR_INTERVAL, brake);
+        assert!((r.damage - 2.0).abs() < 1e-3, "second repair step: {}", r.damage);
+        run(&mut r, DAMAGE_REPAIR_INTERVAL, brake);
+        assert_eq!(r.damage, 0.0, "repair clamps at zero");
+        // A counted collision resets the repair countdown.
+        r.invuln = 0.0;
+        r.damage = 20.0;
+        r.repair_timer = 1.9;
+        r.hit_cd = 0.0;
+        r.player.v = 10.0;
+        r.player.s = r.ai[0].s;
+        r.player.d = r.ai[0].d;
+        r.step(1.0 / 120.0, brake);
+        r.drain_events();
+        assert_eq!(r.repair_timer, 0.0);
+        assert!(r.damage > 20.0, "collision adds damage: {}", r.damage);
     }
 
     #[test]
