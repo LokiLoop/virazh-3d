@@ -2,6 +2,8 @@
 web/node_modules
 web/dist
 web/src/wasm
+server/.wrangler
+web/.env
 **/__pycache__/
 *.pyc
 .DS_Store

@@ -13,10 +13,10 @@
      "class": "S",
      "price": 5000,
      "stats": {
-      "speed": 5,
-      "accel": 5,
-      "handling": 5,
-      "nitro": 4
+      "speed": 4,
+      "accel": 4,
+      "handling": 4,
+      "nitro": 3
      },
      "blurb": "Гибридный суперкар из Уокинга: 3.0 V6 twin-turbo и лёгкое карбоновое шасси.",
      "model": "kestrel/artura.vcar",
@@ -39,10 +39,10 @@
      "class": "S",
      "price": 6500,
      "stats": {
-      "speed": 5,
-      "accel": 5,
+      "speed": 4,
+      "accel": 4,
       "handling": 5,
-      "nitro": 5
+      "nitro": 4
      },
      "blurb": "Среднемоторный спорткар с 3.8 V8 twin-turbo и карбоновой монококом.",
      "model": "kestrel/570s.vcar",
@@ -488,10 +488,10 @@
      "model": "streets/gallardo.vcar",
      "tex": "streets/gallardo.webp",
      "detail": null,
-     "tris": 25000,
+     "tris": 24997,
      "size": [
       4.7,
-      1.18,
+      1.23,
       2.4
      ],
      "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/gallardo)",

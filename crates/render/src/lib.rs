@@ -6,7 +6,7 @@ pub use virazh_assets::vprop as props;
 use virazh_assets::vcar::parse_vcar;
 use glam::{Mat4, Vec3, Vec4};
 use mesh::{Mesh, Vertex};
-use virazh_sim::theme::Theme;
+use virazh_sim::theme::{Biome, Theme};
 use virazh_sim::Track;
 use web_sys::HtmlCanvasElement;
 
@@ -1136,14 +1136,22 @@ impl Renderer {
         // depth pass only re-renders when the box moves or every 3rd frame.
         let fh = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
         let cam_c = eye + fh * 48.0;
-        let snap = 16.0f32;
-        let sc = Vec3::new((cam_c.x / snap).round() * snap, 0.0, (cam_c.z / snap).round() * snap);
+        // Snap the shadow box along the light's right/up axes to a whole number of shadow-map
+        // texels (128 texels = 15 m). The step stays coarse like the old 16 m grid, but the
+        // texel grid is identical before and after a jump, so static shadows do not shimmer.
+        let up_l = if sun.y.abs() > 0.95 { Vec3::Z } else { Vec3::Y };
+        let lr = up_l.cross(sun).normalize_or_zero();
+        let lu = sun.cross(lr);
+        let texel = 2.0 * SHADOW_RADIUS / SHADOW_SIZE as f32;
+        let snap = texel * 128.0;
+        let sc = lr * ((cam_c.dot(lr) / snap).round() * snap)
+            + lu * ((cam_c.dot(lu) / snap).round() * snap)
+            + sun * ((cam_c.dot(sun) / 0.5).round() * 0.5);
         self.frame_no = self.frame_no.wrapping_add(1);
         let shadows_on = self.shadow_ok && self.quality > 0;
-        let shadow_moved = !self.shadow_drawn || (sc - self.shadow_center).length_squared() > 0.01;
+        let shadow_moved = !self.shadow_drawn || (sc - self.shadow_center).length_squared() > 1.0;
         let shadow_refresh = shadows_on && (shadow_moved || self.frame_no % 3 == 0);
         if shadow_refresh {
-            let up_l = if sun.y.abs() > 0.95 { Vec3::Z } else { Vec3::Y };
             let lv = look_at_rh(sc + sun * 170.0, sc, up_l);
             let lp = orthographic_rh(-SHADOW_RADIUS, SHADOW_RADIUS, -SHADOW_RADIUS, SHADOW_RADIUS, 1.0, 360.0);
             self.shadow_vp = lp * lv;
@@ -1153,8 +1161,8 @@ impl Renderer {
         let shadow_par = [
             if shadows_on { 1.0 } else { 0.0 },
             1.0 / SHADOW_SIZE as f32,
-            0.0015,
-            0.86,
+            0.0010,
+            0.88,
         ];
         // Sun screen position for volumetric shafts + glint in the composite pass.
         let sun_clip = vp * (eye + sun * 500.0).extend(1.0);
@@ -1191,7 +1199,18 @@ impl Renderer {
             road_c: r3(th.road_c, th.sun_power),
             neon_a: r3(th.neon_a, flash),
             neon_b: r3(th.neon_b, 0.0),
-            extra_c: [self.track_len, 0.0, 0.0, 0.0],
+            extra_c: [
+                self.track_len,
+                if matches!(th.biome, Biome::Snow) { 1.0 } else { 0.0 },
+                if matches!(th.biome, Biome::Snow) {
+                    0.0
+                } else if th.lightning > 0.3 || (th.night > 0.55 && th.wet > 0.7) {
+                    th.wet.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                0.0,
+            ],
             shadow_vp: self.shadow_vp.to_cols_array_2d(),
             shadow_par,
         };

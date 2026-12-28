@@ -74,6 +74,30 @@ test('auth -> run submission -> leaderboard flow keeps best per user and marks m
   const lbMe = await (await handle(req('/api/leaderboard?scope=daily%3A2026-12-28', 'GET', undefined, hdr), env, fakeFetch)).json();
   assert.equal(lbMe.entries[0].me, true);
   assert.equal((await handle(req('/api/runs', 'POST', { scope: 'x', time: -5 }), env, fakeFetch)).status, 401);
+
+  // Car + PR travel with the leaderboard row and are sanitized.
+  const r4 = await (
+    await handle(
+      req('/api/runs', 'POST', { scope: 'weekly:2026-W52', time: 39.5, place: 1, mode: 'weekly', car: 'McLaren Artura', pr: 525 }, hdr),
+      env,
+      fakeFetch,
+    )
+  ).json();
+  assert.equal(r4.entries[0].car, 'McLaren Artura');
+  assert.equal(r4.entries[0].pr, 525);
+  const lbCar = await (await handle(req('/api/leaderboard?scope=weekly%3A2026-W52', 'GET'), env, fakeFetch)).json();
+  assert.equal(lbCar.entries[0].car, 'McLaren Artura');
+  assert.equal(lbCar.entries[0].pr, 525);
+  const rBad = await (
+    await handle(req('/api/runs', 'POST', { scope: 'weekly:2026-W52', time: 40.5, place: 1, mode: 'weekly', car: '<script>', pr: 99999 }, hdr), env, fakeFetch)
+  ).json();
+  assert.equal(rBad.entries[0].car, 'McLaren Artura', 'worse run keeps stored best row');
+  assert.equal(rBad.entries[0].pr, 525);
+  const rSan = await (
+    await handle(req('/api/runs', 'POST', { scope: 'weekly:2026-W52', time: 38.9, place: 1, mode: 'weekly', car: 'Ferrari\nF40', pr: 99999 }, hdr), env, fakeFetch)
+  ).json();
+  assert.equal(rSan.entries[0].car, 'FerrariF40');
+  assert.equal(rSan.entries[0].pr, 1200);
 });
 
 test('health and config expose runtime settings and cache bot username', async () => {

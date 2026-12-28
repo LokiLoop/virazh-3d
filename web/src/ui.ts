@@ -15,7 +15,8 @@ import { uiCue } from './audio';
 import { $, el, fmtTime, hide, isTouch, setText, show, toggle } from './dom';
 import { closeHub, openHub, refreshDailyChip } from './hub';
 import { clearInputs, prepareTilt } from './input';
-import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, syncBackButton, syncMenuUi } from './menu';
+import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, selectedCarBrief, syncBackButton, syncMenuUi } from './menu';
+import { BASE_LABELS, BASE_STARS, claimStarRewards, driverStars } from './progression';
 import { ELIM_FIRST, ELIM_TICK, elimTicksDue, eventById, finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { submitRun } from './online';
@@ -36,6 +37,7 @@ export function setUi(next: Ui) {
   hide(el.finish);
   hide(el.hud);
   hide(el.touch);
+  hide(el.racePlayer);
   el.tint.style.opacity = '0';
   if (next === 'menu') {
     renderBest();
@@ -45,12 +47,38 @@ export function setUi(next: Ui) {
   } else if (next === 'race' || next === 'paused' || next === 'finish') {
     show(el.hud);
     syncMinimapSize();
-    if (next === 'race' && isTouch) show(el.touch);
+    if (next === 'race') {
+      show(el.racePlayer);
+      if (isTouch) show(el.touch);
+    }
     if (next === 'paused') show(el.pause);
     if (next === 'finish') show(el.finish);
   }
+  if (next === 'paused') $('#btn-resume').focus();
+  else if (next === 'finish') $('#btn-again').focus();
   syncBackButton();
 }
+
+function trapFocus(root: HTMLElement) {
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')].filter((n) => n.getClientRects().length > 0);
+    if (!f.length) return;
+    const first = f[0];
+    const last = f[f.length - 1];
+    const inside = root.contains(document.activeElement);
+    if (e.shiftKey && (!inside || document.activeElement === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+}
+trapFocus(el.pause);
+trapFocus(el.finish);
+trapFocus(el.onboarding);
 
 // ---------- onboarding / tutorial / photo ----------
 let tutorialT = 0;
@@ -58,11 +86,13 @@ export function showOnboarding() {
   if (state.ui !== 'menu') return;
   state.onboarding = true;
   show(el.onboarding);
+  syncBackButton();
   el.onbStart.focus();
 }
 export function hideOnboarding() {
   state.onboarding = false;
   hide(el.onboarding);
+  syncBackButton();
   try {
     localStorage.setItem('virazh3d.onboard', '1');
   } catch {
@@ -94,9 +124,9 @@ function maybeShowTutorial() {
     hide(el.hudTutorial);
     return;
   }
-  el.hudTutorial.textContent = isTouch ? 'ТАП В ПОВОРОТЕ — ДРИФТ' : 'ТОРМОЗ + ПОВОРОТ — ДРИФТ';
+  el.hudTutorial.textContent = isTouch ? 'ТАП ТОРМОЗА В ПОВОРОТЕ — ДРИФТ' : 'ТОРМОЗ В ПОВОРОТЕ — ДРИФТ';
   const sub = document.createElement('span');
-  sub.textContent = isTouch ? 'ДЕРЖИ ГАЗ И ЖМИ НИТРО НА ПРЯМОЙ' : 'SPACE — НИТРО ×3 НА 70%+';
+  sub.textContent = isTouch ? 'ДЕРЖИ РУЛЬ И ЖМИ НИТРО НА ПРЯМОЙ' : 'ПРОБЕЛ — НИТРО ×3 НА 70%+';
   el.hudTutorial.append(sub);
   show(el.hudTutorial);
   tutorialT = window.setTimeout(() => hide(el.hudTutorial), 9500);
@@ -110,8 +140,9 @@ export function togglePhoto() {
     if (state.ui === 'race') {
       wasmPause();
       clearInputs();
-      hide(el.pause);
     }
+    hide(el.pause);
+    hide(el.racePlayer);
     document.body.classList.add('photo');
     show(el.photoBar);
     uiCue('click');
@@ -122,7 +153,9 @@ export function exitPhoto(resume: boolean) {
   state.photo = false;
   document.body.classList.remove('photo');
   hide(el.photoBar);
+  if (state.ui === 'race' && resume) show(el.racePlayer);
   if (resume && state.ui === 'race') wasmResume();
+  else if (resume && state.ui === 'paused') show(el.pause);
 }
 
 let countdownHideT = 0;
@@ -181,13 +214,14 @@ export function startRace() {
   hide(el.countdown);
   hide(el.wreck);
   hide(el.wrongWay);
+  document.body.classList.remove('wrong-way');
   el.toast.classList.remove('on');
   el.flash.className = '';
   el.finishRecord.classList.add('hidden');
   el.finishExtra.classList.add('hidden');
   el.finishExtra.textContent = '';
   el.hudGhost.classList.add('hidden');
-  el.hud.classList.remove('scrape');
+  el.hud.classList.remove('scrape', 'nitro-on');
   uiCue('confirm');
   void prepareTilt();
   elimTicks = 0;
@@ -260,10 +294,14 @@ export function resumeRace() {
 }
 
 export function handleEscape() {
-  if (state.mapsOpen) closeMaps();
+  if (state.photo) exitPhoto(true);
+  else if (state.hubOpen) closeHub();
+  else if (state.mapsOpen) closeMaps();
   else if (state.garageOpen) closeGarage();
+  else if (state.onboarding) hideOnboarding();
   else if (state.ui === 'race') pauseRace();
   else if (state.ui === 'paused') resumeRace();
+  else if (state.ui === 'finish') toMenu();
 }
 
 $('#btn-start').addEventListener('click', startRace);
@@ -277,6 +315,7 @@ $('#btn-share').addEventListener('click', () => {
   if (lastSummary) openHub('share', lastSummary);
 });
 el.btnPhoto.addEventListener('click', () => togglePhoto());
+$('#photo-exit').addEventListener('click', () => exitPhoto(true));
 el.onbStart.addEventListener('click', () => {
   hideOnboarding();
   startRace();
@@ -381,13 +420,14 @@ export function updateHud(hud: Hud) {
   toggle(el.nitroBar, 'perfect', active && perfect);
   toggle(el.nitroWrap, 'active', active);
   el.nitroBar.dataset.stage = String(stage);
+  el.hud.classList.toggle('nitro-on', active);
   setText(
     el.nitroHint,
     active
       ? `${perfect ? 'ИДЕАЛЬНО' : 'АКТИВНО'}${stage > 1 ? ` ×${stage}` : ''}`
       : nitro >= 0.7
         ? 'ГОТОВ · ЖМИ'
-        : 'НАКОПИ 70%+',
+        : 'НИТРО 70%+',
   );
   el.nitroBar.setAttribute('aria-valuenow', String(Math.round(nitro * 100)));
 
@@ -417,6 +457,7 @@ export function updateHud(hud: Hud) {
   el.tint.style.opacity = active ? (perfect ? '1' : '0.55') : '0';
   toggle(el.wreck, 'hidden', !hud.wreck);
   toggle(el.wrongWay, 'hidden', !hud.wrongWay);
+  document.body.classList.toggle('wrong-way', !!hud.wrongWay);
   if (hud.wrongWay) {
     setText(el.wrongWayTimer, `ВОЗВРАТ НА ТРАССУ ЧЕРЕЗ ${Math.ceil(Math.max(0, hud.wrongIn ?? 0))} С`);
   }
@@ -473,13 +514,13 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
       flash('gold');
       break;
     case 'takedown':
-      showToast('НОКДАУН! +НИТРО', 'gold', 1100);
+      showToast('СБИЛ! +НИТРО', 'gold', 1100);
       break;
     case 'scrape':
       break;
     case 'crash':
       flash('crash');
-      if (ev.v > 0) showToast(`УРОН −${Math.round(ev.v)}%`, 'pink', 800);
+      if (ev.v > 0) showToast(`АВАРИЯ ${Math.round(ev.v)}%`, 'pink', 800);
       break;
     case 'wrong_way':
       showToast('НЕ ТУДА!', 'pink', 1400);
@@ -535,6 +576,7 @@ function onFinish(hud: Hud) {
   const place = hud.finishPlace || hud.place || 1;
   const baseCoins = (hud.coins ?? 0) * 10 + (PLACE_BONUS[place] ?? 200) + (hud.nearMisses ?? 0) * 25;
   const time = hud.finishTime || hud.time || 0;
+  const brief = selectedCarBrief();
   let summary: RaceSummary;
   try {
     summary = finishRun({
@@ -549,6 +591,8 @@ function onFinish(hud: Hud) {
       nearMisses: hud.nearMisses ?? 0,
       eliminated: hud.elimAi ?? 0,
       playerOut: !!hud.playerOut,
+      car: brief.id,
+      pr: brief.pr,
     });
   } catch (e) {
     console.warn('finish meta failed:', e);
@@ -557,7 +601,7 @@ function onFinish(hud: Hud) {
       drift: hud.driftTotal ?? 0, driftBest: hud.driftBest ?? 0, takedowns: hud.takedowns ?? 0,
       perfectNitros: hud.perfectNitros ?? 0, nearMisses: hud.nearMisses ?? 0, record: false,
       targetBeaten: false, target: null, challengeCode: null, boardRank: null, missionsDone: [], passXp: 0,
-      eventDone: false, eventTitle: null, eventReward: 0, eventXp: 0,
+      eventDone: false, eventTitle: null, eventReward: 0, eventXp: 0, starBonus: 0, car: brief.id, pr: brief.pr,
     };
   }
   lastSummary = summary;
@@ -569,6 +613,8 @@ function onFinish(hud: Hud) {
       mode: summary.mode,
       seed: state.raceSeed,
       code: summary.challengeCode,
+      car: brief.id,
+      pr: brief.pr,
     });
   }
   clearTimeout(finishT);
@@ -593,8 +639,8 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
     el.finishStars.setAttribute('aria-label', `Звёзды за заезд: ${stars} из 3`);
   }
   setText(el.finishTime, fmtTime(data.time));
-  setText(el.finishCoins, String(data.coins));
   setText(el.finishMiss, String(data.miss));
+  const prevStars = driverStars();
   const mapId = getCurrentMapId();
   let isRecord = summary.record;
   if (state.raceMode === 'sprint') {
@@ -602,9 +648,16 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
     isRecord = !best || data.time < best.time;
     if (isRecord) {
       const splits = splitTimes.length ? [...splitTimes, data.time] : [];
-      writeBest(mapId, { time: data.time, place: data.place, splits });
+      // Keep the best podium ever achieved on this map alongside the fastest time.
+      const place = best && starsForPlace(best.place) > starsForPlace(data.place) ? best.place : data.place;
+      writeBest(mapId, { time: data.time, place, splits });
     }
   }
+  const newStars = driverStars();
+  const rewards = claimStarRewards(newStars);
+  const totalCoins = data.coins + rewards.coins;
+  summary.coins = totalCoins;
+  setText(el.finishCoins, totalCoins.toLocaleString('ru-RU'));
   if (summary.mode === 'event' && summary.eventTitle) {
     toggle(el.finishRecord, 'hidden', false);
     el.finishRecord.textContent = summary.eventDone ? `${summary.eventTitle}: ВЫПОЛНЕНО!` : `${summary.eventTitle}: ПРОВАЛЕНО`;
@@ -624,11 +677,16 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   if (summary.target !== null) chip(`ЦЕЛЬ ${fmtTime(summary.target)} ${summary.targetBeaten ? '— ВЗЯТА' : '— НЕ ВЗЯТА'}`, summary.targetBeaten);
   if (summary.eventTitle) chip(`СОБЫТИЕ: ${summary.eventDone ? 'ВЫПОЛНЕНО' : 'ПРОВАЛЕНО'}`, summary.eventDone);
   if (summary.eventReward > 0) chip(`+${summary.eventReward} МОНЕТ ЗА СОБЫТИЕ`, true);
-  if (summary.eventXp > 0) chip(`+${summary.eventXp} XP ЗА СОБЫТИЕ`, true);
+  if (summary.eventXp > 0) chip(`+${summary.eventXp} ОПЫТА ЗА СОБЫТИЕ`, true);
+  if (summary.starBonus > 0) chip(`+${summary.starBonus} МОНЕТ ЗА ЗВЁЗДЫ`, true);
+  if (rewards.coins > 0) chip(`+${rewards.coins} МОНЕТ ЗА ${rewards.tiers.map((t) => `${t}★`).join(' ')}`, true);
+  for (const [id, need] of Object.entries(BASE_STARS)) {
+    if (need > 0 && prevStars < need && newStars >= need) chip(`ОТКРЫТА КОЛЛЕКЦИЯ: ${BASE_LABELS[id] ?? id}`, true);
+  }
   if (summary.drift > 0) chip(`ДРИФТ ${summary.drift.toFixed(1)} С`);
-  if (summary.takedowns > 0) chip(`НОКДАУНЫ ${summary.takedowns}`);
-  if (summary.perfectNitros > 0) chip(`PERFECT ×${summary.perfectNitros}`);
-  if (summary.passXp > 0) chip(`+${summary.passXp} XP ПРОПУСКА`);
+  if (summary.takedowns > 0) chip(`СБИЛ ${summary.takedowns}`);
+  if (summary.perfectNitros > 0) chip(`ИДЕАЛЬНО ×${summary.perfectNitros}`);
+  if (summary.passXp > 0) chip(`+${summary.passXp} ОПЫТА ПРОПУСКА`);
   if (summary.missionsDone.length) chip(`МИССИИ: ${summary.missionsDone.length} — ЗАБРАТЬ В СЕЗОНЕ`, true);
   if (summary.boardRank) chip(`МЕСТО В ЛЕНТЕ #${summary.boardRank}`);
   addCoins(data.coins);

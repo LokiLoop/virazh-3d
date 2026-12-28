@@ -1,0 +1,17 @@
+name = "virazh3d-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+APP_URL = "https://lokiloop.github.io/virazh-3d/"
+# ADSGRAM_BLOCK_ID = "<block id из Adsgram>"
+
+[[kv_namespaces]]
+binding = "RUNS"
+id = "2c91ebba00fd449dad6662a4a8ef131d"
+
+# Секреты (не в git):
+#   wrangler secret put BOT_TOKEN
+#   wrangler secret put WEBHOOK_SECRET
+# После деплоя: node server/setup.mjs (BOT_TOKEN=... API_URL=https://<worker-url>)

@@ -26,9 +26,13 @@ ATLAS = 1024
 TILE = 256
 GRID = 4
 MAX_TILES = 16
+# Cars whose wheel UVs collapse onto a flat colour swatch (artura): force dark metallic rims instead of white.
+WHEEL_OVERRIDE = {"artura": {"gi": 16, "metal": 0.85, "rough": 0.38, "tint": (0.50, 0.50, 0.52)}}
 WHEELS = ("wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr")
 # stock paint override (linear rgb) for chosen liveries
 STOCK_PAINT = {"f488": (0.50, 0.015, 0.015), "nine11": (0.42, 0.44, 0.47)}
+# duplicate shell materials that z-fight with the paint layer (coincident geometry -> "camo" shimmer)
+DROP_GI = {"nine11": {0}}
 
 # key -> (slug, base, id, display name, blurb)
 CARS = [
@@ -367,22 +371,29 @@ def build_car(key, slug, base, car_id, car_name, blurb, manifest, credits):
             mat_tex[gi] = tref
         mat_col[gi, :3] = np.clip(rgb, 0.0, 1.0)
         mat_mr[gi] = np.clip([metal, rough], 0.0, 1.0)
+        if classes[gi] == "wheel":
+            mat_mr[gi, 1] = max(mat_mr[gi, 1], 0.55)
+            wov = WHEEL_OVERRIDE.get(slug)
+            if wov and wov.get("gi") == gi:
+                mat_mr[gi] = [wov["metal"], max(wov["rough"], 0.35)]
+                mat_col[gi, :3] = np.clip(rgb * np.array(wov["tint"], dtype=np.float32), 0.0, 1.0)
         emis = m.get("emissiveFactor")
-        toks = norm_tokens(fulls[gi].lower())
+        ctx = fulls[gi].lower() + " " + " ".join(sorted(mat_nodes[gi])).lower()
+        toks = norm_tokens(ctx)
         red = red_like(base_col, names[gi].lower())
-        light_sub = ("light", "lamp", "emissive", "emission", "brake", "signal", "glow", "display", "led", "drl", "daylight", "blinker", "indicator")
-        lights = any(k in t for t in toks for k in light_sub)
-        em_on = False
-        if emis is not None and max(emis) > 0.01:
+        lights = any(
+            t.startswith(("light", "lamp", "brake", "signal", "drl", "daylight", "blinker", "indicator", "emiss", "glow"))
+            or t.endswith(("light", "lights", "lamp", "lamps"))
+            or t in ("led", "leds", "display")
+            for t in toks
+        )
+        em_on = lights and gi != paint_g
+        if emis is not None and max(emis) > 0.01 and em_on:
             et = m.get("emissiveTexture")
-            if et is None:
-                em_on = lights
-            elif lights:
+            if et is not None:
                 im = tc.image(tc.tex_image(et)).resize((16, 16), Image.Resampling.BILINEAR)
                 arr = np.asarray(im, dtype=np.float32) / 255.0
                 em_on = float(arr.reshape(-1, 3).mean()) > 0.03
-        if red and lights and gi != paint_g:
-            em_on = True
         cc = gi == paint_g
         mat_flags[gi] = pack_flags(is_tiled, False, cc, em_on)
 
@@ -422,6 +433,11 @@ def build_car(key, slug, base, car_id, car_name, blurb, manifest, credits):
                     out_uv[sel, 0] = (ti % GRID + u) / GRID
                     out_uv[sel, 1] = (ti // GRID + v) / GRID
             idx = idx.astype(np.int64)
+            dgi = DROP_GI.get(slug)
+            if dgi and len(idx):
+                tri = idx.reshape(-1, 3)
+                drp = np.isin(slot_g[mat[idx.reshape(-1, 3)[:, 0]]], list(dgi))
+                idx = tri[~drp].reshape(-1)
         assert len(pos) <= 65535, f"{slug} part {k}: too many verts {len(pos)}"
         assert len(idx) >= 3, f"{slug} part {k}: empty geometry"
         out_parts.append({

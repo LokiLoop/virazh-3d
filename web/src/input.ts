@@ -3,7 +3,7 @@
 // Asphalt-style: tap brake while steering at speed to enter/exit drift; nitro stacks up to 3 stages.
 
 import { wasmSetInput } from './api';
-import { el } from './dom';
+import { el, isTouch } from './dom';
 import { state } from './state';
 import { readTilt, saveTilt } from './storage';
 
@@ -27,7 +27,7 @@ const TILT_SMOOTH = 0.28; // low-pass per orientation event
 type TiltPermission = 'unknown' | 'granted' | 'denied';
 type PermissionCtor = { requestPermission?: () => Promise<string> };
 
-const tiltSupported = 'DeviceOrientationEvent' in window;
+const tiltSupported = isTouch && 'DeviceOrientationEvent' in window;
 let tiltEnabled = tiltSupported && readTilt();
 let tiltListening = false;
 let tiltArmed = true;

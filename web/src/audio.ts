@@ -32,6 +32,10 @@ let trackIndex = 0;
 let musicEl: HTMLAudioElement | null = null;
 let trackFile = '';
 let musicError = 0;
+let userPaused = false;
+let manifestFailed = false;
+let trackFailed = false;
+let skipCount = 0;
 
 const fmtClock = (t: number) => {
   if (!Number.isFinite(t) || t < 0) t = 0;
@@ -46,34 +50,74 @@ function applyVolumes() {
   if (musicEl) musicEl.volume = settings.music && !settings.muted ? 0.42 * (settings.music_vol / 100) : 0;
 }
 
+// An <audio> element keeps paused=false after a load error, so trust flags too.
+const isPlaying = () => !!musicEl && !musicEl.paused && !musicEl.ended && !musicEl.error && !trackFailed;
+
 function currentTrack(): Track | null {
   return tracks[trackIndex] ?? null;
+}
+
+const playerRoots = () => [...document.querySelectorAll<HTMLElement>('[data-player]')];
+const playerEl = <T extends HTMLElement = HTMLElement>(root: HTMLElement, role: string) =>
+  root.querySelector<T>(`[data-pl="${role}"]`);
+
+function setToggle(btn: HTMLButtonElement | null, playing: boolean, retry: boolean) {
+  if (!btn) return;
+  setText(btn, playing ? '❚❚' : '▶');
+  const label = playing ? 'Пауза' : retry ? 'Повторить загрузку' : 'Играть';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.setAttribute('aria-pressed', String(playing));
+  btn.classList.toggle('playing', playing);
 }
 
 function syncPlayerUi() {
   const t = currentTrack();
   const dur = musicEl?.duration ?? 0;
   const cur = musicEl?.currentTime ?? 0;
-  const playing = !!musicEl && !musicEl.paused && !musicEl.ended;
+  const playing = isPlaying();
   const has = !!t;
-  const seek = el.plSeek;
   const total = Number.isFinite(dur) && dur > 0 ? dur : 0;
-  setText(el.plTitle, t ? t.title : 'Плейлист загружается');
-  setText(el.plArtist, t ? t.artist : '');
-  setText(el.plTime, total ? `${fmtClock(cur)} / ${fmtClock(total)}` : has ? '0:00' : '—');
-  setText(el.plToggle, playing ? '❚❚' : '▶');
-  el.plToggle.setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
-  el.plToggle.setAttribute('aria-pressed', String(playing));
-  el.plToggle.classList.toggle('playing', playing);
-  if (seek) {
-    const max = 1000;
-    const val = total ? Math.round(Math.max(0, Math.min(1, cur / total)) * max) : 0;
-    if (document.activeElement !== seek || !total) seek.value = String(val);
-    seek.disabled = !total;
-    seek.setAttribute('aria-valuetext', total ? `${fmtClock(cur)} из ${fmtClock(total)}` : 'нет трека');
+  const title = has ? t.title : manifestFailed ? 'Плейлист недоступен' : 'Плейлист загружается';
+  const artist = has
+    ? trackFailed
+      ? 'Не удалось загрузить · нажми ▶'
+      : t.artist
+    : manifestFailed
+      ? 'Проверь соединение · нажми ▶'
+      : '';
+  const time = total ? `${fmtClock(cur)} / ${fmtClock(total)}` : has ? '0:00' : '—';
+  for (const root of playerRoots()) {
+    root.classList.toggle('muted', settings.muted);
+    for (const [role, text] of [['title', title], ['artist', artist], ['time', time]] as const) {
+      const node = playerEl(root, role);
+      if (node) setText(node, text);
+    }
+    const toggle = playerEl<HTMLButtonElement>(root, 'toggle');
+    setToggle(toggle, playing, trackFailed || (!has && manifestFailed));
+    if (toggle) toggle.disabled = !has && !manifestFailed;
+    const seek = playerEl<HTMLInputElement>(root, 'seek');
+    if (seek) {
+      const max = 1000;
+      const val = total ? Math.round(Math.max(0, Math.min(1, cur / total)) * max) : 0;
+      if (document.activeElement !== seek || !total) seek.value = String(val);
+      seek.disabled = !total;
+      seek.setAttribute('aria-valuetext', total ? `${fmtClock(cur)} из ${fmtClock(total)}` : 'нет трека');
+    }
+    const prev = playerEl<HTMLButtonElement>(root, 'prev');
+    const next = playerEl<HTMLButtonElement>(root, 'next');
+    if (prev) prev.disabled = tracks.length < 2;
+    if (next) next.disabled = tracks.length < 2;
+    const mute = playerEl<HTMLButtonElement>(root, 'mute');
+    if (mute) {
+      const label = settings.muted ? 'Включить звук' : 'Выключить звук';
+      mute.setAttribute('aria-pressed', String(settings.muted));
+      mute.setAttribute('aria-label', label);
+      mute.title = label;
+      setText(mute, settings.muted ? '🔇' : '🔊');
+      mute.classList.toggle('off', settings.muted);
+    }
   }
-  if (el.plPrev) el.plPrev.disabled = tracks.length < 2;
-  if (el.plNext) el.plNext.disabled = tracks.length < 2;
 }
 
 function syncSoundUi() {
@@ -83,16 +127,6 @@ function syncSoundUi() {
     btn.setAttribute('aria-pressed', String(!settings.muted));
     btn.title = settings.muted ? 'Включить звук' : 'Выключить звук';
     btn.classList.toggle('off', settings.muted);
-  }
-  if (el.plMute) {
-    el.plMute.setAttribute('aria-pressed', String(settings.muted));
-    el.plMute.title = settings.muted ? 'Включить звук' : 'Выключить звук';
-    el.plMute.textContent = settings.muted ? '🔇' : '🔊';
-    el.plMute.classList.toggle('off', settings.muted);
-  }
-  if (el.plTitle) {
-    const root = el.player;
-    if (root) root.classList.toggle('muted', settings.muted);
   }
   if (el.volMusic) {
     const mv = String(settings.music_vol);
@@ -123,7 +157,12 @@ function ensureMusicEl(): HTMLAudioElement | null {
   a.preload = 'metadata';
   a.addEventListener('timeupdate', syncPlayerUi);
   a.addEventListener('durationchange', syncPlayerUi);
-  a.addEventListener('loadedmetadata', syncPlayerUi);
+  const onLoaded = () => {
+    trackFailed = false;
+    skipCount = 0;
+    syncPlayerUi();
+  };
+  a.addEventListener('loadedmetadata', onLoaded);
   a.addEventListener('play', syncPlayerUi);
   a.addEventListener('pause', syncPlayerUi);
   a.addEventListener('ended', () => {
@@ -133,10 +172,42 @@ function ensureMusicEl(): HTMLAudioElement | null {
     if (!a.src) return;
     musicError++;
     console.warn('music failed:', currentTrack()?.file);
-    syncPlayerUi();
+    if (tracks.length > 1 && skipCount < tracks.length - 1) {
+      skipCount++;
+      trackFailed = false;
+      switchTrack(1, true);
+    } else {
+      trackFailed = true;
+      syncPlayerUi();
+    }
   });
   musicEl = a;
   return a;
+}
+
+function loadMusicManifest(): Promise<void> {
+  return fetch(musicBase + 'manifest.json')
+    .then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json() as Promise<{ tracks?: Track[] }>;
+    })
+    .then((m) => {
+      if (m?.tracks?.length) {
+        tracks = m.tracks;
+        trackIndex = Math.min(trackIndex, tracks.length - 1);
+        manifestFailed = false;
+        syncPlayerUi();
+        startMusic();
+      } else {
+        manifestFailed = true;
+        syncPlayerUi();
+      }
+    })
+    .catch((e) => {
+      console.warn('music manifest unavailable:', e);
+      manifestFailed = true;
+      syncPlayerUi();
+    });
 }
 
 function loadTrackSrc() {
@@ -164,9 +235,9 @@ function playCurrent() {
 }
 
 function startMusic() {
-  const want = unlocked && settings.music && !settings.muted && tracks.length > 0;
+  const want = unlocked && settings.music && tracks.length > 0 && !userPaused && !trackFailed;
   if (want) {
-    if (!musicEl || musicEl.paused) playCurrent();
+    if (!musicEl || !isPlaying()) playCurrent();
   } else if (musicEl && !musicEl.paused) {
     musicEl.pause();
   }
@@ -214,23 +285,46 @@ export function unlockAudio(autoPlay = true) {
 
 // ---------- mini player controls ----------
 export function playerToggle() {
-  if (!tracks.length) return;
-  if (musicEl && !musicEl.paused) {
-    musicEl.pause();
+  if (!tracks.length) {
+    if (manifestFailed) {
+      manifestFailed = false;
+      syncPlayerUi();
+      loadMusicManifest();
+    }
+    return;
+  }
+  if (isPlaying()) {
+    userPaused = true;
+    musicEl?.pause();
     syncPlayerUi();
     return;
   }
-  if (settings.muted || !settings.music) setSettings({ muted: false, music: true });
+  userPaused = false;
+  if (trackFailed) {
+    trackFailed = false;
+    skipCount = 0;
+    trackFile = '';
+  }
+  if (settings.muted || !settings.music) {
+    settings = { ...settings, muted: false, music: true };
+    saveAudioSettings(settings);
+    syncWasmSettings();
+    applyVolumes();
+    syncSoundUi();
+  }
   unlockAudio();
-  if (!musicEl || musicEl.paused) playCurrent();
 }
 
-function switchTrack(delta: number) {
+function switchTrack(delta: number, preserveErrors = false) {
   if (tracks.length < 2) return;
-  const wasPlaying = !!musicEl && !musicEl.paused;
+  if (!preserveErrors) {
+    skipCount = 0;
+    trackFailed = false;
+  }
+  const shouldPlay = isPlaying() || (!userPaused && !!unlocked && settings.music);
   trackIndex = (trackIndex + delta + tracks.length) % tracks.length;
   trackFile = '';
-  if (wasPlaying) {
+  if (shouldPlay) {
     playCurrent();
   } else {
     if (musicEl) {
@@ -267,10 +361,13 @@ export function playerState() {
     title: t?.title ?? '',
     artist: t?.artist ?? '',
     file: t?.file ?? '',
-    playing: !!musicEl && !musicEl.paused && !musicEl.ended,
+    playing: isPlaying(),
     current: musicEl?.currentTime ?? 0,
     duration: musicEl && Number.isFinite(musicEl.duration) ? musicEl.duration : 0,
     errors: musicError,
+    userPaused,
+    manifestFailed,
+    trackFailed,
   };
 }
 
@@ -293,7 +390,14 @@ async function load(): Promise<void> {
   }
   if (ctx) {
     master = ctx.createGain();
-    master.connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -4;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.12;
+    master.connect(limiter);
+    limiter.connect(ctx.destination);
     sfxBus = ctx.createGain();
     sfxBus.connect(master);
     engineGain = ctx.createGain();
@@ -324,17 +428,7 @@ async function load(): Promise<void> {
   const base = new URL('./assets/audio/', document.baseURI).href;
   musicBase = new URL('./assets/music/', document.baseURI).href;
   // Playlist manifest is tiny: fetch immediately so the player shows the first title.
-  const musicManifestP = fetch(musicBase + 'manifest.json')
-    .then((r) => (r.ok ? r.json() : null))
-    .then((m: { tracks?: Track[] } | null) => {
-      if (m?.tracks?.length) {
-        tracks = m.tracks;
-        trackIndex = 0;
-        syncPlayerUi();
-        if (unlocked && settings.music && !settings.muted) playCurrent();
-      }
-    })
-    .catch((e) => console.warn('music manifest unavailable:', e));
+  const musicManifestP = loadMusicManifest();
   try {
     const res = await fetch(base + 'manifest.json');
     if (!res.ok) throw new Error(`audio manifest HTTP ${res.status}`);
@@ -431,7 +525,7 @@ export function audioDebug() {
     lastCues: [...lastCues],
     engineOn,
     music: !!musicEl,
-    musicPlaying: !!musicEl && !musicEl.paused && !musicEl.ended,
+    musicPlaying: isPlaying(),
     settings: { ...settings },
     player: playerState(),
   };
@@ -439,7 +533,7 @@ export function audioDebug() {
 
 const fromPlayer = (e: Event) => {
   const t = e.target;
-  return !!t && typeof t === 'object' && 'closest' in t && !!(t as Element).closest('#player');
+  return !!t && typeof t === 'object' && 'closest' in t && !!(t as Element).closest('[data-player]');
 };
 // Taps on player controls unlock WebAudio but leave play/pause to the button handler.
 window.addEventListener('pointerdown', (e) => unlockAudio(!fromPlayer(e)), { capture: true });
@@ -447,17 +541,38 @@ window.addEventListener('keydown', (e) => unlockAudio(!fromPlayer(e)), { capture
 el.btnSoundPause?.addEventListener('click', () => toggleSound());
 el.volMusic?.addEventListener('input', () => setVolume('music', Number(el.volMusic.value)));
 el.volSfx?.addEventListener('input', () => setVolume('sfx', Number(el.volSfx.value)));
-el.plToggle?.addEventListener('click', () => playerToggle());
-el.plPrev?.addEventListener('click', () => {
-  uiCue('click');
-  playerPrev();
+document.addEventListener('click', (e) => {
+  const target = e.target;
+  const btn = target instanceof Element ? target.closest<HTMLElement>('[data-pl]') : null;
+  if (!btn || btn.tagName !== 'BUTTON') return;
+  const action = btn.dataset.pl;
+  if (action === 'toggle') playerToggle();
+  else if (action === 'next') {
+    uiCue('click');
+    playerNext();
+  } else if (action === 'prev') {
+    uiCue('click');
+    playerPrev();
+  } else if (action === 'mute') toggleSound();
 });
-el.plNext?.addEventListener('click', () => {
-  uiCue('click');
-  playerNext();
+document.addEventListener('input', (e) => {
+  const target = e.target;
+  if (!(target instanceof HTMLInputElement) || target.dataset.pl !== 'seek') return;
+  playerSeek(Number(target.value) / 1000);
 });
-el.plMute?.addEventListener('click', () => toggleSound());
-el.plSeek?.addEventListener('input', () => {
-  playerSeek(Number(el.plSeek.value) / 1000);
+window.addEventListener('keydown', (e) => {
+  const t = e.target as HTMLElement | null;
+  if (t && (t.isContentEditable || t.tagName === 'TEXTAREA')) return;
+  if (t && t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((t as HTMLInputElement).type)) return;
+  if (e.repeat) return;
+  if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') {
+    toggleSound();
+  } else if (e.key === 'MediaPlayPause') {
+    playerToggle();
+  } else if (e.key === 'MediaTrackNext') {
+    playerNext();
+  } else if (e.key === 'MediaTrackPrevious') {
+    playerPrev();
+  }
 });
 syncPlayerUi();

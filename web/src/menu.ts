@@ -63,6 +63,7 @@ import {
   type UpgradeKey,
   type UpgradeLevels,
 } from './upgrades';
+import { MAP_COUNT, STAR_REWARDS, baseNeed, baseUnlocked, claimedStarTiers, driverStars, nextStarReward } from './progression';
 
 let maps: MapInfo[] = [];
 let currentMapId = 0;
@@ -72,6 +73,10 @@ export const getMaps = () => maps;
 export const getCurrentMapId = () => currentMapId;
 
 const mapTitle = (m: MapInfo) => `${m.length} М`;
+const BIOME_LABEL: Record<string, string> = {
+  coast: 'ПОБЕРЕЖЬЕ', city: 'ГОРОД', snow: 'СНЕГ', desert: 'ПУСТЫНЯ', storm: 'ШТОРМ',
+  crystal: 'КРИСТАЛЛ', harbor: 'ГАВАНЬ', hills: 'ХОЛМЫ', forest: 'ЛЕС',
+};
 export const mapInfo = (id: number) => maps.find((m) => m.id === id) ?? null;
 
 const starStr = (n: number) => '★'.repeat(Math.max(0, Math.min(3, n))) + '☆'.repeat(Math.max(0, 3 - Math.max(0, Math.min(3, n))));
@@ -155,7 +160,7 @@ export function applySeedTrack(seed: number): SeedInfo | null {
 
 function renderMaps() {
   const ts = tourStats();
-  if (el.mapsKicker) setText(el.mapsKicker, `WORLD TOUR · ${maps.length} ТРАСС · ★ ${ts.stars}/${ts.max}`);
+  if (el.mapsKicker) setText(el.mapsKicker, `МИРОВОЙ ТУР · ${maps.length} ТРАССЫ · ★ ${ts.stars}/${ts.max}`);
   el.mapsGrid.textContent = '';
   for (const m of maps) {
     const card = document.createElement('button');
@@ -188,10 +193,14 @@ function renderMaps() {
     const foot = document.createElement('span');
     foot.className = 'map-foot';
     const meta = document.createElement('span');
-    meta.textContent = mapTitle(m);
-    const rec = document.createElement('em');
-    rec.textContent = best ? `РЕКОРД ${fmtTime(best.time)}` : `${m.biome.toUpperCase()}`;
-    foot.append(meta, rec);
+    meta.className = 'map-biome';
+    meta.textContent = `${mapTitle(m)} · ${BIOME_LABEL[m.biome] ?? m.biome.toUpperCase()}`;
+    foot.append(meta);
+    if (best) {
+      const rec = document.createElement('em');
+      rec.textContent = `РЕКОРД ${fmtTime(best.time)}`;
+      foot.append(rec);
+    }
     card.append(top, name, tag, foot);
     card.addEventListener('click', () => selectMap(m.id));
     el.mapsGrid.append(card);
@@ -199,7 +208,7 @@ function renderMaps() {
 }
 
 export function syncBackButton() {
-  setBackVisible(state.mapsOpen || state.garageOpen || state.ui === 'race' || state.ui === 'paused' || state.ui === 'finish');
+  setBackVisible(state.mapsOpen || state.garageOpen || state.hubOpen || state.onboarding || state.ui === 'race' || state.ui === 'paused' || state.ui === 'finish');
 }
 
 export function applyMap(id: number, announce = false) {
@@ -298,8 +307,11 @@ el.maps.addEventListener('keydown', (e) => {
 });
 
 // ---------- garage ----------
-// Temporary: purchases for coins are off until the game is ready; all cars are open.
-const CAR_PURCHASES = false;
+// The starter (first car of the first base) is free; all other cars are bought with coins.
+function carPrice(car: CarInfo): number {
+  const starter = manifest?.bases[0]?.cars[0]?.key;
+  return car.key === starter ? 0 : car.price;
+}
 let manifest: CarManifest | null = null;
 const carByKey = new Map<number, CarInfo>();
 const baseByKey = new Map<number, BaseInfo>();
@@ -323,14 +335,55 @@ let activeTab: GarageTab = 'performance';
 export const selectedCarKey = () => selectedKey;
 export const isCarLoaded = (k: number) => carLoaded.has(k);
 export const getManifest = () => manifest;
-export const garageState = () => ({
-  open: state.garageOpen,
-  base: activeBaseId,
-  selected: selectedKey,
-  preview: previewKey,
-  owned: [...owned].sort((a, b) => a - b),
-  coins: readCoins(),
-});
+export const garageState = () => {
+  const stars = driverStars();
+  return {
+    open: state.garageOpen,
+    base: activeBaseId,
+    selected: selectedKey,
+    preview: previewKey,
+    owned: [...owned].sort((a, b) => a - b),
+    coins: readCoins(),
+    stars,
+    locked: !baseUnlocked(baseByKey.get(previewKey)?.id ?? '', stars),
+  };
+};
+
+export type CarBrief = { key: number; id: string; name: string; class: string; base: string; pr: number; price: number };
+export function selectedCarBrief(): CarBrief {
+  const car = carByKey.get(selectedKey);
+  if (!car) return { key: selectedKey, id: '', name: '', class: '', base: '', pr: 0, price: 0 };
+  return {
+    key: car.key,
+    id: car.id,
+    name: car.name,
+    class: car.class,
+    base: baseByKey.get(car.key)?.id ?? '',
+    pr: performanceRating(car.stats, levelsOf(readBook(), car.key)),
+    price: carPrice(car),
+  };
+}
+
+export function progressionState() {
+  const stars = driverStars();
+  return {
+    stars,
+    maxStars: MAP_COUNT * 3,
+    bases: (manifest?.bases ?? []).map((b) => ({
+      id: b.id,
+      name: b.name,
+      need: baseNeed(b.id),
+      unlocked: stars >= baseNeed(b.id),
+      cars: b.cars.length,
+    })),
+    rewards: STAR_REWARDS,
+    claimed: claimedStarTiers(),
+    nextReward: nextStarReward(stars),
+    owned: [...owned].sort((a, b) => a - b),
+    selected: selectedCarBrief(),
+    coins: readCoins(),
+  };
+}
 
 const STAT_LABELS: [keyof CarStats, string][] = [
   ['speed', 'СКОРОСТЬ'],
@@ -770,13 +823,7 @@ function applyLineup() {
   wasmSetLineup(selectedKey, others[0].key, others[1].key, others[2].key);
 }
 
-const idle = (fn: () => void) => {
-  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-  if (ric) ric(fn, { timeout: 2200 });
-  else window.setTimeout(fn, 60);
-};
-
-/** Loads race rivals with real models after the menu is already interactive. */
+/** Loads race rivals with real models right after the menu becomes interactive. */
 function prefetchLineup() {
   const token = ++lineupCancel;
   const list = lineupOthers();
@@ -784,17 +831,13 @@ function prefetchLineup() {
   const step = () => {
     if (token !== lineupCancel || i >= list.length) return;
     const car = list[i++];
-    const go = () => {
-      if (token !== lineupCancel) return;
-      loadCarAsset(car)
-        .catch(() => {})
-        .finally(() => {
-          if (token === lineupCancel) idle(step);
-        });
-    };
-    idle(go);
+    loadCarAsset(car)
+      .catch(() => {})
+      .finally(() => {
+        if (token === lineupCancel) window.setTimeout(step, 30);
+      });
   };
-  idle(step);
+  window.setTimeout(step, 0);
 }
 
 function renderModels() {
@@ -825,27 +868,36 @@ function renderModels() {
   }
 }
 
-function actionState(car: CarInfo): { label: string; disabled: boolean; kind: 'owned' | 'selected' | 'buy' | 'poor' } {
+type ActionKind = 'owned' | 'selected' | 'buy' | 'poor' | 'locked';
+
+function actionState(car: CarInfo): { label: string; disabled: boolean; kind: ActionKind } {
   if (owned.has(car.key)) {
     if (car.key === selectedKey) return { label: 'ВЫБРАНО', disabled: true, kind: 'selected' };
     return { label: 'ВЫБРАТЬ', disabled: false, kind: 'owned' };
   }
+  const baseId = baseByKey.get(car.key)?.id ?? '';
+  if (!baseUnlocked(baseId)) return { label: `НУЖНО ${baseNeed(baseId)} ★`, disabled: true, kind: 'locked' };
   const coins = readCoins();
-  if (coins < car.price) return { label: `НЕ ХВАТАЕТ ${fmtCoins(car.price - coins)}`, disabled: true, kind: 'poor' };
-  return { label: `КУПИТЬ ЗА ${fmtCoins(car.price)}`, disabled: false, kind: 'buy' };
+  const price = carPrice(car);
+  if (coins < price) return { label: `НЕ ХВАТАЕТ ${fmtCoins(price - coins)}`, disabled: true, kind: 'poor' };
+  return { label: `КУПИТЬ ЗА ${fmtCoins(price)}`, disabled: false, kind: 'buy' };
 }
 
 function updateGarage() {
   if (!manifest) return;
   const base = manifest.bases.find((b) => b.id === activeBaseId) ?? manifest.bases[0];
+  const stars = driverStars();
+  const baseOn = stars >= baseNeed(base.id);
   for (const b of manifest.bases) {
     const chip = chipByBase.get(b.id);
     if (!chip) continue;
     const on = b.id === base.id;
     chip.classList.toggle('on', on);
+    chip.classList.toggle('locked', stars < baseNeed(b.id));
     chip.setAttribute('aria-selected', String(on));
   }
   el.garage.style.setProperty('--accent', base.accent);
+  el.garage.classList.toggle('base-locked', !baseOn);
   const total = carByKey.size;
   const ownedCount = [...owned].filter((k) => carByKey.has(k)).length;
   if (el.garageKicker) setText(el.garageKicker, `ГАРАЖ · ${ownedCount} ИЗ ${total} МАШИН`);
@@ -859,19 +911,22 @@ function updateGarage() {
     btn.setAttribute('aria-selected', String(on));
     const has = owned.has(key);
     btn.classList.toggle('owned', has);
+    btn.classList.toggle('locked', !baseOn && !has);
     btn.classList.toggle('busy', carLoading.has(key) && !carLoaded.has(key));
     const tag = btn.querySelector<HTMLElement>('.model-badge');
     if (tag) tag.textContent = carLoading.has(key) && !carLoaded.has(key) ? '…' : car.class;
     const price = btn.querySelector<HTMLElement>('.model-price');
-    if (price) price.textContent = has ? (key === selectedKey ? 'ВЫБРАНА' : 'В ГАРАЖЕ') : fmtCoins(car.price);
+    if (price) price.textContent = has ? (key === selectedKey ? 'ВЫБРАНА' : 'В ГАРАЖЕ') : baseOn ? fmtCoins(carPrice(car)) : `★ ${baseNeed(base.id)}`;
   }
   const sel = carByKey.get(previewKey);
   if (sel) {
     setText(el.garageName, sel.name);
     setText(el.garageClass, sel.class);
     const has = owned.has(sel.key);
-    setText(el.garagePrice, has ? 'В ГАРАЖЕ' : fmtPrice(sel.price));
-    el.garagePrice.classList.toggle('free', has || sel.price <= 0);
+    setText(el.garagePrice, has ? 'В ГАРАЖЕ' : baseOn ? fmtPrice(carPrice(sel)) : `НУЖНО ${baseNeed(base.id)} ★`);
+    el.garagePrice.classList.toggle('free', has || (baseOn && carPrice(sel) <= 0));
+    el.garagePrice.classList.toggle('locked', !baseOn && !has);
+    if (el.garagePriceLabel) setText(el.garagePriceLabel, !baseOn && !has ? 'ДОСТУП' : 'ЦЕНА');
     setText(el.garageBlurb, sel.blurb);
     const levels = levelsOf(readBook(), sel.key);
     const pr = performanceRating(sel.stats, levels);
@@ -899,6 +954,7 @@ function updateGarage() {
     el.garageAction.classList.toggle('is-selected', act.kind === 'selected');
     el.garageAction.classList.toggle('is-owned', act.kind === 'owned');
     el.garageAction.classList.toggle('is-poor', act.kind === 'poor');
+    el.garageAction.classList.toggle('is-locked', act.kind === 'locked');
     el.garageAction.setAttribute('aria-disabled', String(act.disabled));
   }
   renderCoins();
@@ -927,14 +983,9 @@ function prefetchBase(baseId: string) {
 }
 
 function pickModel(key: number) {
-  const car = carByKey.get(key);
-  if (!car) return;
-  previewKey = key;
-  if (owned.has(key)) {
-    selectCar(key);
-    return;
-  }
+  if (!carByKey.has(key)) return;
   uiCue('click');
+  previewKey = key;
   updateGarage();
 }
 
@@ -969,7 +1020,13 @@ function buyOrSelect() {
     if (car.key !== selectedKey) selectCar(car.key);
     return;
   }
-  if (readCoins() < car.price || !spendCoins(car.price)) {
+  if (!baseUnlocked(baseByKey.get(car.key)?.id ?? '')) {
+    uiCue('deny');
+    updateGarage();
+    return;
+  }
+  const price = carPrice(car);
+  if (price > 0 && (readCoins() < price || !spendCoins(price))) {
     uiCue('deny');
     updateGarage();
     return;
@@ -991,12 +1048,19 @@ function buildGarage() {
     chip.setAttribute('role', 'tab');
     chip.setAttribute('aria-selected', 'false');
     chip.style.setProperty('--chip', b.accent);
-    chip.title = b.tagline;
+    const need = baseNeed(b.id);
+    chip.title = need > 0 ? `${b.tagline} · нужно ${need} ★` : b.tagline;
     const dot = document.createElement('i');
     dot.setAttribute('aria-hidden', 'true');
     const nm = document.createElement('span');
     nm.textContent = b.name;
     chip.append(dot, nm);
+    if (need > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'base-stars';
+      badge.textContent = `★ ${need}`;
+      chip.append(badge);
+    }
     chip.addEventListener('click', () => {
       if (activeBaseId === b.id) return;
       uiCue('click');
@@ -1049,6 +1113,8 @@ export function openGarage() {
 export function closeGarage(restoreFocus = true) {
   if (!state.garageOpen) return;
   state.garageOpen = false;
+  previewKey = selectedKey;
+  activeBaseId = baseByKey.get(selectedKey)?.id ?? activeBaseId;
   cancelBasePrefetch();
   if (showroomKey >= 0) {
     wasmSetShowroom(-1);
@@ -1094,7 +1160,7 @@ export function initMaps(list: MapInfo[]) {
 
 export async function loadCars(): Promise<number> {
   const t0 = performance.now();
-  const res = await fetch(new URL('./assets/cars/manifest.json?v=7', document.baseURI));
+  const res = await fetch(new URL('./assets/cars/manifest.json?v=8', document.baseURI));
   if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
   manifest = (await res.json()) as CarManifest;
   let firstFree = 0;
@@ -1102,7 +1168,7 @@ export async function loadCars(): Promise<number> {
     for (const c of b.cars) {
       carByKey.set(c.key, c);
       baseByKey.set(c.key, b);
-      if (!CAR_PURCHASES || c.price <= 0) {
+      if (carPrice(c) <= 0) {
         if (!firstFree) firstFree = c.key;
         owned.add(c.key);
       }
@@ -1138,6 +1204,16 @@ export function syncMenuUi() {
   renderSelectedCar();
   renderBest();
   updateGarage();
+}
+
+/** Test hook: selects any car, granting it to the garage first. */
+export function testSelectCar(key: number) {
+  if (!carByKey.has(key)) return;
+  if (!owned.has(key)) {
+    owned.add(key);
+    writeGarage([...owned]);
+  }
+  selectCar(key);
 }
 
 export { openMaps, closeMaps, selectCar, buyOrSelect };

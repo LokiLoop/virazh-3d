@@ -48,6 +48,8 @@ pub struct Game {
     showroom: bool,
     showroom_id: u32,
     showroom_t: f32,
+    studio_active: bool,
+    world: Mesh,
     podium_tpl: Mesh,
     spin: [f32; 4],
     car_draws: Vec<CarRender>,
@@ -62,6 +64,7 @@ pub struct Game {
     reduce_shake: bool,
     neon: [[f32; 4]; 64],
     neon_tpl: Mesh,
+    tail_tpl: Mesh,
 }
 
 fn showroom_s(track: &Track) -> f32 {
@@ -98,6 +101,17 @@ fn neon_template() -> Mesh {
     for (a, b) in [((-1.0, -1.0), (-1.0, 1.0)), ((-1.0, 1.0), (1.0, 1.0)), ((1.0, 1.0), (1.0, -1.0)), ((1.0, -1.0), (-1.0, -1.0))] {
         m.tri(p(a.0, a.1), p(b.0, b.1), p(b.0 * 0.55, b.1 * 0.55), n, col, 1.0, false);
         m.tri(p(a.0, a.1), p(b.0 * 0.55, b.1 * 0.55), p(a.0 * 0.55, a.1 * 0.55), n, col, 1.0, false);
+    }
+    m
+}
+
+/// Two rear light bars in local car space (rear is -Z, see `car_template`).
+/// White base with `paint = true` so `Mesh::append` tints them with the night glow colour.
+fn tail_lights_template() -> Mesh {
+    let mut m = Mesh::new();
+    let white = [1.0, 1.0, 1.0, 1.0];
+    for sx in [-1.0f32, 1.0] {
+        m.box_at(Vec3::new(sx * 0.62, 0.74, -2.26), Vec3::new(0.26, 0.045, 0.03), white, 1.0, true);
     }
     m
 }
@@ -151,6 +165,8 @@ impl Game {
             showroom: false,
             showroom_id: 0,
             showroom_t: 0.0,
+            studio_active: false,
+            world: world.clone(),
             podium_tpl: mesh::showroom_podium(),
             spin: [0.0; 4],
             car_draws: Vec::new(),
@@ -163,6 +179,7 @@ impl Game {
             reduce_shake: false,
             neon: [[0.0; 4]; 64],
             neon_tpl: neon_template(),
+            tail_tpl: tail_lights_template(),
         }
     }
 
@@ -171,7 +188,10 @@ impl Game {
         let world = mesh::build_world(&track);
         self.renderer.set_world(&world, track.length);
         self.renderer.set_theme(track.theme);
+        self.world = world;
         self.track = track;
+        self.studio_active = false;
+        self.showroom = false;
         self.to_menu();
     }
 
@@ -181,7 +201,10 @@ impl Game {
         let world = mesh::build_world(&track);
         self.renderer.set_world(&world, track.length);
         self.renderer.set_theme(track.theme);
+        self.world = world;
         self.track = track;
+        self.studio_active = false;
+        self.showroom = false;
         self.to_menu();
     }
 
@@ -276,8 +299,21 @@ impl Game {
             self.showroom_id = car_id as u32;
             self.lineup[0] = self.showroom_id;
             self.showroom_t = 0.0;
+            if !self.studio_active {
+                let s = showroom_s(&self.track);
+                let base = self.track.point(s, 0.0) + self.track.frame(s).up * ROAD_SURFACE_LIFT;
+                let studio = mesh::build_studio(base);
+                self.renderer.set_world(&studio, self.track.length);
+                self.renderer.set_theme(virazh_sim::theme::STUDIO);
+                self.studio_active = true;
+            }
         } else {
             self.showroom = false;
+            if self.studio_active {
+                self.renderer.set_world(&self.world, self.track.length);
+                self.renderer.set_theme(self.track.theme);
+                self.studio_active = false;
+            }
         }
     }
 
@@ -509,7 +545,7 @@ impl Game {
             screen: self.screens.screen(),
             speed_kmh,
             nitro: nitro_active,
-            active: self.screens.in_race() && !self.screens.paused(),
+            active: self.screens.race_live(),
         };
         self.plugins.on_frame(&frame_info);
     }
@@ -562,7 +598,7 @@ impl Game {
             screen: self.screens.screen(),
             speed_kmh,
             nitro,
-            active: self.screens.in_race() && !self.screens.paused(),
+            active: self.screens.race_live(),
         });
     }
 
@@ -756,6 +792,18 @@ impl Game {
             let flick = 0.85 + 0.15 * (self.time * 43.0 + slot as f32).sin();
             let scaled = model * Mat4::from_scale(Vec3::new(1.0, 1.0, (flame * flick).clamp(0.0, 1.6)));
             self.dyn_mesh.append(&self.flame_tpl, &scaled, None);
+        }
+        // night race: glowing tail bars + additive lamp halo around every car
+        if self.screens.in_race() && self.track.theme.night > 0.35 {
+            self.dyn_mesh.append(&self.tail_tpl, &model, Some([1.35, 0.055, 0.035, 1.0]));
+            let rear = model.transform_point3(Vec3::new(0.0, 0.78, -2.36));
+            self.sprites.push(Sprite { pos: rear, size: 1.0, color: [0.10, 0.008, 0.005, 0.0], seed: 0.0, wisp: 0.0 });
+            for sx in [-1.0f32, 1.0] {
+                let tp = model.transform_point3(Vec3::new(sx * 0.62, 0.74, -2.32));
+                self.sprites.push(Sprite { pos: tp, size: 0.55, color: [0.16, 0.014, 0.008, 0.0], seed: 0.0, wisp: 0.0 });
+                let hp = model.transform_point3(Vec3::new(sx * 0.60, 0.64, 2.32));
+                self.sprites.push(Sprite { pos: hp, size: 1.0, color: [0.14, 0.11, 0.065, 0.0], seed: 0.0, wisp: 0.0 });
+            }
         }
     }
 

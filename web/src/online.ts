@@ -108,7 +108,7 @@ export async function onlineAuth(): Promise<AuthRes | null> {
   return null;
 }
 
-export type RunSubmission = { scope: string; time: number; place: number; mode: string; seed?: number | null; code?: string | null };
+export type RunSubmission = { scope: string; time: number; place: number; mode: string; seed?: number | null; code?: string | null; car?: string; pr?: number };
 export type RunAck = { ok: boolean; rank: number; entries?: BoardRow[] };
 export async function submitRun(run: RunSubmission): Promise<RunAck | null> {
   if (!onlineConfigured()) return null;
@@ -116,7 +116,7 @@ export async function submitRun(run: RunSubmission): Promise<RunAck | null> {
   return call<RunAck>('/api/runs', { method: 'POST', body: JSON.stringify(run) });
 }
 
-export type BoardRow = { n: string; t: number; ts: number; place?: number; me?: boolean };
+export type BoardRow = { n: string; t: number; ts: number; place?: number; me?: boolean; car?: string; pr?: number };
 export async function fetchLeaderboard(scope: string): Promise<BoardRow[] | null> {
   if (!onlineConfigured()) return null;
   if (!readAuthToken()) await onlineAuth();

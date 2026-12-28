@@ -9,7 +9,7 @@ export const PAINTS: PaintDef[] = [
   { id: 'orange', name: 'ЗАКАТ', hex: '#ff7a1a' },
   { id: 'cyan', name: 'ЭЛЕКТРИК', hex: '#2de2ff' },
   { id: 'gold', name: 'ЗОЛОТО', hex: '#ffd44d' },
-  { id: 'violet', name: 'УЛЬТРАФИОЛЕТ', hex: '#7c4dff' },
+  { id: 'violet', name: 'УЛЬТРА', hex: '#7c4dff' },
   { id: 'pearl', name: 'ЖЕМЧУГ', hex: '#e8edf7' },
   { id: 'crimson', name: 'КАРМИН', hex: '#e0243a' },
   { id: 'lime', name: 'ЛАЙМ', hex: '#9dff3c' },

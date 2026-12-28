@@ -449,11 +449,12 @@ pub fn car_template() -> Mesh {
 /// Spinning coin: octagon disc in the XY plane, thickness along Z.
 pub fn coin_template() -> Mesh {
     let mut m = Mesh::new();
-    let gold = rgba(1.0, 0.80, 0.22, 1.0);
-    let rim = rgba(1.0, 0.62, 0.10, 1.0);
-    cyl_z(&mut m, 0.07, 0.55, gold, 0.75, 8);
+    // deep gold with moderate emissive so bloom reads as a warm glint, not a white blob
+    let gold = rgba(0.95, 0.62, 0.10, 1.0);
+    let rim = rgba(0.80, 0.42, 0.05, 1.0);
+    cyl_z(&mut m, 0.07, 0.55, gold, 0.40, 8);
     // inner face highlight
-    cyl_z(&mut m, 0.075, 0.34, rim, 0.95, 8);
+    cyl_z(&mut m, 0.075, 0.34, rim, 0.55, 8);
     m
 }
 
@@ -3028,18 +3029,19 @@ pub fn build_world(track: &Track) -> Mesh {
                     m.quad(u0, u1, u1 - tv, u0 - tv, Vec3::Y, col, 0.0, false);
                 }
                 if led {
-                    // emissive LED strip along the top of the upper beam (night themes)
+                    // emissive LED strip along the top of the upper beam (night themes).
+                    // uv.x = arc-length s so the travelling glint runs along the rail.
                     let (la, lb) = (0.02f32, 0.14f32);
                     let y = 0.726;
-                    m.quad(
+                    m.quad_uv(
                         b0 + Vec3::Y * y - inward * la,
                         b1 + Vec3::Y * y - inward * la,
                         b1 + Vec3::Y * y - inward * lb,
                         b0 + Vec3::Y * y - inward * lb,
                         Vec3::Y,
                         led_col,
-                        1.0,
-                        false,
+                        2.0, // > 1: LED strip, gets travelling glint in fs_world
+                        [[s0, 0.0], [s1, 0.0], [s1, 0.0], [s0, 0.0]],
                     );
                 }
                 if i % 2 == 0 {
@@ -3991,6 +3993,56 @@ fn decor_props(
 }
 
 /// Circular showroom turntable: glossy dark platform with a neon rim.
+/// Neutral studio hall for the garage showroom: satin floor, cyclorama wall and
+/// overhead softboxes, centred at `base` (road-surface height). Independent of
+/// the track's time of day so dark cars stay readable.
+pub fn build_studio(base: Vec3) -> Mesh {
+    let mut m = Mesh::new();
+    let seg = 36usize;
+    let fy = base.y;
+    let r_in = 10.0f32;
+    let r_out = 30.0f32;
+    let wall_h = 14.0f32;
+    let floor_c = [0.060, 0.062, 0.072, 1.0];
+    let floor_c2 = [0.038, 0.040, 0.048, 1.0];
+    let wall_lo = [0.030, 0.032, 0.040, 1.0];
+    let wall_hi = [0.075, 0.080, 0.100, 1.0];
+    let soft = [0.42, 0.44, 0.48, 1.0];
+    let soft_side = [0.24, 0.25, 0.29, 1.0];
+    let ring = |i: usize, rr: f32, y: f32| -> Vec3 {
+        let a = i as f32 / seg as f32 * TAU_2;
+        Vec3::new(base.x + a.cos() * rr, y, base.z + a.sin() * rr)
+    };
+    let o = Vec3::new(base.x, fy, base.z);
+    for i in 0..seg {
+        let (a, b) = (i, (i + 1) % seg);
+        // floor: inner satin disc + darker outer apron
+        m.quad_uv(o, o, ring(a, r_in, fy), ring(b, r_in, fy), Vec3::Y, floor_c, PROP_KIND, [[0.0, 0.42]; 4]);
+        m.quad_uv(ring(a, r_in, fy), ring(b, r_in, fy), ring(b, r_out, fy), ring(a, r_out, fy), Vec3::Y, floor_c2, PROP_KIND, [[0.0, 0.58]; 4]);
+        // cyclorama wall (inward facing), darker near the floor, lighter above
+        let n = Vec3::new(-(ring(a, 1.0, 0.0).x - base.x), 0.0, -(ring(a, 1.0, 0.0).z - base.z));
+        let mid_y = fy + wall_h * 0.45;
+        m.quad_uv(ring(a, r_out, fy), ring(b, r_out, fy), ring(b, r_out, mid_y), ring(a, r_out, mid_y), n, wall_lo, PROP_KIND, [[0.0, 0.78]; 4]);
+        m.quad_uv(ring(a, r_out, mid_y), ring(b, r_out, mid_y), ring(b, r_out, fy + wall_h), ring(a, r_out, fy + wall_h), n, wall_hi, PROP_KIND, [[0.0, 0.72]; 4]);
+    }
+    // overhead softbox above the podium
+    let top = fy + wall_h * 0.82;
+    let sb = |sx: f32, sz: f32| Vec3::new(base.x + sx, top, base.z + sz);
+    m.quad(sb(-5.5, 2.6), sb(5.5, 2.6), sb(5.5, -2.6), sb(-5.5, -2.6), Vec3::NEG_Y, soft, EMIT_KIND, false);
+    // two side soft panels facing the centre
+    for s in [-1.0f32, 1.0] {
+        let x0 = base.x + s * 18.0;
+        let x1 = base.x + s * 11.0;
+        let y0 = fy + 2.2;
+        let y1 = fy + 9.5;
+        let z = 9.0f32;
+        let p = |x: f32, y: f32, zz: f32| Vec3::new(x, y, base.z + zz);
+        let n = Vec3::new(-s, 0.0, 0.0);
+        m.quad(p(x0, y0, -z), p(x0, y0, z), p(x1, y1, z), p(x1, y1, -z), n, soft_side, EMIT_KIND, false);
+    }
+    m
+}
+
 pub fn showroom_podium() -> Mesh {
     let mut m = Mesh::new();
     let seg = 48usize;

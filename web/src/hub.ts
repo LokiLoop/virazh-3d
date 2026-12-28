@@ -3,7 +3,7 @@
 
 import { wasmSeedInfoJson, type SeedInfo } from './api';
 import { uiCue } from './audio';
-import { el, fmtTime, hide, show } from './dom';
+import { el, fmtTime, hide, isTouch, show } from './dom';
 import {
   PASS_TIERS,
   SHOP,
@@ -45,9 +45,9 @@ import {
   type RaceSummary,
   type Settings,
 } from './meta';
-import { API_URL, createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, serverConfigured, syncOwned, telegramShareUrl } from './online';
+import { createStarsInvoice, fetchLeaderboard, onlineConfigured, openInvoiceUrl, serverConfigured, syncOwned, telegramShareUrl } from './online';
 import { AD_DAILY_LIMIT, AD_REWARD_COINS, adOutcomeMessage, adsAvailable, readAdsState, watchRewardedAd } from './ads';
-import { mapInfo } from './menu';
+import { mapInfo, syncBackButton } from './menu';
 import { state } from './state';
 import { inTelegram, tg } from './telegram';
 
@@ -100,19 +100,24 @@ function trackLabel(seed: number): SeedInfo {
 
 function boardRow(e: BoardEntry, idx: number, me = false): HTMLElement {
   const row = h('div', 'hub-row' + (me ? ' me' : ''));
-  row.append(h('span', 'rank', String(idx + 1)), h('span', 'who', e.n), h('span', 'tm', fmtTime(e.t)));
+  const meta = e.pr || e.car ? `${e.car ? `${e.car} · ` : ''}${e.pr ? `PR ${e.pr}` : ''}`.replace(/ · $/, '') : '';
+  row.append(h('span', 'rank', String(idx + 1)), h('span', 'who', e.n));
+  if (meta) row.append(h('span', 'meta', meta));
+  row.append(h('span', 'tm', fmtTime(e.t)));
   return row;
 }
 
 async function renderBoard(host: HTMLElement, scope: string, limit = 8) {
   const local = readBoard(scope).slice(0, limit);
-  const paint = (rows: { n: string; t: number; me?: boolean }[], online: boolean) => {
+  const paint = (rows: (BoardEntry & { me?: boolean })[], online: boolean) => {
     host.textContent = '';
     if (!rows.length) {
       host.append(h('div', 'hub-empty', online ? 'Онлайн-лидерборд пуст — стань первым!' : 'Пока нет результатов. Пройди заезд!'));
       return;
     }
-    rows.slice(0, limit).forEach((e, i) => host.append(boardRow({ n: e.n, t: e.t, ts: 0 } as BoardEntry, i, !!e.me || e.n === 'ТЫ')));
+    rows.slice(0, limit).forEach((e, i) =>
+      host.append(boardRow({ n: e.n, t: e.t, ts: e.ts ?? 0, car: e.car, pr: e.pr }, i, !!e.me || e.n === 'ТЫ')),
+    );
   };
   paint(local, false);
   const online = await fetchLeaderboard(scope);
@@ -157,7 +162,7 @@ function renderDaily(body: HTMLElement) {
   boardCard.append(board);
   body.append(boardCard);
   void renderBoard(board, scope);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(
     btn('ПРИГЛАСИТЬ В ЧАТ', 'btn btn-ghost', () => {
       void shareInvite(seed, `Трасса дня ${dayKey()}: ${info.name}. Побей моё время ${st.best ? fmtTime(st.best) : ''}!`);
@@ -204,7 +209,7 @@ function renderWeekly(body: HTMLElement) {
   card.append(list);
   body.append(card);
   void renderBoard(list, scope, 10);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(
     btn('ВЫЗВАТЬ ДРУЗЕЙ', 'btn btn-ghost', () => {
       void shareInvite(seed, `Турнир недели ${weekKey()}: ${info.name}. Мой результат ${st.best ? fmtTime(st.best) : '—'} — побей!`);
@@ -249,7 +254,7 @@ function renderEvents(body: HTMLElement) {
     card.append(foot);
     body.append(card);
   }
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
@@ -275,9 +280,9 @@ function renderSeason(body: HTMLElement) {
   for (const t of PASS_TIERS) {
     const reached = st.xp >= t.xp;
     const claimed = st.claimed.includes(t.tier);
-    const card = h('div', 'season-tier' + (reached ? ' reached' : '') + (claimed ? ' claimed' : ''));
+    const card = h('div', 'season-tier' + (reached ? ' reached' : ' locked') + (claimed ? ' claimed' : ''));
     card.append(h('b', '', `ТИР ${t.tier}`), h('span', '', t.label), h('small', '', `${t.xp} XP`));
-    const b = btn(claimed ? 'ПОЛУЧЕНО' : reached ? 'ЗАБРАТЬ' : `${t.xp} XP`, 'btn btn-ghost', () => {
+    const b = btn(claimed ? 'ПОЛУЧЕНО' : reached ? 'ЗАБРАТЬ' : `🔒 ${t.xp} XP`, 'btn btn-ghost', () => {
       if (claimTier(t.tier)) {
         uiCue('confirm');
         actions?.refreshMenu();
@@ -314,7 +319,7 @@ function renderSeason(body: HTMLElement) {
     mCard.append(row);
   }
   body.append(mCard);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
@@ -323,7 +328,7 @@ function renderShop(body: HTMLElement) {
   const coins = readCoinsSafe();
   const status = h('div', 'hub-hero');
   const left = h('div');
-  left.append(h('h3', '', 'ВИТРИНА'), h('small', '', 'Только косметика. Никаких машин за деньги, энергии и лутбоксов.'));
+  left.append(h('h3', '', 'МАГАЗИН'), h('small', '', 'Только косметика. Никаких машин за деньги, энергии и лутбоксов.'));
   const coinsTag = h('span', 'hub-tag gold', `${fmtCoins(coins)} МОНЕТ`);
   status.append(left, coinsTag);
   body.append(status);
@@ -334,7 +339,7 @@ function renderShop(body: HTMLElement) {
   const adState = readAdsState();
   const adCard = h('div', 'shop-ad');
   const adInfo = h('div', 'shop-ad-info');
-  const adNote = h('small', '', available ? `Просмотрено сегодня: ${adState.watched} / ${AD_DAILY_LIMIT}` : 'Rewarded-реклама не подключена: задай ADSGRAM_BLOCK_ID на сервере.');
+  const adNote = h('small', '', available ? `Просмотрено сегодня: ${adState.watched} / ${AD_DAILY_LIMIT}` : 'Реклама пока недоступна. Загляни позже.');
   adInfo.append(h('b', '', `БОНУС ЗА РЕКЛАМУ · +${AD_REWARD_COINS} МОНЕТ`), adNote);
   const adBtn = btn(available ? (adState.left > 0 ? `СМОТРЕТЬ · +${AD_REWARD_COINS}` : 'ЛИМИТ НА СЕГОДНЯ') : 'РЕКЛАМА НЕДОСТУПНА', 'btn btn-primary', () => {
     if (!available) return;
@@ -367,9 +372,6 @@ function renderShop(body: HTMLElement) {
     const sw = h('div', 'shop-swatch');
     sw.style.setProperty('--sw', item.hex);
     card.append(sw, h('b', '', item.name), h('small', '', item.desc));
-    const pr = h('div', 'shop-price');
-    pr.append(h('span', '', `${fmtCoins(item.coins)} монет`), h('span', '', `${item.stars} ★`));
-    card.append(pr);
     const btns = h('div', 'shop-btns');
     if (owned) {
       const ob = btn('КУПЛЕНО ✓', 'btn btn-ghost', () => {});
@@ -377,7 +379,8 @@ function renderShop(body: HTMLElement) {
       ob.dataset.owned = item.id;
       btns.append(ob);
     } else {
-      const cb = btn('МОНЕТЫ', 'btn btn-ghost', () => {
+      const canCoins = coins >= item.coins;
+      const cb = btn(`${fmtCoins(item.coins)} МОНЕТ`, canCoins ? 'btn btn-primary' : 'btn btn-ghost', () => {
         if (buyItemWithCoins(item.id)) {
           uiCue('confirm');
           actions?.refreshMenu();
@@ -388,7 +391,7 @@ function renderShop(body: HTMLElement) {
         }
       });
       cb.dataset.buyCoins = item.id;
-      const sb = btn('★ STARS', 'btn btn-primary', () => {
+      const sb = btn(`${item.stars} ★ STARS`, 'btn btn-ghost', () => {
         void (async () => {
           const res = await shopBuyStars(item.id);
           if (res.ok) {
@@ -408,7 +411,7 @@ function renderShop(body: HTMLElement) {
     grid.append(card);
   }
   body.append(grid);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
@@ -424,7 +427,7 @@ function shopOwned(id: string): boolean {
 
 async function shopBuyStars(id: string): Promise<{ ok: boolean; reason?: string }> {
   if (!onlineConfigured()) {
-    return { ok: false, reason: 'Stars доступны в Telegram при подключённом сервере (VITE_API_URL).' };
+    return { ok: false, reason: 'Оплата Stars доступна в Telegram, когда игра запущена в боте.' };
   }
   const inv = await createStarsInvoice(id);
   if (inv?.ok && inv.invoiceLink) {
@@ -456,6 +459,8 @@ function renderCommunity(body: HTMLElement) {
   seedInput.dataset.seedInput = '1';
   seedInput.className = 'hub-input';
   seedInput.placeholder = 'Сиид, напр. 2026';
+  seedInput.inputMode = 'numeric';
+  seedInput.setAttribute('aria-label', 'Сиид трассы');
   const readSeed = () => Math.max(0, Math.floor(Number(seedInput.value) || 0));
   const ride = btn('ЕХАТЬ', 'btn btn-primary', () => {
     uiCue('confirm');
@@ -514,6 +519,7 @@ function renderCommunity(body: HTMLElement) {
   codeInput.className = 'hub-input';
   codeInput.placeholder = 'c1.0.… / u1.…';
   codeInput.dataset.codeInput = '1';
+  codeInput.setAttribute('aria-label', 'Код вызова или повтора');
   const accept = btn('ПРИНЯТЬ ВЫЗОВ', 'btn btn-primary', () => {
     const code = codeInput.value.trim();
     if (!code) return;
@@ -571,7 +577,7 @@ function renderCommunity(body: HTMLElement) {
   rrow.append(rep, imp);
   ch.append(rrow, msg);
   body.append(ch);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
@@ -621,16 +627,16 @@ function renderSettings(body: HTMLElement) {
       'p',
       '',
       onlineConfigured()
-        ? `Онлайн подключён: ${API_URL}`
+        ? 'Онлайн-режим подключён.'
         : serverConfigured()
-          ? 'Онлайн-сервер доступен, но Telegram-бот ещё не настроен (BOT_TOKEN): доски и Stars работают локально.'
-          : 'Онлайн-сервер не настроен (VITE_API_URL): лидерборды и челленджи работают локально, Stars доступны только через сервер.',
+          ? 'Онлайн-сервер доступен, но Telegram-бот ещё не настроен: доски и Stars работают локально.'
+          : 'Онлайн-режим недоступен: лидерборды, челленджи и Stars работают локально.',
     ),
   );
   body.append(qCard);
   const info = h('div', 'hub-card');
   info.append(h('h4', '', 'УПРАВЛЕНИЕ'));
-  info.append(h('p', '', 'Руль: ← → / A D / свайп. Тормоз + поворот = дрифт. Нитро: Space или кнопка НИТРО. P — фоторежим, Esc — пауза.'));
+  info.append(h('p', '', isTouch ? 'Руль: держи левую или правую половину экрана. Дрифт: тап тормоза в повороте. Нитро: кнопка НИТРО. Акселерометр — в паузе.' : 'Руль: ← → / A D. Тормоз: Shift / ↓. Дрифт: нажми тормоз в повороте. Нитро: Space. P — фоторежим, Esc — пауза.'));
   info.append(h('p', '', 'Онбординг и подсказки:'));
   info.append(
     btn('ПОКАЗАТЬ ОБУЧЕНИЕ', 'btn btn-ghost', () => {
@@ -644,7 +650,7 @@ function renderSettings(body: HTMLElement) {
     }),
   );
   body.append(info);
-  const act = h('div', 'hub-actions');
+  const act = h('div', 'hub-actions hub-footer');
   act.append(btn('ЗАКРЫТЬ', 'btn btn-ghost', () => closeHub()));
   body.append(act);
 }
@@ -673,14 +679,20 @@ function buildShareCanvas(summary: RaceSummary): HTMLCanvasElement | null {
   g.font = 'italic 900 34px Arial Black, Arial, sans-serif';
   g.fillText('VELOCITY X: NITRO RUSH', 48, 70);
   g.fillStyle = '#ffffff';
-  g.font = 'italic 900 72px Arial Black, Arial, sans-serif';
-  g.fillText(String(summary.mapName).toUpperCase(), 48, 180);
+  const title = String(summary.mapName).toUpperCase();
+  let titleSize = 72;
+  g.font = `italic 900 ${titleSize}px Arial Black, Arial, sans-serif`;
+  while (titleSize > 30 && g.measureText(title).width > 804) {
+    titleSize -= 4;
+    g.font = `italic 900 ${titleSize}px Arial Black, Arial, sans-serif`;
+  }
+  g.fillText(title, 48, 180);
   g.font = '900 110px Arial Black, Arial, sans-serif';
   g.fillStyle = '#2de2ff';
   g.fillText(summary.time.toFixed(2), 48, 320);
   g.font = '800 28px Arial, sans-serif';
   g.fillStyle = '#ffffff';
-  g.fillText(`МЕСТО ${summary.place} · ДРИФТ ${summary.drift.toFixed(1)} С · НОКДАУНЫ ${summary.takedowns}`, 48, 382);
+  g.fillText(`МЕСТО ${summary.place} · ДРИФТ ${summary.drift.toFixed(1)} С · СБИЛ ${summary.takedowns}`, 48, 382);
   g.fillStyle = 'rgba(255,255,255,0.75)';
   g.font = '700 20px monospace';
   g.fillText(summary.challengeCode ? summary.challengeCode.slice(0, 44) : 'ЗАЕЗД БЕЗ КОДА', 48, 440);
@@ -697,10 +709,15 @@ function renderShare(body: HTMLElement, summary: RaceSummary) {
   body.append(card);
   const url = shareLandingUrl(summary.challengeCode);
   const txt = h('p', '', summary.challengeCode ? `Код вызова: ${summary.challengeCode}` : 'Код вызова недоступен.');
-  const linkP = h('p', '', url);
-  body.append(txt, linkP);
-  const act = h('div', 'hub-actions');
-  const send = btn('ОТПРАВИТЬ В TELEGRAM', 'btn btn-primary', () => {
+  const linkP = h('p', 'hub-url', url);
+  const det = document.createElement('details');
+  det.className = 'hub-details';
+  const sum = document.createElement('summary');
+  sum.textContent = 'КОД И ССЫЛКА';
+  det.append(sum, txt, linkP);
+  body.append(det);
+  const act = h('div', 'hub-actions hub-footer');
+  const send = btn(inTelegram ? 'ОТПРАВИТЬ В TELEGRAM' : 'ПОДЕЛИТЬСЯ', 'btn btn-primary', () => {
     void sendShare(summary);
   });
   send.dataset.shareSend = '1';
@@ -750,14 +767,15 @@ export function initHub(a: HubActions) {
   });
   el.hub.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
-    const focusables = [...el.hub.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')];
+    const focusables = [...el.hub.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), summary, a[href]')].filter((n) => n.getClientRects().length > 0);
     if (!focusables.length) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey && (!active || !el.hub.contains(active) || active === first)) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && (!active || !el.hub.contains(active) || active === last)) {
       e.preventDefault();
       first.focus();
     }
@@ -785,7 +803,7 @@ const TITLES: Record<HubKind, [string, string]> = {
   weekly: ['ТУРНИР НЕДЕЛИ', 'КАРТА НЕДЕЛИ · ТОП-100'],
   events: ['СОБЫТИЯ', 'ОСОБЫЕ РЕЖИМЫ · НАГРАДЫ РАЗ В ДЕНЬ'],
   season: ['СЕЗОН И МИССИИ', 'БЕСПЛАТНЫЙ КОСМЕТИЧЕСКИЙ ПРОПУСК'],
-  shop: ['ШОП', 'ТОЛЬКО КОСМЕТИКА'],
+  shop: ['МАГАЗИН', 'ТОЛЬКО КОСМЕТИКА'],
   community: ['СООБЩЕСТВО', 'ТРАССЫ ПО СИДУ · ВЫЗОВЫ · ПОВТОРЫ'],
   settings: ['НАСТРОЙКИ', 'ГРАФИКА · ДОСТУПНОСТЬ'],
   share: ['ПОДЕЛИТЬСЯ ЗАЕЗДОМ', 'КАРТОЧКА И ВЫЗОВ'],
@@ -811,6 +829,7 @@ export function openHub(kind: HubKind, summary?: RaceSummary) {
   if (!state.hubOpen) {
     hubReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.hubOpen = true;
+    syncBackButton();
   }
   show(el.hub);
   (el.hub.querySelector<HTMLElement>('button:not([disabled])') ?? el.hubClose).focus();
@@ -821,6 +840,7 @@ export function closeHub(restoreFocus = true) {
   currentKind = null;
   state.hubOpen = false;
   hide(el.hub);
+  syncBackButton();
   if (restoreFocus) (hubReturnFocus ?? el.btnShop)?.focus();
   hubReturnFocus = null;
 }

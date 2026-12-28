@@ -4,7 +4,8 @@
 
 import type { Hud, MapShape, SeedInfo } from './api';
 import { state } from './state';
-import { readCoins, addCoins, spendCoins, readBest } from './storage';
+import { readCoins, addCoins, spendCoins, readBest, starsForPlace } from './storage';
+import { STAR_GAIN_BONUS } from './progression';
 
 // ---------- small utils ----------
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -80,7 +81,7 @@ export function resolveQuality(s: Settings = readSettings()): { level: 'low' | '
 // ---------- ghost & boards ----------
 export type GhostSample = [number, number, number, number]; // t, s, d, heading
 export type GhostRec = { map: string; time: number; samples: GhostSample[] };
-export type BoardEntry = { n: string; t: number; ts: number };
+export type BoardEntry = { n: string; t: number; ts: number; car?: string; pr?: number };
 const GHOST_STEP = 0.08;
 
 export function ghostKey(scope: string) {
@@ -98,16 +99,20 @@ export function readBoard(scope: string): BoardEntry[] {
   const list = readJson<BoardEntry[]>('virazh3d.board.' + scope, []);
   return Array.isArray(list) ? list.filter((e) => e && typeof e.t === 'number' && e.t > 0).sort((a, b) => a.t - b.t) : [];
 }
-export function addToBoard(scope: string, name: string, time: number): number {
+export function addToBoard(scope: string, name: string, time: number, meta?: { car?: string; pr?: number }): number {
   const list = readBoard(scope);
   const t = +time.toFixed(2);
+  const car = meta?.car?.trim().slice(0, 32) || undefined;
+  const pr = meta?.pr && Number.isFinite(meta.pr) && meta.pr > 0 ? Math.round(meta.pr) : undefined;
   const mine = list.find((e) => e.n === name);
   if (mine) {
     if (mine.t <= t) return list.indexOf(mine) + 1;
     mine.t = t;
     mine.ts = Date.now();
+    if (car) mine.car = car;
+    if (pr) mine.pr = pr;
   } else {
-    list.push({ n: name, t, ts: Date.now() });
+    list.push({ n: name, t, ts: Date.now(), ...(car ? { car } : {}), ...(pr ? { pr } : {}) });
   }
   list.sort((a, b) => a.t - b.t);
   const top = list.slice(0, 20);
@@ -408,6 +413,9 @@ export type RaceSummary = {
   eventTitle: string | null;
   eventReward: number;
   eventXp: number;
+  starBonus: number;
+  car: string;
+  pr: number;
 };
 export type FinishInput = {
   place: number;
@@ -422,6 +430,8 @@ export type FinishInput = {
   /** Rivals removed in the elimination event mode. */
   eliminated?: number;
   playerOut?: boolean;
+  car?: string;
+  pr?: number;
 };
 
 export function finishRun(inp: FinishInput): RaceSummary {
@@ -439,6 +449,8 @@ export function finishRun(inp: FinishInput): RaceSummary {
   let eventTitle: string | null = null;
   let eventReward = 0;
   let eventXpGain = 0;
+  let starBonus = 0;
+  const toBoard = (scopeKey: string) => addToBoard(scopeKey, 'ТЫ', inp.time, { car: inp.car, pr: inp.pr });
 
   if (mode === 'daily') {
     const st = dailyState(today);
@@ -447,21 +459,21 @@ export function finishRun(inp: FinishInput): RaceSummary {
     if (!st.done || inp.time < st.best) record = true;
     if (targetBeaten && !st.targetBeaten) coins += 500;
     writeJson('virazh3d.daily.' + today, { done: true, best: st.best ? Math.min(st.best, inp.time) : inp.time, targetBeaten: st.targetBeaten || targetBeaten });
-    boardRank = addToBoard(dailyScope(today), 'ТЫ', inp.time);
+    boardRank = toBoard(dailyScope(today));
   } else if (mode === 'weekly') {
     const wk = weekKey();
     const st = weeklyState(wk);
     record = !st.best || inp.time < st.best;
     writeJson('virazh3d.weekly.' + wk, { runs: st.runs + 1, best: st.best ? Math.min(st.best, inp.time) : inp.time });
     const board = readBoard(weeklyScope(wk));
-    if (!board.some((e) => e.n === 'ТЫ' && Math.abs(e.t - inp.time) < 0.005)) boardRank = addToBoard(weeklyScope(wk), 'ТЫ', inp.time);
+    if (!board.some((e) => e.n === 'ТЫ' && Math.abs(e.t - inp.time) < 0.005)) boardRank = toBoard(weeklyScope(wk));
   } else if (mode === 'challenge' && state.challenge) {
     target = state.challenge.time;
     targetBeaten = inp.time <= target;
     record = targetBeaten;
     if (targetBeaten) coins += 400;
     challengeCode = state.challenge.code;
-    addToBoard('challenge:' + state.challenge.code.slice(0, 40), 'ТЫ', inp.time);
+    toBoard('challenge:' + state.challenge.code.slice(0, 40));
   } else if (mode === 'event' && state.raceEvent) {
     const ev = eventById(state.raceEvent);
     if (ev) {
@@ -485,7 +497,7 @@ export function finishRun(inp: FinishInput): RaceSummary {
           eventXpGain = ev.rewardXp;
         }
         writeJson('virazh3d.events.' + today, st);
-        boardRank = addToBoard(eventScope(ev.id, today), 'ТЫ', inp.time);
+        boardRank = toBoard(eventScope(ev.id, today));
         trackMetric('events');
       }
     }
@@ -496,10 +508,16 @@ export function finishRun(inp: FinishInput): RaceSummary {
       const st = readJson<{ best?: number }>(key, {});
       record = !st.best || inp.time < st.best;
       if (record) writeJson(key, { best: inp.time });
-      addToBoard(scope, 'ТЫ', inp.time);
+      toBoard(scope);
     } else if (Number.isFinite(mapId)) {
       const best = readBest(mapId);
       record = !best || inp.time < best.time;
+      const oldStars = best ? starsForPlace(best.place) : 0;
+      const newStars = starsForPlace(inp.place);
+      if (record && newStars > oldStars) {
+        starBonus = (newStars - oldStars) * STAR_GAIN_BONUS;
+        coins += starBonus;
+      }
     }
   }
 
@@ -550,6 +568,9 @@ export function finishRun(inp: FinishInput): RaceSummary {
     eventTitle,
     eventReward,
     eventXp: eventXpGain,
+    starBonus,
+    car: inp.car ?? '',
+    pr: inp.pr ?? 0,
   };
 }
 

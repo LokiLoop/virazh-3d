@@ -126,9 +126,16 @@ function json(data, status = 200) {
 }
 const cleanScope = (s) => String(s ?? '').slice(0, 80).replace(/[^\w:.\-]/g, '');
 const cleanName = (s) => String(s ?? 'Игрок').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) || 'Игрок';
+const cleanCar = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 28);
+const cleanPr = (v) => {
+  const n = Math.round(Number(v) || 0);
+  return n > 0 ? Math.min(1200, n) : 0;
+};
 
 function publicRow(e, meUid) {
   const row = { n: e.n, t: e.t, ts: e.ts, place: e.place ?? 0 };
+  if (e.car) row.car = e.car;
+  if (e.pr) row.pr = e.pr;
   if (meUid !== undefined && e.uid === meUid) row.me = true;
   return row;
 }
@@ -240,6 +247,8 @@ export async function handle(request, env = {}, fetchImpl = fetch) {
       place: Math.max(0, Math.min(99, Number(body.place) || 0)),
       mode: String(body.mode ?? '').slice(0, 16).replace(/[^\w-]/g, ''),
       seed: body.seed == null || !Number.isFinite(Number(body.seed)) ? null : Number(body.seed),
+      car: cleanCar(body.car),
+      pr: cleanPr(body.pr),
     };
     if (prevIdx >= 0) {
       if (entries[prevIdx].t <= row.t) {

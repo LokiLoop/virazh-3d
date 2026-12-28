@@ -53,7 +53,7 @@ export function syncView() {
   document.body.classList.toggle('force-land', rotated);
   const lw = rotated ? vh : vw;
   const lh = rotated ? vw : vh;
-  const short = lh < 820;
+  const short = lh < 560;
   document.body.classList.toggle('land-short', short);
   document.body.classList.toggle('land-wide', short && lw >= 640);
 }

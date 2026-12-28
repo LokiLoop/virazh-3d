@@ -625,6 +625,8 @@ const ICELAND: Theme = Theme {
     sky_hi: [0.03, 0.10, 0.20],
     sky_lo: [0.08, 0.30, 0.36],
     sky_hor: [0.24, 0.58, 0.62],
+    neon_a: [0.22, 0.95, 0.55],
+    neon_b: [0.35, 0.42, 1.0],
     sun_col: [0.70, 0.90, 1.0],
     fog_col: [0.14, 0.30, 0.38],
     fog: [65.0, 440.0],
@@ -764,6 +766,42 @@ const TOKYO: Theme = Theme {
     accent: [1.0, 0.18, 0.43],
     accent_hex: "#ff2f6d",
     ..CITY
+};
+
+/// Neutral daylight studio used for the 3D garage showroom (independent of track time of day).
+pub const STUDIO: Theme = Theme {
+    biome: Biome::City,
+    night: 0.0,
+    wet: 0.0,
+    clouds: 0.0,
+    synth_sun: 0.0,
+    aurora: 0.0,
+    neon_band: 0.0,
+    lightning: 0.0,
+    coral: 0.0,
+    sun_power: 1.05,
+    sun_dir: [0.35, 0.72, 0.60],
+    sky_zen: [0.055, 0.062, 0.078],
+    sky_hi: [0.14, 0.15, 0.18],
+    sky_lo: [0.36, 0.38, 0.42],
+    sky_hor: [0.58, 0.60, 0.64],
+    sun_col: [1.0, 0.97, 0.93],
+    fog_col: [0.16, 0.17, 0.20],
+    fog: [140.0, 600.0],
+    water_d: [0.02, 0.025, 0.035],
+    water_s: [0.05, 0.06, 0.07],
+    road_c: [0.07, 0.07, 0.08],
+    neon_a: [0.85, 0.90, 1.0],
+    neon_b: [0.55, 0.65, 0.90],
+    ground: [0.10, 0.105, 0.12],
+    ground_hi: [0.15, 0.16, 0.18],
+    rock: [0.08, 0.085, 0.10],
+    rock_hi: [0.16, 0.17, 0.20],
+    prop: [0.08, 0.085, 0.10],
+    prop_hi: [0.14, 0.15, 0.18],
+    building: [[0.12, 0.13, 0.15], [0.15, 0.16, 0.18], [0.10, 0.11, 0.13]],
+    accent: [0.85, 0.90, 1.0],
+    accent_hex: "#d9e6ff",
 };
 
 #[cfg(test)]

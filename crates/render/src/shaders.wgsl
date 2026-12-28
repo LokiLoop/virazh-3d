@@ -30,10 +30,10 @@ struct Globals {
 @group(0) @binding(4) var shadow_tex: texture_depth_2d;
 @group(0) @binding(5) var shadow_samp: sampler_comparison;
 
-// Sun shadow lookup (3x3 PCF, comparison sampler). Must be called in uniform
-// control flow (top of the fragment shader) because of implicit derivatives.
+// Sun shadow lookup (3x3 PCF, comparison sampler, explicit LOD 0). Safe to call
+// inside non-uniform branches: only lit surfaces pay for the 9 taps.
 fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
-    let wp = world + n * 0.22;
+    let wp = world + n * 0.10;
     let clip = g.shadow_vp * vec4<f32>(wp, 1.0);
     let ndc = clip.xyz / max(clip.w, 1e-4);
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -42,7 +42,7 @@ fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
     var lit = 0.0;
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
-            lit += textureSampleCompare(shadow_tex, shadow_samp, uv + vec2<f32>(f32(x), f32(y)) * ts, depth);
+            lit += textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(f32(x), f32(y)) * ts, depth);
         }
     }
     lit = lit / 9.0;
@@ -224,16 +224,27 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
 
     // ---- aurora curtains on dark skies
     let aur = g.sky_hor.w;
-    if (aur > 0.01 && y > 0.02) {
+    if (aur > 0.01 && y > 0.015) {
         let az = atan2(dir.x, dir.z);
-        let wob = sin(az * 3.0 + time * 0.22) * 0.045;
-        let b1 = exp(-pow((y - 0.17 - wob) / 0.075, 2.0));
-        let b2 = exp(-pow((y - 0.30 + wob * 0.7) / 0.055, 2.0));
-        let cur = 0.55 + 0.45 * sin(az * 9.0 + sin(az * 4.0) * 2.0 + time * 0.35);
-        let rays = 0.55 + 0.45 * sin(az * 41.0 + time * 0.6);
-        let ac = mix(g.neon_a.rgb, g.neon_b.rgb, clamp(0.5 + 0.5 * sin(az * 2.0 + y * 10.0), 0.0, 1.0));
-        let mask = smoothstep(0.02, 0.09, y) * (1.0 - smoothstep(0.48, 0.78, y));
-        col += ac * (b1 * cur + b2 * rays * 0.55) * aur * 0.62 * mask;
+        let mask = smoothstep(0.015, 0.07, y) * (1.0 - smoothstep(0.42, 0.72, y));
+        var ac = vec3<f32>(0.0);
+        for (var i = 0; i < 3; i = i + 1) {
+            let fi = f32(i);
+            let c_az = 0.9 * sin(az * (1.3 + fi * 0.45) + time * (0.10 + fi * 0.04) + fi * 2.3)
+                + 0.35 * sin(az * (3.1 + fi) - time * 0.07 + fi * 1.1);
+            let d = atan2(sin(az - c_az), cos(az - c_az));
+            let ribbon = exp(-pow(d / (0.10 + 0.02 * fi), 2.0));
+            let el = 0.16 + fi * 0.08 + 0.05 * sin(az * (4.0 + fi * 1.7) + time * 0.21 + fi * 1.4);
+            let hgt = 0.075 + 0.025 * fi;
+            let vert = exp(-pow((y - el) / hgt, 2.0)) + 0.35 * exp(-pow((y - el * 1.7) / (hgt * 1.8), 2.0));
+            let r1 = 0.5 + 0.5 * sin(az * (47.0 + fi * 23.0) + time * (0.55 + fi * 0.25) + sin(az * 7.0 + fi) * 2.2);
+            let r2 = 0.5 + 0.5 * sin(az * (131.0 + fi * 19.0) - time * (0.8 + fi * 0.3) + fi * 1.9);
+            let rays = pow(clamp(r1 * 0.68 + r2 * 0.32, 0.0, 1.0), 1.6);
+            let k = ribbon * vert * (0.28 + 0.72 * rays);
+            let c = mix(g.neon_a.rgb, g.neon_b.rgb, clamp((y - el) / (hgt * 2.2) + 0.5 + 0.18 * sin(az * 2.1 + fi), 0.0, 1.0));
+            ac += c * k * (1.0 - 0.18 * fi);
+        }
+        col += ac * aur * 0.62 * mask;
     }
 
     // ---- synthwave sun with slits + small real sun on non-synth themes
@@ -317,7 +328,8 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let ax = abs(x);
     let n0 = normalize(in.normal);
     let v = normalize(g.cam_pos.xyz - in.world);
-    let wet_amt = clamp(g.sun_col.w, 0.0, 1.0);
+    let snow_t = clamp(g.extra_c.y, 0.0, 1.0);
+    let wet_amt = clamp(g.sun_col.w, 0.0, 1.0) * (1.0 - snow_t);
 
     // Detail textures: noise for large wear/puddles, micro twice for aggregate grain.
     let nz = noise_sample(vec2<f32>(x * 1.75, s * 0.075));
@@ -349,11 +361,20 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     col *= 1.0 - wear * 0.13 * (0.55 + 0.45 * grain) - oil * 0.07 * (0.5 + 0.5 * grain);
     let micro_rough = mix(1.0, 0.78, wear);
 
+    // snow cover on winter themes: white blanket with dark wheel tracks and lane centres
+    if (snow_t > 0.01) {
+        let drift = spread(n_large * 0.6 + n_mid * 0.4, 2.1);
+        let snow_night = mix(1.0, 0.76, g.sky_zen.w);
+        let snow_col = mix(vec3<f32>(0.55, 0.62, 0.74), vec3<f32>(0.86, 0.90, 0.97), drift) * (0.90 + 0.14 * grain) * snow_night;
+        let s_cover = clamp(0.92 - wear * 0.86 - oil * 0.30 + (n_mid - 0.5) * 0.16, 0.0, 1.0) * snow_t;
+        col = mix(col, snow_col, s_cover * 0.92);
+    }
+
     // puddles and a wet film only on wet themes
-    let pud = spread(nz2.g * 0.6 + nz.r * 0.4, 2.1);
-    let puddle = smoothstep(mix(0.86, 0.58, wet_amt), mix(0.98, 0.80, wet_amt), pud);
-    let wet_film = wet_amt * (0.16 + 0.30 * n_mid) * micro_rough;
-    let wet = clamp(wet_film + puddle * wet_amt, 0.0, 1.0);
+    let pud = spread(nz2.g * 0.55 + nz.r * 0.45, 1.7);
+    let puddle = smoothstep(mix(0.90, 0.64, wet_amt), mix(1.06, 0.96, wet_amt), pud) * smoothstep(0.0, 0.30, wet_amt);
+    let wet_film = wet_amt * (0.10 + 0.20 * n_mid) * micro_rough;
+    let wet = clamp(wet_film + puddle * 0.70 * wet_amt, 0.0, 1.0);
 
     // micro normal: rough aggregate, flattened inside puddles and polished wheel bands
     let dxy = (vec2<f32>(mf.r, mf.g) * 2.0 - 1.0) * 0.62 + (vec2<f32>(mg.r, mg.g) * 2.0 - 1.0) * 0.50;
@@ -364,28 +385,29 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     rp.y = max(rp.y, 0.015);
     let fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
     let sky_r = mix(sky_gradient(rp), env_sky(rp), 0.25);
-    let refl_tint = mix(vec3<f32>(0.60), g.sky_lo.rgb + vec3<f32>(0.12, 0.10, 0.10), 0.45);
-    col = mix(col, sky_r * refl_tint, clamp(fres * wet * 0.62, 0.0, 0.62));
+    let refl_tint = mix(vec3<f32>(0.60), g.sky_hi.rgb * 0.62 + g.sky_lo.rgb * 0.30 + vec3<f32>(0.08, 0.08, 0.09), 0.35);
+    col = mix(col, sky_r * refl_tint, clamp(fres * wet * 0.42, 0.0, 0.42));
     if (wet > 0.01) {
         let sd0 = max(dot(rp, sun), 0.0);
-        col += sun_glow() * pow(sd0, 28.0) * wet * 0.40 * (0.35 + 0.65 * sun_pow()) * vis;
-        col += vec3<f32>(1.0, 0.95, 0.88) * pow(sd0, 120.0) * puddle * 0.75 * (0.35 + 0.65 * sun_pow()) * vis;
+        col += sun_glow() * pow(sd0, 28.0) * wet * 0.30 * (0.35 + 0.65 * sun_pow()) * vis;
+        col += vec3<f32>(1.0, 0.95, 0.88) * pow(sd0, 120.0) * puddle * 0.45 * (0.35 + 0.65 * sun_pow()) * vis;
     }
     col += sun_glow() * fleck * 0.04 * (1.0 - wet) * vis;
 
     // neon spill only on themes with a neon horizon band
     let nb = clamp(g.water_d.w, 0.0, 1.0);
     if (nb > 0.01) {
-        let edge = smoothstep(0.55, 0.94, ax);
-        let neon_mix = smoothstep(0.30, 0.70, nz.a);
+        let edge = smoothstep(0.70, 0.98, ax);
+        let neon_mix = smoothstep(0.35, 0.65, nz2.a);
         let neon_c = mix(g.neon_a.rgb, g.neon_b.rgb, neon_mix);
-        let spill = wet * (0.45 + 0.55 * edge) + puddle * 0.5;
-        col += neon_c * spill * nb * 0.16;
+        let spill = (edge * 0.75 + 0.25) * wet * wet_amt;
+        col += neon_c * spill * nb * 0.075;
     }
 
     // markings: dashed lane separators at |x| = 1/3, solid edge lines, worn paint
     let aa = max(fwidth(ax), 0.0012);
-    let dash = step(fract(s / 12.0 + 0.02), 0.36);
+    let dash_aa = clamp(fwidth(s) / 12.0, 0.002, 0.12);
+    let dash = 1.0 - smoothstep(0.36 - dash_aa, 0.36 + dash_aa, fract(s / 12.0 + 0.02));
     let lane_line = (1.0 - smoothstep(0.009 - aa, 0.009 + aa, abs(ax - 0.33333))) * dash;
     let edge_line = 1.0 - smoothstep(0.011 - aa, 0.011 + aa, abs(ax - 0.895));
     let paint_wear = 0.72 + 0.28 * smoothstep(0.25, 0.68, n_fine * 0.6 + n_mid * 0.4) - crack * 0.15;
@@ -410,8 +432,12 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let fs = s - (g.extra_c.x - 2.0);
     if (fs > 0.0 && fs < 2.6 && ax < 0.90) {
         let chk = abs(fract(x * 16.0) - 0.5) + abs(fract(fs * 4.0) - 0.5);
-        let sq = smoothstep(0.42, 0.58, chk);
-        col = mix(col, mix(vec3<f32>(0.035), vec3<f32>(0.62, 0.62, 0.59), sq), 0.72);
+        let w = clamp(fwidth(x * 16.0) + fwidth(fs * 4.0), 0.002, 0.8);
+        let sq = smoothstep(0.5 - w * 0.5, 0.5 + w * 0.5, chk);
+        // far away cells drop below the pixel grid: fade to mean grey instead of moire
+        let mean_k = 0.55 * smoothstep(0.45, 0.95, w);
+        let paint = mix(mix(vec3<f32>(0.035), vec3<f32>(0.62, 0.62, 0.59), sq), vec3<f32>(0.30, 0.30, 0.29), mean_k);
+        col = mix(col, paint, 0.78);
     }
     return col;
 }
@@ -455,6 +481,12 @@ fn sea_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     // horizon haze blends the far water into the sky
     let far_haze = smoothstep(220.0, 650.0, length(g.cam_pos.xyz - in.world));
     col = mix(col, g.sky_hor.rgb * 1.25 + g.sky_lo.rgb * 0.2, far_haze * 0.45);
+    // winter themes: cold steel sea instead of tropical turquoise
+    let snow_t = clamp(g.extra_c.y, 0.0, 1.0);
+    if (snow_t > 0.01) {
+        let grey = dot(col, vec3<f32>(0.299, 0.587, 0.114));
+        col = mix(col, mix(vec3<f32>(grey), g.sky_hi.rgb * 0.80 + g.sky_hor.rgb * 0.22, 0.45) * 0.74, snow_t * 0.72);
+    }
     return col;
 }
 
@@ -582,7 +614,11 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let fine = spread(t1.g * 0.60 + t1.b * 0.40, 1.9);
     let micro = spread(t1.a * 0.60 + t0.a * 0.40, 1.9);
 
-    let snow_w = smoothstep(0.50, 0.66, lum) * (1.0 - smoothstep(0.02, 0.09, base.r - base.b)) * (1.0 - smoothstep(0.36, 0.55, sat));
+    let snow_base = smoothstep(0.50, 0.66, lum) * (1.0 - smoothstep(0.02, 0.09, base.r - base.b)) * (1.0 - smoothstep(0.36, 0.55, sat));
+    let snow_theme = clamp(g.extra_c.y, 0.0, 1.0);
+    let flat_w = smoothstep(0.28, 0.68, n0.y);
+    let snow_theme_w = snow_theme * clamp(flat_w * (0.66 + 0.55 * (huge - 0.5) + 0.30 * (med - 0.5)), 0.0, 1.0);
+    let snow_w = clamp(snow_base + snow_theme_w * (1.0 - snow_base), 0.0, 1.0);
     let grass_w = (1.0 - snow_w) * smoothstep(0.015, 0.06, base.g - base.r) * smoothstep(0.03, 0.09, base.g - base.b);
     let sand_w = (1.0 - snow_w) * (1.0 - grass_w) * smoothstep(0.05, 0.14, base.r - base.b) * smoothstep(0.0, 0.35, base.r - base.g + 0.08);
     let soil_w = clamp(1.0 - snow_w - grass_w - sand_w, 0.0, 1.0);
@@ -596,7 +632,11 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     albedo = mix(albedo, gcol, grass_w);
     // snow: blue-white with soft drift variation
     let drift = smoothstep(0.30, 0.70, huge);
-    let scol = base * (0.66 + 0.13 * fine + 0.10 * drift) + vec3<f32>(0.012, 0.030, 0.060) * med;
+    let scol = mix(
+        base * (0.66 + 0.13 * fine + 0.10 * drift) + vec3<f32>(0.012, 0.030, 0.060) * med,
+        vec3<f32>(0.74, 0.79, 0.88) * (0.84 + 0.16 * fine + 0.10 * drift) + vec3<f32>(0.010, 0.020, 0.045) * med,
+        snow_theme * 0.88
+    );
     albedo = mix(albedo, scol, snow_w);
     // sand: fine grain and wind ripples
     let ripple = sin(p.x * 1.2 + p.y * 0.45 + med * 2.6) * 0.5 + 0.5;
@@ -685,7 +725,7 @@ fn foliage_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let mn = min(base.r, min(base.g, base.b));
     let lum = dot(base, vec3<f32>(0.299, 0.587, 0.114));
     let sat = (mx - mn) / max(mx, 1e-4);
-    let snow_w = smoothstep(0.55, 0.72, lum) * (1.0 - smoothstep(0.08, 0.20, sat));
+    let snow_base = smoothstep(0.55, 0.72, lum) * (1.0 - smoothstep(0.08, 0.20, sat));
     let p = in.world.xz * 1.35 + vec2<f32>(in.world.y * 0.8, in.world.y * 0.55);
     let t0 = noise_sample(p * 0.38);
     let t1 = noise_sample(p * 1.42 + vec2<f32>(0.37, 0.23));
@@ -693,8 +733,13 @@ fn foliage_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let l1 = spread(t0.r * 0.6 + t0.g * 0.4, 2.2);
     let l2 = spread(t1.g * 0.55 + t1.b * 0.45, 2.4);
     let leaf = l1 * 0.55 + l2 * 0.45;
+    // winter themes: white snow clumps on the crown of conifers and bushes
+    let snow_theme = clamp(g.extra_c.y, 0.0, 1.0);
+    let crest = smoothstep(0.46, 0.82, l1 * 0.55 + l2 * 0.45);
+    let snow_dust = snow_theme * crest * 0.90;
+    let snow_w = clamp(snow_base + snow_dust, 0.0, 1.0);
     let leaf_mul = mix(0.66 + 0.68 * leaf, 0.95 + 0.10 * l1, snow_w) * mix(0.86, 1.08, mf.a);
-    let albedo = base * leaf_mul;
+    let albedo = mix(base * leaf_mul, vec3<f32>(0.74, 0.80, 0.90) * (0.90 + 0.14 * l1), clamp(snow_dust * 1.05, 0.0, 0.92));
     let dn = (vec2<f32>(mf.r, mf.g) * 2.0 - 1.0) * 0.70 + (vec2<f32>(t1.r, t1.a) - vec2<f32>(0.5)) * 0.80;
     let N = perturb(n0, dn, 0.42 * (1.0 - snow_w * 0.75));
     let nl = dot(N, l);
@@ -852,9 +897,8 @@ fn fs_world(in: VOut) -> @location(0) vec4<f32> {
     let l = normalize(sun + vec3<f32>(0.0, 0.22, 0.0));
     let v = normalize(g.cam_pos.xyz - in.world);
     let n = normalize(in.normal);
-    let vis = sun_shadow(in.world, n);
 
-    // soft blob shadow under cars (kind -4)
+    // soft blob shadow under cars (kind -4): no shadow lookup needed
     if (in.kind < -3.5 && in.kind > -4.5) {
         let d = length(in.uv);
         let a = in.color.a * (1.0 - smoothstep(0.35, 1.0, d));
@@ -863,25 +907,28 @@ fn fs_world(in: VOut) -> @location(0) vec4<f32> {
 
     var lit = in.color.rgb;
     var special = true;
+    var vis = 1.0;
 
     if (in.kind > -0.5) {
         special = false;
+        vis = sun_shadow(in.world, n);
     } else if (in.kind > -1.5) {
-        lit = road_shade(in, time, sun, vis);
+        lit = road_shade(in, time, sun, sun_shadow(in.world, n));
     } else if (in.kind > -2.5) {
-        lit = sea_shade(in, time, sun, vis);
+        // open water never receives cast shadows: skip the 9-tap PCF on the largest surface
+        lit = sea_shade(in, time, sun, 1.0);
     } else if (in.kind > -3.5) {
-        lit = building_shade(in, sun, vis);
+        lit = building_shade(in, sun, sun_shadow(in.world, n));
     } else if (in.kind > -5.5) {
         lit = billboard_shade(in, time);
     } else if (in.kind > -6.5) {
-        lit = terrain_shade(in, sun, vis);
+        lit = terrain_shade(in, sun, sun_shadow(in.world, n));
     } else if (in.kind > -7.5) {
-        lit = rock_shade(in, sun, vis);
+        lit = rock_shade(in, sun, sun_shadow(in.world, n));
     } else if (in.kind > -8.5) {
-        lit = foliage_shade(in, sun, vis);
+        lit = foliage_shade(in, sun, sun_shadow(in.world, n));
     } else if (in.kind > -9.5) {
-        lit = prop_pbr(in, vis);
+        lit = prop_pbr(in, sun_shadow(in.world, n));
     } else if (in.kind > -10.5) {
         lit = prop_glass(in);
     } else {
@@ -905,9 +952,12 @@ fn fs_world(in: VOut) -> @location(0) vec4<f32> {
         lit += sun_col * spec * 0.42;
         lit += sky_gradient(reflect(-v, n)) * pow(1.0 - nv, 4.0) * 0.10;
         lit = min(lit, vec3<f32>(1.5));
-        // emissive: subtle breathing plus a travelling glint along world x+z (neon rails/lights)
-        let flow = pow(max(sin(time * 2.0 - (in.world.x + in.world.z) * 0.35), 0.0), 14.0);
-        let emit_k = 1.78 + 0.14 * sin(time * 1.7 + in.world.x * 0.1 + in.world.z * 0.1) + flow * 0.8;
+        // emissive: static boost; kind > 1 marks LED rails (traveling glint + breathing).
+        // uv.x carries arc-length s so the pulse runs along the road, not along world x+z.
+        let led = clamp(in.kind - 1.0, 0.0, 1.0);
+        let flow = led * pow(max(sin(time * 2.6 - in.uv.x * 0.42), 0.0), 14.0);
+        let breathe = led * 0.14 * sin(time * 1.7 + in.uv.x * 0.09);
+        let emit_k = 1.85 + breathe + flow * 0.8;
         lit = mix(lit, base * emit_k, emissive);
         // lightning brightens the scene briefly
         lit += base * vec3<f32>(0.65, 0.74, 0.95) * g.neon_a.w * 0.55;
@@ -988,23 +1038,23 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
         let paint_col = xf.extra.rgb * (0.16 + lum * 1.85);
         base = mix(base, paint_col, clamp(xf.extra.a, 0.0, 1.0));
     }
-    // wheel finish override (wheel slots carry negative strength): tint rims, keep dark/rough tires
-    if (xf.extra.a < 0.0 && em_f < 0.01) {
+    // wheel finish override (wheel slots carry negative strength): tint light rim pixels, keep dark tires
+    if (xf.extra.a < 0.0 && em_f < 0.01 && rough_f >= 0.35) {
         let k = clamp(-xf.extra.a, 0.0, 1.0);
         let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let is_rim = select(0.0, 1.0, (metal_f > 0.25 && rough_f < 0.75) || lum > 0.12);
+        let is_rim = select(0.0, 1.0, lum > 0.035);
         let rim_col = xf.extra.rgb * (0.22 + lum * 1.7);
         base = mix(base, rim_col, k * is_rim);
     }
     var metal = metal_f;
-    var rough = clamp(rough_f, 0.05, 1.0);
+    var rough = clamp(rough_f, 0.09, 1.0);
     var n_ts = vec2<f32>(0.0);
     if (has_detail) {
         let duv = vec2<f32>(uv.x * 0.5, uv.y);
         let d1 = textureSample(car_detail, car_samp, duv);
         let d2 = textureSample(car_detail, car_samp, duv + vec2<f32>(0.5, 0.0));
         n_ts = d1.rg * 2.0 - 1.0;
-        rough = clamp(rough * d1.b, 0.05, 1.0);
+        rough = clamp(rough * d1.b, 0.09, 1.0);
         metal = clamp(metal * d2.r, 0.0, 1.0);
     }
 
@@ -1021,7 +1071,7 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
         let T = dp2perp * duv1.x + dp1perp * duv2.x;
         let B = dp2perp * duv1.y + dp1perp * duv2.y;
         let invmax = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
-        let nt = normalize(vec3<f32>(n_ts.x * 1.35, -n_ts.y * 1.35, 1.0));
+        let nt = normalize(vec3<f32>(n_ts.x * 0.85, -n_ts.y * 0.85, 1.0));
         N = normalize(T * (nt.x * invmax) + B * (nt.y * invmax) + n_geo * nt.z);
     }
 
@@ -1048,7 +1098,8 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
     let D = d_ggx(ndh, a);
     let G = g_schlick(ndv, ndl, rough);
     let F = f_schlick(vdh, f0);
-    col += F * D * G / (4.0 * ndv + 1e-3) * sun_col * ndl * 0.9;
+    let spec = F * D * G / (4.0 * ndv + 1e-3) * sun_col * ndl * 0.9;
+    col += min(spec, vec3<f32>(4.0));
 
     // environment reflections (sharp when smooth, blurred toward ambient when rough)
     let r = reflect(-v, N);
@@ -1080,8 +1131,9 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
 
     // glassy / emissive materials baked per vertex
     if (em_f > 0.01) {
-        let e = em_f / 0.85;
-        col = mix(col, base * 2.4 + vec3<f32>(0.25, 0.16, 0.08) * e, clamp(e, 0.0, 1.0));
+        let e = clamp(em_f / 0.85, 0.0, 1.0);
+        let glow = base * 2.8 + vec3<f32>(0.22, 0.14, 0.06) * e * clamp(dot(base, vec3<f32>(1.0, 0.7, 0.4)), 0.0, 1.0);
+        col = mix(col, glow, e);
     }
 
     let dist = length(in.world - g.cam_pos.xyz);
@@ -1105,9 +1157,9 @@ fn fs_glass(in: MOut) -> @location(0) vec4<f32> {
     let r = reflect(-v, n);
     let env = env_sky(r);
     let h = normalize(sun + v);
-    let spec = pow(max(dot(n, h), 0.0), 120.0);
+    let spec = pow(max(dot(n, h), 0.0), 180.0);
     var col = g.sky_zen.rgb * 0.55 + g.sky_hi.rgb * 0.18 + vec3<f32>(0.01, 0.02, 0.04) + env * (0.34 + 0.75 * fres);
-    col += mix(g.sun_col.rgb, vec3<f32>(1.0, 0.85, 0.7), 0.4) * spec * 1.4;
+    col += mix(g.sun_col.rgb, vec3<f32>(1.0, 0.85, 0.7), 0.4) * spec * 0.65;
     let dist = length(in.world - g.cam_pos.xyz);
     let fog = clamp((dist - g.params.y) / max(g.params.z - g.params.y, 1.0), 0.0, 1.0);
     let f = fog * fog * (3.0 - 2.0 * fog);
@@ -1241,6 +1293,47 @@ fn fs_post(in: POut) -> @location(0) vec4<f32> {
     col *= clamp(vig, 0.66, 1.0);
     if (pu.dir.w > 0.5) {
         col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    }
+    // ---- weather overlay (screen-space, stateless): rain streaks and drifting snow
+    let snow_a = clamp(g.extra_c.y, 0.0, 1.0);
+    let rain_a = clamp(g.extra_c.z, 0.0, 1.0);
+    let aspect = g.cam_right.w;
+    if (rain_a > 0.01) {
+        let t = pu.sun.w;
+        var rsum = 0.0;
+        for (var i = 0; i < 3; i = i + 1) {
+            let fi = f32(i);
+            let p = vec2<f32>(uv.x * aspect + uv.y * (0.14 + 0.05 * fi), uv.y);
+            let col_x = p.x * (74.0 + fi * 31.0) + fi * 13.7;
+            let ci = floor(col_x);
+            let h = hash21(vec2<f32>(ci, fi * 7.1));
+            let lane = fract(col_x) - 0.5;
+            let speed = 3.4 + h * 2.4 + fi * 0.5;
+            let yy = fract(p.y * (7.5 + fi * 3.0) - t * speed + h * 5.0);
+            let streak = smoothstep(0.52, 0.98, yy) * (1.0 - smoothstep(0.04, 0.15, abs(lane)));
+            rsum += streak * (0.45 + 0.55 * h);
+        }
+        col += vec3<f32>(0.62, 0.70, 0.84) * rsum * 0.165 * rain_a;
+    }
+    if (snow_a > 0.01) {
+        let t = pu.sun.w;
+        var ssum = 0.0;
+        for (var i = 0; i < 2; i = i + 1) {
+            let fi = f32(i);
+            let sc = 1.0 + fi * 0.55;
+            let p = vec2<f32>(uv.x * aspect * 36.0 * sc, uv.y * 36.0 * sc);
+            let q = p - vec2<f32>(sin(t * 0.8 + fi * 2.1) * 0.35 + t * 0.20 * (0.5 + fi), t * (0.42 + fi * 0.26));
+            let cell = floor(q);
+            let h = hash21(cell + fi * 19.3);
+            let h2 = hash21(cell * 0.37 + 5.1 + fi);
+            let local = fract(q) - 0.5;
+            let off = vec2<f32>((h - 0.5) * 0.5, (h2 - 0.5) * 0.5) + vec2<f32>(sin(t * (1.3 + h * 1.1) + h * 30.0) * 0.16, 0.0);
+            let dd = length(local - off);
+            let sz = 0.042 + 0.038 * h2;
+            let flake = (1.0 - smoothstep(sz * 0.35, sz, dd)) * step(0.66, h2);
+            ssum += flake * (0.55 + 0.45 * h);
+        }
+        col = mix(col, vec3<f32>(0.93, 0.96, 1.0), clamp(ssum, 0.0, 1.0) * 0.62 * snow_a);
     }
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0);
 }
