@@ -17,7 +17,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 
 | Крейт | Файлы | Ответственность |
 | --- | --- | --- |
-| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика A8 (`set_input(steer, nitro, brake)`: тормоз, дрифт = тормоз+руль ≥22 км/ч с накоплением нитро, нитро 3 стадии, идеальный нитро ≥70%, нокдаун в нитро `EventKind::Takedown`, столкновение — 5–15% урона по скорости с кулдауном 0.8 с, авария только при уроне >100%, авторемонт +5% каждые 2 с без столкновений, респавн 1.5 с), трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 27 тестов. |
+| `virazh-sim` | `race.rs`, `theme.rs`, `track.rs` | симуляция заезда: машины, физика A8 (`set_input(steer, nitro, brake)`: тормоз, дрифт = тормоз+руль ≥22 км/ч с накоплением нитро, нитро 3 стадии, идеальный нитро ≥70%, нокдаун в нитро `EventKind::Takedown`, столкновение — 5–15% урона по скорости с кулдауном 0.8 с, авария только при уроне >100%, авторемонт +5% каждые 2 с без столкновений, респавн 1.5 с), свободный курс игрока (`heading` относительно касательной трассы: без руля мировая траектория прямая, руль вращает кузов `STEER_RATE = 2.2` рад/с с ограничением по скорости, радиус ~v/2.2; удар соперника добавляет боковое скольжение `player_vd` с затуханием 2.6/с без поворота курса; офф-роуд |d| > max_d: торможение 12, дрифт запрещён, внешний предел 8 м с гашением наружного скольжения; интегрирование `ds = v·cos(h)·dt / max(1 − k·d, 0.35)`, `heading ← wrap(h − k_mid·ds)`), трамплины, соперники, монеты, события `EventKind`, сектора; 23 трассы (`MAP_COUNT`) и темы (`Theme::preset(id) = id % 23`, 12 новых карт id 11–22). 31 тест. |
 | `virazh-core` | `config.rs`, `scene.rs` | `Settings { music, sfx, muted, music_vol, sfx_vol }` (громкости 0–100) с толерантным JSON (`to_json`/`from_json`, значения зажимаются в диапазон); `Screen { Menu, Race, Paused, Finish }` и `SceneManager` с допустимыми переходами (`enter_menu`, `start_race`, `pause`, `resume`, `finish`, `in_race`, `race_live`). 3 теста. |
 | `virazh-assets` | `vcar.rs`, `vprop.rs`, `lib.rs` | `Vertex` (+`STRIDE`), парсер машин `.vcar` (`parse_vcar` → `CarData`/`CarPart`), библиотека окружения `.vprop` (`PropLib`, `PropModel`, `with_model`). 6 тестов. |
 | `virazh-audio` | `lib.rs` | `Mixer`: маппинг `EventKind` → cue, UI-cue, состояние двигателя (`set_engine(speed_kmh, nitro, on)`), `drain_json()` → `{cues:[{id,gain,pitch}], engine:{on,rpm,gain,nitro}, music, sfx, muted}`. При `muted`, `sfx=false` или `sfx_vol=0` cue не ставятся и двигатель выключен. 4 теста. |
@@ -109,7 +109,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 
 ## Проверка
 
-- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 43 теста (sim 27, core 3, assets 6, audio 4, plugins 3).
+- `cargo test -p virazh-sim -p virazh-core -p virazh-assets -p virazh-audio -p virazh-plugins` — 47 тестов (sim 31, core 3, assets 6, audio 4, plugins 3).
 - `cargo check -p virazh-render --target wasm32-unknown-unknown` — без предупреждений.
 - `cd web && npx tsc --noEmit && npm run build`.
 - Playwright (Chromium + SwiftShader) в `/tmp/opencode`:
@@ -117,7 +117,8 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
   - `hub-flow.mjs` — десктоп: плеер, гараж (все машины открыты при `CAR_PURCHASES = false`, загрузка ассета, синхронизация с меню), карты (Альпы/Токио), старт гонки, пауза, возврат;
   - `hub-touch.mjs` — тач 640×360: тапы по гаражу/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками (тормоз/нитро), пауза, меню;
   - `hub-perf.mjs` — запросы и КБ до `ready` и через 4.5 с (машины, соперники, аудио, музыка);
-  - `finish-check.mjs`, `pause-btns.mjs`, `vol-check.mjs`, `mobile-check.mjs` — финиш, кнопки паузы, громкости, мобильный HUD.
+  - `finish-check.mjs`, `pause-btns.mjs`, `vol-check.mjs`, `mobile-check.mjs` — финиш, кнопки паузы, громкости, мобильный HUD;
+  - `manual-steer-check.mjs`, `collision-return-check.mjs`, `knock-off-check.mjs`, `dmg-layout.mjs` — ручной курс (без руля машина уходит с трассы, руль меняет heading), урон/авторемонт, снос ударом за обочину и возврат рулём, вёрстка HUD повреждений.
 
 ## Зависимости
 

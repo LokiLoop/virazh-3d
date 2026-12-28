@@ -26,6 +26,20 @@ pub const DAMAGE_REPAIR_STEP: f32 = 5.0;
 pub const COLLISION_COOLDOWN: f32 = 0.8;
 /// Speed retained after a non-lethal collision.
 pub const COLLISION_SPEED_KEEP: f32 = 0.72;
+/// Sideways impulse applied by a collision: base metres/second plus per m/s of speed.
+pub const COLLISION_KNOCK_BASE: f32 = 4.2;
+pub const COLLISION_KNOCK_SPEED: f32 = 0.06;
+/// Exponential damping of the collision slide (1/s).
+pub const SLIDE_DAMP: f32 = 2.6;
+/// Full-strength steering yaw rate (rad/s); proportional to speed up to `STEER_FULL_SPEED`.
+pub const STEER_RATE: f32 = 2.2;
+pub const STEER_FULL_SPEED: f32 = 12.0;
+/// Drift widens the turning arc.
+pub const DRIFT_TURN_K: f32 = 1.35;
+/// Off-road: the car may be pushed this far beyond the road edge before the outer barrier.
+pub const OFFROAD_MARGIN: f32 = 8.0;
+/// Extra deceleration while off the asphalt (m/s²).
+pub const OFFROAD_DRAG: f32 = 12.0;
 pub const BRAKE_DECEL: f32 = 30.0;
 pub const DRIFT_DECEL: f32 = 1.6;
 pub const DRIFT_MIN_SPEED: f32 = 22.0;
@@ -73,6 +87,11 @@ pub fn sector_split(index: usize, length: f32) -> f32 {
 pub fn collision_damage(speed_kmh: f32) -> f32 {
     let k = (speed_kmh.abs() / DAMAGE_MAX_SPEED_KMH).clamp(0.0, 1.0);
     DAMAGE_MIN_PCT + (DAMAGE_MAX_PCT - DAMAGE_MIN_PCT) * k
+}
+
+fn wrap_angle(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (a + PI).rem_euclid(TAU) - PI
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +177,10 @@ pub struct Race {
     events: Vec<Event>,
 
     // player-only state
+    /// Lateral collision slide speed along track-right (m/s); decays over time.
     pub player_vd: f32,
+    /// Car forward heading relative to the track tangent (radians, + = right).
+    pub heading: f32,
     pub player_h: f32,
     pub player_vy: f32,
     pub airborne: bool,
@@ -222,6 +244,7 @@ impl Race {
             coins: Vec::new(),
             events: vec![Event::new(EventKind::Countdown, 3.0)],
             player_vd: 0.0,
+            heading: 0.0,
             player_h: 0.0,
             player_vy: 0.0,
             airborne: false,
@@ -299,8 +322,19 @@ impl Race {
         }
     }
 
+    /// On-road lateral limit for AI and the start grid.
     pub fn max_d(&self) -> f32 {
         self.track.half_width - CAR_HALF_W - 0.1
+    }
+
+    /// Outer lateral limit where an off-road car meets the barrier.
+    pub fn offroad_max_d(&self) -> f32 {
+        self.track.half_width + OFFROAD_MARGIN
+    }
+
+    /// True while the car is off the asphalt (collision or manual steering can push it out).
+    pub fn offroad(&self) -> bool {
+        self.player.d.abs() > self.max_d()
     }
 
     pub fn place(&self) -> u32 {
@@ -357,11 +391,10 @@ impl Race {
             }
             Phase::Finished => {
                 self.update_ai(dt);
-                // player coasts to a stop
-                self.player.s += self.player.v * dt;
+                // player coasts to a stop along the current heading
                 self.player.v = (self.player.v - 12.0 * dt).max(0.0);
                 self.player_vd *= (1.0 - 3.0 * dt).max(0.0);
-                self.player.d = (self.player.d + self.player_vd * dt).clamp(-self.max_d(), self.max_d());
+                self.integrate_position(dt);
                 if self.airborne {
                     self.air_time += dt;
                     self.player_vy -= GRAVITY * dt;
@@ -375,6 +408,35 @@ impl Race {
                 }
             }
         }
+    }
+
+    /// Moves the car along its own heading in track coordinates. Curvature only rotates the
+    /// track frame, so with zero steering the world heading stays straight.
+    fn integrate_position(&mut self, dt: f32) {
+        let h = self.heading;
+        let (sh, ch) = h.sin_cos();
+        let s0 = self.player.s;
+        let d0 = self.player.d;
+        let k0 = self.track.frame(s0).curvature;
+        // Metric of a parallel offset line: moving along s at lateral offset d covers (1 - k*d) per unit.
+        let denom = (1.0 - k0 * d0).max(0.35);
+        let ds = self.player.v * ch * dt / denom;
+        let s1 = s0 + ds;
+        let k1 = self.track.frame(s1).curvature;
+        let k = 0.5 * (k0 + k1);
+        self.heading = wrap_angle(h - k * ds);
+        let mut nd = d0 + (self.player.v * sh + self.player_vd) * dt;
+        let limit = self.offroad_max_d();
+        if nd.abs() > limit {
+            let sign = nd.signum();
+            nd = sign * limit;
+            if self.player_vd.signum() == sign {
+                self.player_vd = 0.0;
+            }
+            self.player.v = (self.player.v - WALL_SCRAPE_DECEL * dt).max(0.0);
+        }
+        self.player.s = s1;
+        self.player.d = nd;
     }
 
     fn wreck(&mut self) {
@@ -443,13 +505,13 @@ impl Race {
             self.steer_cur += (0.0 - self.steer_cur) * (8.0 * dt).min(1.0);
             // Wrecked car tumbles on with decaying speed, then respawns on track.
             self.player.v = (self.player.v - WRECK_DECEL * dt).max(0.0);
-            self.player.s += self.player.v * dt;
             self.player_vd *= (1.0 - 4.0 * dt).max(0.0);
-            let max_d = self.max_d();
-            self.player.d = (self.player.d + self.player_vd * dt).clamp(-max_d, max_d);
+            self.integrate_position(dt);
             if self.wreck_timer <= 0.0 {
                 self.wreck_timer = 0.0;
                 self.player.v = 20.0;
+                self.player.d = 0.0;
+                self.heading = 0.0;
                 self.player_vd = 0.0;
                 self.damage = 0.0;
                 self.repair_timer = 0.0;
@@ -519,6 +581,7 @@ impl Race {
         let can_drift = input.brake
             && !self.nitro_active
             && !self.airborne
+            && !self.offroad()
             && self.player.v > DRIFT_MIN_SPEED
             && self.steer_cur.abs() > 0.15;
         self.drift = can_drift;
@@ -557,40 +620,30 @@ impl Race {
         } else if self.player.v > vmax {
             self.player.v = (self.player.v - 7.0 * dt).max(vmax);
         }
-
-        // lateral
-        if !self.airborne {
-            let speed_k = (self.player.v / 30.0).clamp(0.0, 1.0);
-            let steer = if self.drift { self.steer_cur * 1.15 } else { self.steer_cur };
-            let drift_k = if self.drift { 1.35 * (1.0 + (tun.handling - 1.0) * 0.5) } else { 1.0 };
-            let target_vd = steer
-                * (8.6 + 3.2 * (self.player.v / base_vmax).min(1.2))
-                * tun.handling
-                * drift_k
-                * speed_k;
-            let resp = if self.drift { 5.0 } else { 10.0 };
-            self.player_vd += (target_vd - self.player_vd) * (resp * dt).min(1.0);
-        } else {
-            let target_vd = self.steer_cur * 3.5;
-            self.player_vd += (target_vd - self.player_vd) * (2.5 * dt).min(1.0);
+        if !self.airborne && self.offroad() {
+            self.player.v = (self.player.v - OFFROAD_DRAG * dt).max(0.0);
         }
-        let max_d = self.max_d();
-        let new_d = self.player.d + self.player_vd * dt;
-        if new_d.abs() > max_d {
-            let sign = new_d.signum();
-            self.player.d = sign * max_d;
-            if self.player_vd.signum() == sign {
-                self.player_vd = 0.0;
-            }
-            self.player.v = (self.player.v - WALL_SCRAPE_DECEL * dt).max(0.0);
+
+        // Manual steering: rotate the car's own heading; releasing the wheel keeps it straight.
+        let speed_steer = (self.player.v / STEER_FULL_SPEED).clamp(0.0, 1.0);
+        let turn_scale = if self.airborne {
+            0.35
+        } else if self.drift {
+            DRIFT_TURN_K * (0.5 + 0.5 * tun.handling)
         } else {
-            self.player.d = new_d;
+            1.0
+        };
+        let turn = self.steer_cur * STEER_RATE * tun.handling * turn_scale * speed_steer;
+        self.heading = wrap_angle(self.heading + turn * dt);
+        if self.player_vd != 0.0 {
+            self.player_vd *= (1.0 - SLIDE_DAMP * dt).max(0.0);
         }
 
         // vertical + ramps
         let prev_s = self.player.s;
         let old_s = self.player.s;
-        let new_s = old_s + self.player.v * dt;
+        self.integrate_position(dt);
+        let new_s = self.player.s;
         let ground_now = self.track.ramp_height(old_s);
         let ground_new = self.track.ramp_height(new_s);
         if !self.airborne {
@@ -636,7 +689,6 @@ impl Race {
                 self.player_vy = 0.0;
             }
         }
-        self.player.s = new_s;
 
         // coins
         if !self.airborne {
@@ -696,8 +748,9 @@ impl Race {
                 self.wreck();
             } else {
                 self.damage = total;
+                let knock = COLLISION_KNOCK_BASE + self.player.v * COLLISION_KNOCK_SPEED;
                 self.player.v *= COLLISION_SPEED_KEEP;
-                self.player_vd = side * 4.2;
+                self.player_vd = side * knock;
                 self.drift = false;
             }
         } else {
@@ -734,6 +787,23 @@ mod tests {
         }
     }
 
+    /// Closed-loop steering that keeps the car on the centreline (for tests not about steering).
+    fn auto_steer(r: &Race, brake: bool) -> f32 {
+        let target = (-r.player.d * 0.12).clamp(-0.35, 0.35);
+        let steer = ((target - r.heading) * 4.0).clamp(-1.0, 1.0);
+        // Stay below the drift threshold when braking so the car brakes instead of drifting.
+        if brake { steer.clamp(-0.12, 0.12) } else { steer }
+    }
+
+    fn run_auto(r: &mut Race, seconds: f32, mut input: Input) {
+        let dt = 1.0 / 120.0;
+        let steps = (seconds / dt) as usize;
+        for _ in 0..steps {
+            input.steer = auto_steer(r, input.brake);
+            r.step(dt, input);
+        }
+    }
+
     #[test]
     fn countdown_counts_three_two_one_go() {
         let mut r = race();
@@ -757,8 +827,9 @@ mod tests {
     fn accelerates_to_base_vmax() {
         let mut r = race();
         r.invuln = 1000.0;
-        run(&mut r, 3.05, Input::default());
-        run(&mut r, 20.0, Input::default());
+        run_auto(&mut r, 3.05, Input::default());
+        run_auto(&mut r, 20.0, Input::default());
+        assert!(!r.offroad(), "d={}", r.player.d);
         assert!((r.player.v - BASE_VMAX).abs() < 0.05, "v={}", r.player.v);
         assert!(r.speed_kmh() > 215.0 && r.speed_kmh() < 225.0);
     }
@@ -767,25 +838,25 @@ mod tests {
     fn nitro_boosts_and_perfect_is_stronger() {
         let mut r = race();
         r.invuln = 1000.0;
-        run(&mut r, 3.05, Input::default());
-        run(&mut r, 12.0, Input::default());
+        run_auto(&mut r, 3.05, Input::default());
+        run_auto(&mut r, 12.0, Input::default());
         r.nitro = 0.6;
-        run(&mut r, 0.1, Input { nitro: true, ..Default::default() });
+        run_auto(&mut r, 0.1, Input { nitro: true, ..Default::default() });
         assert!(r.nitro_active && !r.nitro_perfect);
-        run(&mut r, 1.5, Input::default());
+        run_auto(&mut r, 1.5, Input::default());
         let normal_v = r.player.v;
         assert!(normal_v > BASE_VMAX + 5.0, "nitro should exceed base vmax: {normal_v}");
 
         let mut r = race();
         r.invuln = 1000.0;
-        run(&mut r, 3.05, Input::default());
-        run(&mut r, 12.0, Input::default());
+        run_auto(&mut r, 3.05, Input::default());
+        run_auto(&mut r, 12.0, Input::default());
         r.nitro = 0.95;
-        run(&mut r, 0.1, Input { nitro: true, ..Default::default() });
+        run_auto(&mut r, 0.1, Input { nitro: true, ..Default::default() });
         let ev = r.drain_events();
         assert!(r.nitro_perfect);
         assert!(ev.iter().any(|e| e.kind == EventKind::NitroPerfect));
-        run(&mut r, 1.5, Input::default());
+        run_auto(&mut r, 1.5, Input::default());
         assert!(
             r.player.v > normal_v + 1.0,
             "perfect nitro should be stronger: {} vs {}",
@@ -804,16 +875,157 @@ mod tests {
     }
 
     #[test]
-    fn steering_moves_car_and_road_limits_hold() {
+    fn steering_is_manual_and_turns_the_car() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = 300.0;
+        r.player.d = 0.0;
+        r.player.v = 50.0;
+        r.heading = 0.0;
+        run(&mut r, 0.25, Input { steer: 1.0, ..Default::default() });
+        let h_right = r.heading;
+        let d_right = r.player.d;
+        assert!(h_right > 0.3, "heading {h_right}");
+        assert!(d_right > 1.0, "d {d_right}");
+        run(&mut r, 0.7, Input { steer: -1.0, ..Default::default() });
+        assert!(r.heading < h_right - 0.7, "heading {} vs {h_right}", r.heading);
+        let d_mid = r.player.d;
+        run(&mut r, 0.25, Input { steer: -1.0, ..Default::default() });
+        assert!(r.player.d < d_mid - 3.0, "d {} vs {d_mid}", r.player.d);
+    }
+
+    #[test]
+    fn no_steering_drives_straight_in_world_and_leaves_track() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        // Put the car just before the sharpest bend of the coast track.
+        let len = r.track.length;
+        let s_bend = (0..2000)
+            .map(|i| i as f32 / 2000.0 * len)
+            .max_by(|a, b| {
+                let ka = r.track.frame(*a).curvature.abs();
+                let kb = r.track.frame(*b).curvature.abs();
+                ka.partial_cmp(&kb).unwrap()
+            })
+            .unwrap()
+            - 5.0;
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = s_bend;
+        r.player.d = 0.0;
+        r.player.v = 60.0;
+        r.heading = 0.0;
+        let p0 = r.track.point(r.player.s, r.player.d);
+        r.step(1.0 / 120.0, Input::default());
+        let p1 = r.track.point(r.player.s, r.player.d);
+        let (mut ix, mut iz) = (p1.x - p0.x, p1.z - p0.z);
+        let il = (ix * ix + iz * iz).sqrt().max(1e-6);
+        ix /= il;
+        iz /= il;
+        let mut world_turn = 0.0f32;
+        let mut prev = p1;
+        for _ in 0..119 {
+            r.step(1.0 / 120.0, Input::default());
+            let p = r.track.point(r.player.s, r.player.d);
+            let (dx, dz) = (p.x - prev.x, p.z - prev.z);
+            let l = (dx * dx + dz * dz).sqrt().max(1e-6);
+            let c = ((dx / l) * ix + (dz / l) * iz).clamp(-1.0, 1.0);
+            world_turn = world_turn.max(c.acos());
+            prev = p;
+        }
+        assert!(world_turn < 0.05, "car turned in world by {world_turn} rad without steering");
+        assert!(r.heading > 0.25, "track bends away from the straight car: heading={}", r.heading);
+        assert!(r.offroad(), "straight car leaves the asphalt on the bend: d={}", r.player.d);
+        assert!(r.player.d.abs() <= r.offroad_max_d() + 1e-4);
+    }
+
+    #[test]
+    fn offroad_slows_car_and_blocks_drift() {
+        let mut r = race();
+        r.invuln = 1000.0;
+        run(&mut r, 3.05, Input::default());
+        r.ai.iter_mut().for_each(|a| a.s = 900.0);
+        r.player.s = 20.0;
+        r.player.d = r.max_d() + 0.6;
+        r.player.v = 60.0;
+        r.heading = 0.0;
+        assert!(r.offroad());
+        run(&mut r, 0.8, Input::default());
+        assert!(r.offroad(), "still offroad: d={}", r.player.d);
+        assert!(r.player.d.abs() <= r.offroad_max_d() + 1e-4);
+        assert!(r.player.v < 54.0, "offroad must slow the car: v={}", r.player.v);
+        // Drift is not available off the asphalt.
+        r.player.v = 45.0;
+        r.player.d = r.max_d() + 0.6;
+        r.player.s = 20.0;
+        r.steer_cur = 1.0;
+        r.step(1.0 / 120.0, Input { steer: 1.0, brake: true, ..Default::default() });
+        assert!(!r.drift, "no drift off the track");
+    }
+
+    #[test]
+    fn collision_knocks_car_off_track_without_turning() {
         let mut r = race();
         run(&mut r, 3.05, Input::default());
-        run(&mut r, 3.0, Input { steer: 1.0, ..Default::default() });
-        assert!(r.player.d > 2.0, "d={}", r.player.d);
-        run(&mut r, 3.0, Input { steer: -1.0, ..Default::default() });
-        assert!(r.player.d < 2.0);
-        run(&mut r, 4.0, Input { steer: -1.0, ..Default::default() });
-        assert!(r.player.d >= -r.max_d() - 1e-4);
-        assert!(r.player.d <= r.max_d() + 1e-4);
+        r.ai[1].s = 600.0;
+        r.ai[2].s = 700.0;
+        r.player.s = 300.0;
+        r.player.d = 4.8;
+        r.player.v = 60.0;
+        r.heading = 0.0;
+        r.player_vd = 0.0;
+        r.damage = 0.0;
+        r.invuln = 0.0;
+        r.hit_cd = 0.0;
+        r.ai[0].s = 300.0;
+        r.ai[0].d = 3.8; // rival on the left knocks the player to the right
+        r.step(1.0 / 120.0, Input::default());
+        let ev = r.drain_events();
+        assert!(ev.iter().any(|e| e.kind == EventKind::Crash), "collision must register");
+        assert!(r.player_vd > 5.0, "outward slide impulse: {}", r.player_vd);
+        assert!(r.heading.abs() < 0.01, "impact must not turn the car: heading={}", r.heading);
+        let md = r.max_d();
+        assert!(!r.offroad(), "car starts on the asphalt");
+        run(&mut r, 0.5, Input::default());
+        assert!(r.player.d > md, "knocked off the road: d={} max_d={md}", r.player.d);
+        assert!(r.offroad());
+        assert!(r.player.d <= r.offroad_max_d() + 1e-4);
+    }
+
+    #[test]
+    fn respawn_returns_car_to_track_center_and_heading() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        r.player.s = 400.0;
+        r.player.d = 9.0;
+        r.player.v = 30.0;
+        r.heading = 0.6;
+        r.player_vd = 4.0;
+        r.damage = 95.0;
+        r.invuln = 0.0;
+        r.hit_cd = 0.0;
+        r.ai[1].s = 900.0;
+        r.ai[2].s = 1000.0;
+        r.ai[0].s = r.player.s;
+        r.ai[0].d = r.player.d - 0.2;
+        r.step(1.0 / 120.0, Input::default());
+        assert!(r.wreck_timer > 0.0, "damage above 100% wrecks");
+        let mut respawned = false;
+        for _ in 0..(2.0 / (1.0 / 120.0)) as usize {
+            r.step(1.0 / 120.0, Input::default());
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Respawn) {
+                respawned = true;
+                break;
+            }
+        }
+        assert!(respawned, "respawn event after crash lock");
+        assert_eq!(r.player.d, 0.0);
+        assert_eq!(r.heading, 0.0);
+        assert_eq!(r.player_vd, 0.0);
+        assert_eq!(r.damage, 0.0);
+        assert!(!r.offroad());
     }
 
     #[test]
@@ -829,7 +1041,8 @@ mod tests {
         let mut saw_land = false;
         let mut max_h = 0.0f32;
         for _ in 0..(4.0 / (1.0 / 120.0)) as usize {
-            r.step(1.0 / 120.0, Input::default());
+            let steer = auto_steer(&r, false);
+            r.step(1.0 / 120.0, Input { steer, ..Default::default() });
             if r.airborne {
                 saw_jump = true;
                 max_h = max_h.max(r.player_h);
@@ -881,12 +1094,13 @@ mod tests {
         r.player.v = 45.0;
         r.player.s = 300.0;
         r.player.d = 0.0;
+        r.heading = 0.0;
         r.ai.iter_mut().for_each(|a| a.s = 600.0);
         let before = r.nitro;
-        run(&mut r, 0.8, Input { steer: 0.3, brake: true, ..Default::default() });
-        assert!(r.nitro > before + 0.04, "nitro {} -> {}", before, r.nitro);
+        run(&mut r, 0.4, Input { steer: 0.35, brake: true, ..Default::default() });
+        assert!(r.nitro > before + 0.02, "nitro {} -> {}", before, r.nitro);
         assert!(r.drift, "brake while steering at speed enters drift");
-        run(&mut r, 0.2, Input { steer: 0.3, ..Default::default() });
+        run(&mut r, 0.05, Input::default());
         assert!(!r.drift, "releasing brake ends drift");
     }
 
@@ -894,15 +1108,15 @@ mod tests {
     fn brake_slows_to_stop_and_release_reaccelerates() {
         let mut r = race();
         r.invuln = 1000.0;
-        run(&mut r, 3.05, Input::default());
-        run(&mut r, 14.0, Input::default());
+        run_auto(&mut r, 3.05, Input::default());
+        run_auto(&mut r, 14.0, Input::default());
         let fast = r.player.v;
         assert!(fast > 55.0, "v={fast}");
-        run(&mut r, 1.0, Input { brake: true, ..Default::default() });
+        run_auto(&mut r, 1.0, Input { brake: true, ..Default::default() });
         assert!(r.player.v < fast - 20.0, "brake must slow: {} -> {}", fast, r.player.v);
-        run(&mut r, 3.0, Input { brake: true, ..Default::default() });
+        run_auto(&mut r, 3.0, Input { brake: true, ..Default::default() });
         assert!(r.player.v < 1.0, "brake must stop the car: v={}", r.player.v);
-        run(&mut r, 2.0, Input::default());
+        run_auto(&mut r, 2.0, Input::default());
         assert!(r.player.v > 15.0, "release must accelerate again: v={}", r.player.v);
     }
 

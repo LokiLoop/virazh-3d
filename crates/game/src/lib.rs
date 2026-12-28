@@ -445,7 +445,7 @@ impl Game {
         let race = self.race.as_ref()?;
         let p = &race.player;
         let f = self.track.frame(p.s);
-        let yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
+        let yaw = race.heading;
         let pitch = if race.airborne {
             (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
         } else {
@@ -464,7 +464,7 @@ impl Game {
         }
         let (v, vd, drift, nitro, perfect, airborne) = (
             race.player.v,
-            race.player_vd,
+            race.player_vd + race.player.v * race.heading.sin(),
             race.drift,
             race.nitro_active,
             race.nitro_perfect,
@@ -562,7 +562,7 @@ impl Game {
         let Some(race) = &self.race else { return };
         let p = &race.player;
         let f = self.track.frame(p.s);
-        let yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
+        let yaw = race.heading;
         let pitch = if race.airborne {
             (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
         } else {
@@ -689,11 +689,7 @@ impl Game {
                     }
                     // player
                     let p = race.player.clone();
-                    let pd = if self.last_ok[0] { (p.d - self.last_d[0]).clamp(-2.5, 2.5) } else { 0.0 };
-                    let mut yaw = (race.player_vd / p.v.max(6.0)).atan().clamp(-0.7, 0.7);
-                    if p.v < 2.0 && race.phase == Phase::Countdown {
-                        yaw = (pd / dt / 8.0).atan().clamp(-0.4, 0.4);
-                    }
+                    let yaw = race.heading;
                     let pitch = if race.airborne {
                         (race.player_vy / p.v.max(10.0)).atan().clamp(-0.5, 0.45)
                     } else {
@@ -712,8 +708,6 @@ impl Game {
                             self.append_car(p.s, p.d, lift, yaw, pitch, roll, 0, flame, p.v, dt, race.steer_cur);
                         }
                     }
-                    self.last_d[0] = p.d;
-                    self.last_ok[0] = true;
                     self.race = Some(race);
                 }
             }
@@ -734,7 +728,7 @@ impl Game {
                     .map(|a| format!("[{:.1},{:.2}]", a.s.rem_euclid(race.track.length), a.d))
                     .collect();
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"rivals\":[{}]}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"airborne\":{},\"place\":{},\"total\":4,\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"damage\":{:.1},\"nearMisses\":{},\"bestAir\":{:.2},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}]}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -758,6 +752,7 @@ impl Game {
                     race.invuln,
                     race.player.s.rem_euclid(race.track.length),
                     race.player.d,
+                    race.heading,
                     rivals.join(","),
                 )
             }
@@ -790,8 +785,8 @@ impl Game {
     pub fn dbg_json(&self) -> String {
         match &self.race {
             Some(race) => format!(
-                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\",\"damage\":{:.1},\"wreck\":{},\"hitCd\":{:.2}}}",
-                race.player.s, race.player.d, race.player.v, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase,
+                "{{\"s\":{:.2},\"d\":{:.2},\"v\":{:.2},\"heading\":{:.3},\"offroad\":{},\"vd\":{:.2},\"steer\":{:.2},\"inputSteer\":{:.2},\"inputNitro\":{},\"inputBrake\":{},\"phase\":\"{:?}\",\"damage\":{:.1},\"wreck\":{},\"hitCd\":{:.2}}}",
+                race.player.s, race.player.d, race.player.v, race.heading, race.offroad(), race.player_vd, race.steer_cur, self.input.steer, self.input.nitro, self.input.brake, race.phase,
                 race.damage, race.wreck_timer > 0.0, race.hit_cd
             ),
             None => "{}".to_string(),

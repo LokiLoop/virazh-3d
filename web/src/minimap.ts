@@ -67,13 +67,21 @@ export function drawMinimap(hud: Hud) {
     return { x: p[0] - tz * d, z: p[1] + tx * d, tx, tz };
   };
   const p = at(hud.s, hud.d);
+  // Heading-up: rotate the map by the car's own heading relative to the track tangent.
+  const h = hud.heading ?? 0;
+  const ch = Math.cos(h);
+  const sh = Math.sin(h);
+  const fx = p.tx * ch - p.tz * sh;
+  const fz = p.tz * ch + p.tx * sh;
+  const rx = -p.tz * ch - p.tx * sh;
+  const rz = p.tx * ch - p.tz * sh;
   const u = W / 192;
   const cx = W / 2;
   const cy = H / 2;
   const clipR = Math.min(W, H) / 2 - 1.5 * u;
   const k = (clipR * 2) / 230; // px per metre, 230 m across the minimap
-  const sx = (x: number, z: number) => ((x - p.x) * -p.tz + (z - p.z) * p.tx) * k + cx;
-  const sy = (x: number, z: number) => -((x - p.x) * p.tx + (z - p.z) * p.tz) * k + cy;
+  const sx = (x: number, z: number) => ((x - p.x) * rx + (z - p.z) * rz) * k + cx;
+  const sy = (x: number, z: number) => -((x - p.x) * fx + (z - p.z) * fz) * k + cy;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
@@ -183,8 +191,8 @@ export function drawMinimap(hud: Hud) {
   ctx.restore();
 
   // north marker rides the rim as the map rotates
-  const nx = cx + -p.tx * (clipR - 10 * u);
-  const ny = cy + p.tz * (clipR - 10 * u);
+  const nx = cx - rz * (clipR - 10 * u);
+  const ny = cy + fz * (clipR - 10 * u);
   ctx.beginPath();
   ctx.arc(nx, ny, 8.5 * u, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(9,5,22,0.94)';

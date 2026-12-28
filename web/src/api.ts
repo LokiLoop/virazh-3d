@@ -89,6 +89,7 @@ export type Hud = {
   invuln?: number;
   s?: number;
   d?: number;
+  heading?: number;
   rivals?: [number, number][];
 };
 
