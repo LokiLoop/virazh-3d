@@ -105,17 +105,29 @@
       </div>
 
       <div id="player" class="player" role="group" aria-label="Музыкальный плеер" data-player>
-        <button id="pl-prev" class="pl-btn" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
-        <button id="pl-toggle" class="pl-btn pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Играть / пауза">▶</button>
-        <button id="pl-next" class="pl-btn" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий">⏭</button>
-        <span class="pl-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <div class="pl-info">
-          <b id="pl-title" data-pl="title">Плейлист загружается</b>
-          <small id="pl-artist" data-pl="artist"></small>
+        <div class="pl-bar">
+          <div class="pl-tap">
+            <div class="pl-info pl-ticker">
+              <div class="pl-marquee">
+                <div class="pl-marquee-inner">
+                  <b id="pl-title" data-pl="title">Плейлист загружается</b>
+                  <b class="pl-dup" data-pl="title-dup" aria-hidden="true">Плейлист загружается</b>
+                </div>
+              </div>
+              <div class="pl-meta">
+                <span class="pl-state" data-pl="state" aria-hidden="true">▶</span>
+                <small id="pl-artist" data-pl="artist"></small>
+                <span id="pl-time" class="pl-time" data-pl="time">—</span>
+              </div>
+            </div>
+            <i class="pl-prog" aria-hidden="true"><span data-pl="prog"></span></i>
+            <button id="pl-prev" class="pl-zone pl-zprev" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Назад к началу"></button>
+            <button id="pl-toggle" class="pl-zone pl-zmid pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Пауза / играть"></button>
+            <button id="pl-next" class="pl-zone pl-znext" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий трек"></button>
+          </div>
+          <button id="pl-mute" class="pl-mute" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
         </div>
-        <input id="pl-seek" class="pl-seek" type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Перемотка трека" data-pl="seek" />
-        <span id="pl-time" class="pl-time" data-pl="time">—</span>
-        <button id="pl-mute" class="pl-btn pl-mute" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
+        <input id="pl-seek" class="pl-seek" type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Перемотка трека" data-pl="seek" hidden />
       </div>
     </div>
   </section>
@@ -239,7 +251,7 @@
     </div>
     <div id="hud-mode" class="hud-mode hidden">ТРАССА ДНЯ</div>
     <div id="hud-ghost" class="hud-ghost hidden" aria-label="Отставание от призрака"><span>◈ ПРИЗРАК</span><b id="hud-ghost-delta">0.00</b></div>
-    <div id="hud-tutorial" class="hud-tutorial hidden">ТАП ТОРМОЗА В ПОВОРОТЕ — ДРИФТ<span>ДЕРЖИ РУЛЬ И ЖМИ НИТРО НА ПРЯМОЙ</span></div>
+    <div id="hud-tutorial" class="hud-tutorial hidden">ТАП ТОРМОЗА В ПОВОРОТЕ — ДРИФТ<span>ДЕРЖИ РУЛЬ И СВАЙПНИ НИТРО НА ПРЯМОЙ</span></div>
     <div id="photo-bar" class="photo-bar hidden"><span>ФОТОРЕЖИМ</span><button id="photo-exit" class="photo-exit" type="button" aria-label="Выйти из фоторежима">ВЫЙТИ <kbd>P</kbd></button></div>
 
     <div class="minimap" aria-hidden="true">
@@ -258,53 +270,98 @@
     <div class="steer-zone steer-left" id="steer-left"><span>‹</span></div>
     <div class="steer-zone steer-right" id="steer-right"><span>›</span></div>
     <button id="btn-brake" class="tbtn tbtn-brake" type="button">ТОРМОЗ</button>
-    <button id="btn-nitro" class="tbtn tbtn-nitro" type="button">НИТРО</button>
+    <button id="btn-nitro" class="tbtn tbtn-nitro" type="button" aria-label="Нитро: свайп вверх или нажатие">
+      <span class="tbtn-nitro-label">НИТРО</span>
+      <span class="tbtn-nitro-arrow" aria-hidden="true">↑</span>
+    </button>
   </div>
 
   <!-- IN-RACE PLAYER -->
   <div id="race-player" class="race-player hidden" role="group" aria-label="Музыка" data-player>
-    <button class="pl-btn" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
-    <button class="pl-btn pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Играть / пауза">▶</button>
-    <button class="pl-btn" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий">⏭</button>
-    <button class="pl-btn" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
+    <div class="pl-bar">
+      <div class="pl-tap">
+        <div class="pl-info pl-ticker">
+          <div class="pl-marquee">
+            <div class="pl-marquee-inner">
+              <b data-pl="title">Плейлист загружается</b>
+              <b class="pl-dup" data-pl="title-dup" aria-hidden="true">Плейлист загружается</b>
+            </div>
+          </div>
+          <div class="pl-meta">
+            <span class="pl-state" data-pl="state" aria-hidden="true">▶</span>
+            <small data-pl="artist"></small>
+            <span class="pl-time" data-pl="time">—</span>
+          </div>
+        </div>
+        <i class="pl-prog" aria-hidden="true"><span data-pl="prog"></span></i>
+        <button class="pl-zone pl-zprev" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Назад к началу"></button>
+        <button class="pl-zone pl-zmid pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Пауза / играть"></button>
+        <button class="pl-zone pl-znext" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий трек"></button>
+      </div>
+      <button class="pl-mute" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
+    </div>
   </div>
 
   <!-- PAUSE -->
   <section id="pause" class="screen hidden" aria-label="Пауза">
-    <div class="panel">
-      <div class="panel-kicker">VELOCITY X · NITRO RUSH</div>
-      <h2 class="panel-title">ПАУЗА</h2>
-      <button id="btn-sound-pause" class="sound-btn sound-btn-panel" type="button" aria-pressed="true" title="Выключить звук">ЗВУК ВКЛ</button>
+    <div class="panel panel-pause">
+      <header class="panel-head">
+        <div>
+          <div class="panel-kicker">VELOCITY X · NITRO RUSH</div>
+          <h2 class="panel-title">ПАУЗА</h2>
+        </div>
+        <button id="btn-sound-pause" class="sound-btn sound-btn-panel" type="button" aria-pressed="true" title="Выключить звук">ЗВУК ВКЛ</button>
+      </header>
       <div class="panel-player" role="group" aria-label="Музыка" data-player>
-        <button class="pl-btn" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
-        <button class="pl-btn pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Играть / пауза">▶</button>
-        <div class="panel-player-info">
-          <b data-pl="title">Плейлист загружается</b>
-          <small data-pl="artist"></small>
+        <div class="pl-bar">
+          <div class="pl-tap">
+            <div class="pl-info pl-ticker">
+              <div class="pl-marquee">
+                <div class="pl-marquee-inner">
+                  <b data-pl="title">Плейлист загружается</b>
+                  <b class="pl-dup" data-pl="title-dup" aria-hidden="true">Плейлист загружается</b>
+                </div>
+              </div>
+              <div class="pl-meta">
+                <span class="pl-state" data-pl="state" aria-hidden="true">▶</span>
+                <small data-pl="artist"></small>
+                <span class="pl-time" data-pl="time">—</span>
+              </div>
+            </div>
+            <i class="pl-prog" aria-hidden="true"><span data-pl="prog"></span></i>
+            <button class="pl-zone pl-zprev" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Назад к началу"></button>
+            <button class="pl-zone pl-zmid pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Пауза / играть"></button>
+            <button class="pl-zone pl-znext" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий трек"></button>
+          </div>
         </div>
-        <button class="pl-btn" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий">⏭</button>
       </div>
-      <div class="vol-panel" role="group" aria-label="Громкость">
-        <div class="vol-row">
-          <label for="vol-music">МУЗЫКА</label>
-          <input id="vol-music" type="range" min="0" max="100" step="5" value="100" />
-          <output id="vol-music-val" for="vol-music">100</output>
+      <div class="pause-grid">
+        <div class="vol-panel" role="group" aria-label="Громкость">
+          <div class="vol-row">
+            <label for="vol-music">МУЗЫКА</label>
+            <input id="vol-music" type="range" min="0" max="100" step="5" value="100" />
+            <output id="vol-music-val" for="vol-music">100</output>
+          </div>
+          <div class="vol-row">
+            <label for="vol-sfx">ЭФФЕКТЫ</label>
+            <input id="vol-sfx" type="range" min="0" max="100" step="5" value="100" />
+            <output id="vol-sfx-val" for="vol-sfx">100</output>
+          </div>
         </div>
-        <div class="vol-row">
-          <label for="vol-sfx">ЭФФЕКТЫ</label>
-          <input id="vol-sfx" type="range" min="0" max="100" step="5" value="100" />
-          <output id="vol-sfx-val" for="vol-sfx">100</output>
+        <div class="pause-toggles">
+          <div id="tilt-row" class="tilt-row hidden">
+            <span>АКСЕЛЕРОМЕТР</span>
+            <button id="btn-tilt" class="sound-btn tilt-btn off" type="button" aria-pressed="false" title="Управление наклоном телефона">ВЫКЛ</button>
+          </div>
+          <div class="tilt-row fx-row">
+            <span>МЕНЬШЕ ТРЯСКИ</span>
+            <button id="btn-reduce-shake" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
+          </div>
+          <div class="tilt-row fx-row">
+            <span>МЕНЬШЕ ВСПЫШЕК</span>
+            <button id="btn-reduce-flash" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
+          </div>
         </div>
-      </div>
-      <div id="tilt-row" class="tilt-row hidden">
-        <span>АКСЕЛЕРОМЕТР</span>
-        <button id="btn-tilt" class="sound-btn tilt-btn off" type="button" aria-pressed="false" title="Управление наклоном телефона">ВЫКЛ</button>
-      </div>
-      <div class="tilt-row fx-row">
-        <span>МЕНЬШЕ ТРЯСКИ</span>
-        <button id="btn-reduce-shake" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
-        <span>МЕНЬШЕ ВСПЫШЕК</span>
-        <button id="btn-reduce-flash" class="sound-btn tilt-btn off" type="button" aria-pressed="false">ВЫКЛ</button>
       </div>
       <div class="panel-actions">
         <button id="btn-resume" class="btn btn-primary" type="button">ПРОДОЛЖИТЬ</button>
@@ -328,14 +385,28 @@
       <div id="finish-record" class="finish-record hidden">НОВЫЙ РЕКОРД!</div>
       <div id="finish-extra" class="finish-extra hidden"></div>
       <div class="panel-player" role="group" aria-label="Музыка" data-player>
-        <button class="pl-btn" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
-        <button class="pl-btn pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Играть / пауза">▶</button>
-        <div class="panel-player-info">
-          <b data-pl="title">Плейлист загружается</b>
-          <small data-pl="artist"></small>
+        <div class="pl-bar">
+          <div class="pl-tap">
+            <div class="pl-info pl-ticker">
+              <div class="pl-marquee">
+                <div class="pl-marquee-inner">
+                  <b data-pl="title">Плейлист загружается</b>
+                  <b class="pl-dup" data-pl="title-dup" aria-hidden="true">Плейлист загружается</b>
+                </div>
+              </div>
+              <div class="pl-meta">
+                <span class="pl-state" data-pl="state" aria-hidden="true">▶</span>
+                <small data-pl="artist"></small>
+                <span class="pl-time" data-pl="time">—</span>
+              </div>
+            </div>
+            <i class="pl-prog" aria-hidden="true"><span data-pl="prog"></span></i>
+            <button class="pl-zone pl-zprev" type="button" data-pl="prev" aria-label="Предыдущий трек" title="Назад к началу"></button>
+            <button class="pl-zone pl-zmid pl-toggle" type="button" data-pl="toggle" aria-label="Играть" aria-pressed="false" title="Пауза / играть"></button>
+            <button class="pl-zone pl-znext" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий трек"></button>
+          </div>
+          <button class="pl-mute" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
         </div>
-        <button class="pl-btn" type="button" data-pl="next" aria-label="Следующий трек" title="Следующий">⏭</button>
-        <button class="pl-btn" type="button" data-pl="mute" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
       </div>
       <div class="panel-actions">
         <button id="btn-again" class="btn btn-primary" type="button">ЕЩЁ ЗАЕЗД</button>
@@ -364,11 +435,11 @@
     <div class="onb-card">
       <div class="onb-kicker">VELOCITY X · NITRO RUSH</div>
       <h2 id="onb-title">ГАЗ В ПОЛ!</h2>
-      <p class="onb-lead">Один тап до заезда. Держи руль, в повороте тапни тормоз для дрифта, копи нитро и жми его на прямой.</p>
+      <p class="onb-lead">Один тап до заезда. Держи руль, в повороте тапни тормоз для дрифта, копи нитро и свайпни кнопку вверх или тапни на прямой.</p>
       <div class="onb-points">
         <span><b>1</b> Руль: зоны ‹ › или ← → / A D</span>
         <span><b>2</b> Дрифт: тап тормоза в повороте</span>
-        <span><b>3</b> Нитро ×3: жми на 70%+ и лови идеальный нитро</span>
+        <span><b>3</b> Нитро ×3: свайп вверх или тап на 70%+ — лови идеальный нитро</span>
       </div>
       <div class="onb-actions">
         <button id="onb-start" class="btn btn-primary" type="button">В ГОНКУ</button>

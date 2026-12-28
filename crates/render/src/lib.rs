@@ -171,6 +171,7 @@ pub struct Renderer {
     shadow_drawn: bool,
     shadow_ok: bool,
     quality: u8,
+    hd: bool,
     frame_no: u32,
     hdr: bool,
     static_vb: wgpu::Buffer,
@@ -935,6 +936,7 @@ impl Renderer {
             shadow_drawn: false,
             shadow_ok,
             quality: 2,
+            hd: false,
             frame_no: 0,
             hdr,
             static_vb,
@@ -1029,9 +1031,25 @@ impl Renderer {
         Ok(())
     }
 
-    /// 0 = low (shadows off), 1 = medium, 2 = high (shadows on).
+    /// 0 = low (shadows off), 1 = medium, 2 = high (shadows on), 3 = HD (quality 3 also enables HD).
     pub fn set_quality(&mut self, q: u8) {
-        self.quality = q.min(2);
+        self.quality = q.min(3);
+        self.hd = self.quality >= 3;
+    }
+
+    /// HD profile: 12-tap soft shadows refreshed every frame, sharper clearcoat,
+    /// soft 9-tap bloom, higher bloom threshold and light FXAA sharpening.
+    pub fn set_hd(&mut self, on: bool) {
+        self.hd = on;
+        if on {
+            self.quality = 3;
+        } else if self.quality >= 3 {
+            self.quality = 2;
+        }
+    }
+
+    pub fn hd(&self) -> bool {
+        self.hd || self.quality >= 3
     }
 
     pub fn width(&self) -> u32 {
@@ -1148,9 +1166,10 @@ impl Renderer {
             + lu * ((cam_c.dot(lu) / snap).round() * snap)
             + sun * ((cam_c.dot(sun) / 0.5).round() * 0.5);
         self.frame_no = self.frame_no.wrapping_add(1);
+        let hd = self.hd();
         let shadows_on = self.shadow_ok && self.quality > 0;
         let shadow_moved = !self.shadow_drawn || (sc - self.shadow_center).length_squared() > 1.0;
-        let shadow_refresh = shadows_on && (shadow_moved || self.frame_no % 3 == 0);
+        let shadow_refresh = shadows_on && (shadow_moved || hd || self.frame_no % 3 == 0);
         if shadow_refresh {
             let lv = look_at_rh(sc + sun * 170.0, sc, up_l);
             let lp = orthographic_rh(-SHADOW_RADIUS, SHADOW_RADIUS, -SHADOW_RADIUS, SHADOW_RADIUS, 1.0, 360.0);
@@ -1209,7 +1228,7 @@ impl Renderer {
                 } else {
                     0.0
                 },
-                0.0,
+                if hd { 1.0 } else { 0.0 },
             ],
             shadow_vp: self.shadow_vp.to_cols_array_2d(),
             shadow_par,
@@ -1224,7 +1243,7 @@ impl Renderer {
             0,
             bytemuck::bytes_of(&PostU {
                 dir: self.post.comp_dir,
-                fx: [speed.clamp(0.0, 1.2), nitro_k, 0.0, EXPOSURE],
+                fx: [speed.clamp(0.0, 1.2), nitro_k, if hd { 1.0 } else { 0.0 }, EXPOSURE],
                 sun: [sun_uv[0], sun_uv[1], sun_vis, time],
             }),
         );
@@ -1580,7 +1599,7 @@ fn make_post_targets(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::
     });
     let tx = 1.0 / bw as f32;
     let ty = 1.0 / bh as f32;
-    let bright_u = make_post_u(device, queue, [0.0, 0.0, 0.78, 0.0]);
+    let bright_u = make_post_u(device, queue, [0.0, 0.0, 0.86, 0.0]);
     let h1_u = make_post_u(device, queue, [tx * 1.5, 0.0, 0.0, 0.0]);
     let v1_u = make_post_u(device, queue, [0.0, ty * 1.5, 0.0, 0.0]);
     let h2_u = make_post_u(device, queue, [tx * 2.6, 0.0, 0.0, 0.0]);

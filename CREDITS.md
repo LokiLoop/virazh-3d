@@ -39,7 +39,7 @@
 - секторные сплиты круга (контрольные точки 800 и 1600 м) — `crates/sim/src/race.rs`, HUD-тост и сохранение сплитов в рекорд;
 - радиальный speed/nitro-смаз в пост-шейдере (`PostU.fx`).
 
-Бинарные ассеты (модели, текстуры) из репозитория Solstice не заимствовались: машины — Кестрел GT3 по MIT-соглашению и demo-ассеты Asphalt 8, окружение — собственные модели Sculta (см. ниже) и процедурные объекты, эффекты процедурные.
+Бинарные ассеты (модели, текстуры) из репозитория Solstice не заимствовались: машины — Кестрел GT3 по MIT-соглашению и demo-ассеты Asphalt 8, окружение — модели Sculta и demo-модели Asphalt 8 (см. ниже) и процедурные объекты, эффекты процедурные.
 
 ```
 MIT License
@@ -74,7 +74,22 @@ SOFTWARE.
 
 Стартовая ферма, портовый кран, маяк, ветрогенератор, небоскрёб, портовый склад и холмский домик спроектированы в [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta) (Sculta 0.5.1, лицензия [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html), Copyright 2026 SamG-Coder) на языке Sculta-Pipe. Исходники — в `sculta/*.sculta`, текст лицензии — в `sculta/LICENSE`.
 
-Sculta используется только как инструмент сборки: `scripts/build_sculta.py` вызывает CLI `sculta eval --strict --profile visual --scene --out <glb> <src>`, читает GLB и упаковывает геометрию и PBR-материалы в `web/public/assets/sculta/props.bin` (формат `.vprop`: вершины `pos/normal/color/uv(material,roughness)/kind`, типы -9 PBR, -10 стекло, -11 эмиссия). Код Sculta в рантайм игры не входит; модели рендерятся собственным wgpu-рендерером «ВИРАЖ 3D». При отсутствии `props.bin` включаются процедурные упрощённые модели.
+Sculta используется только как инструмент сборки: `scripts/build_sculta.py` вызывает CLI `sculta eval --strict --profile visual --scene --out <glb> <src>`, читает GLB и упаковывает геометрию и PBR-материалы в `web/public/assets/sculta/props.bin` (формат `.vprop`: вершины `pos/normal/color/uv(material,roughness)/kind`, типы -9 PBR, -10 стекло, -11 эмиссия). Код Sculta в рантайм игры не входит; модели рендерятся собственным wgpu-рендерером «ВИРАЖ 3D». Скрипт `scripts/build_a8_props.py` дописывает в тот же `props.bin` 14 demo-моделей Asphalt 8 (итого 21 модель), сохраняя 7 базовых Sculta-моделей. При отсутствии `props.bin` включаются процедурные упрощённые модели.
+
+## 3D-модели окружения: Asphalt 8 (Gameloft)
+
+14 моделей окружения в `web/public/assets/a8/a8_props.bin` (и в общем `web/public/assets/sculta/props.bin`, который грузит рантайм) извлечены скриптом `scripts/build_a8_props.py` из demo OBB Asphalt 8: Airborne (PIG-меши `models/*.pig`, vertex color из DF-текстур ETC1/KTY11):
+
+| Модель | Источник (A8) | Где используется |
+| --- | --- | --- |
+| `a8_skytree`, `a8_tokyotower`, `a8_cocoon`, `a8_goverment`, `a8_roppongi`, `a8_shinjuku` | башни Токио | небоскрёбы-лэндмарки Токио и высотные здания City/Coast |
+| `a8_buddha`, `a8_bodhisattva` | статуи | Китайская стена |
+| `a8_fountain` | фонтан | Дубай |
+| `a8_mailbox`, `a8_streetlight` | почтовый ящик, фонарь | Лондон |
+| `a8_lifeguard` | спасательная вышка | Барселона |
+| `a8_subway`, `a8_bamboo` | вход в метро, бамбук | Токио |
+
+Текстуры не поставляются: цвет запечён в вершины (sRGB→linear), эмиссивные материалы получили kind -11. У каждой модели есть дешёвый процедурный fallback в `crates/render/src/mesh.rs` на случай отсутствия пака. Права принадлежат Gameloft; используются как пользовательские demo-ассеты в некоммерческом фан-проекте и подлежат замене на лицензионно чистые перед публичным релизом.
 
 ## Звук: Asphalt 8 (Gameloft)
 
@@ -84,4 +99,10 @@ Sculta используется только как инструмент сбо�
 
 Права на исходные звуки и музыку принадлежат Gameloft и исполнителям; в проекте используются как пользовательские demo-ассеты и подлежат замене на лицензионно чистые перед публичным релизом.
 
-Проприетарные материалы Asphalt 8 (`.vxvs`, 3D-модели трасс, трассы) не интегрированы: формат закрыт, трассы — процедурные. Звук двигателя (WebAudio-синтез), UI и интерфейс — собственные.
+Помимо 14 указанных demo-моделей окружения, проприетарные материалы Asphalt 8 (`.vxvs`, геометрия трасс) не интегрированы: формат закрыт, трассы — процедурные. Звук двигателя (WebAudio-синтез), UI и интерфейс — собственные.
+
+## CC0-склад для замены (`assets/online/`)
+
+12 наборов (61 GLB, 3 glTF, 2 HDRI, 21 JPG, ~28,4 МБ) скачаны из открытых источников только под CC0 1.0: Kenney (Car Kit, City Kit Commercial, Nature Kit — без AI), Poly Haven (Rock Face 01, Street Lamp 02, Concrete Road Barrier 02, Asphalt, Brick Wall 04, Venice Sunset, Kloofendal 48d — без AI) и 3dassets.dev (Sports Car, Tropical Island — явно помечены `aiGenerated: true`). У каждого набора лежат `LICENSE.txt`/`License.txt` и `SOURCE.md`; полная таблица источников, лицензий, AI-статуса и ограничений — в [`assets/ONLINE_SOURCES.md`](assets/ONLINE_SOURCES.md). Склад пока не подключён к рантайму и предназначен для замены demo-ассетов Asphalt 8 перед публичным релизом.
+
+Полная инвентаризация OBB Asphalt 8 (биомы, скайбоксы, модели, шорт-лист) — в [`assets/A8_SOURCES.md`](assets/A8_SOURCES.md).

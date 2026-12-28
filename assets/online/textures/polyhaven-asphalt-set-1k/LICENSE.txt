@@ -1,0 +1,7 @@
+CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Assets: Asphalt Track (asphalt_track), Asphalt 02 (asphalt_02), Poly Haven
+Sources: https://polyhaven.com/a/asphalt_track , https://polyhaven.com/a/asphalt_02
+Authors: Dimitrios Savva (asphalt_track, All), Rob Tuytel (asphalt_02, All)
+Downloaded: 2026-12-29. No attribution required under CC0.

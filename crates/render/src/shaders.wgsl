@@ -30,26 +30,74 @@ struct Globals {
 @group(0) @binding(4) var shadow_tex: texture_depth_2d;
 @group(0) @binding(5) var shadow_samp: sampler_comparison;
 
-// Sun shadow lookup (3x3 PCF, comparison sampler, explicit LOD 0). Safe to call
-// inside non-uniform branches: only lit surfaces pay for the 9 taps.
+// HD profile flag (0 = standard, 1 = HD package): drives shadow kernel, bloom and AA quality.
+fn hd_k() -> f32 {
+    return clamp(g.extra_c.w, 0.0, 1.0);
+}
+
+fn shadow_hash(p: vec2<f32>) -> f32 {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Sun shadow lookup: rotated PCF with slope-scaled bias and normal offset.
+// Standard: 3x3 rotated PCF (9 taps). HD: 12-tap golden-angle disk with
+// gaussian falloff (softer, less banding, no acne). Safe inside non-uniform
+// branches: explicit LOD compare sampling only.
 fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
-    let wp = world + n * 0.10;
+    if (g.shadow_par.x < 0.5) {
+        return 1.0;
+    }
+    let hd = hd_k();
+    let sun = normalize(g.sun_dir.xyz);
+    let ndl = clamp(dot(n, sun), 0.0, 1.0);
+    let wp = world + n * (0.06 + 0.10 * (1.0 - ndl)) + sun * 0.02;
     let clip = g.shadow_vp * vec4<f32>(wp, 1.0);
     let ndc = clip.xyz / max(clip.w, 1e-4);
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    let ts = g.shadow_par.y;
-    let depth = ndc.z - g.shadow_par.z;
-    var lit = 0.0;
-    for (var y = -1; y <= 1; y = y + 1) {
-        for (var x = -1; x <= 1; x = x + 1) {
-            lit += textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(f32(x), f32(y)) * ts, depth);
-        }
-    }
-    lit = lit / 9.0;
     let inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(ndc.z, 1.0);
+    if (inside < 0.5) {
+        return 1.0;
+    }
+    let ts = g.shadow_par.y;
+    let depth = ndc.z - g.shadow_par.z - 0.00035 * (1.0 - ndl);
+    let rnd = shadow_hash(floor(world.xz * 11.0) + floor(world.y * 11.0)) * 6.2831853;
+    var lit = 0.0;
+    if (hd > 0.5) {
+        var wsum = 0.0;
+        let ca = cos(rnd);
+        let sa = sin(rnd);
+        for (var i = 0; i < 12; i = i + 1) {
+            let fi = f32(i);
+            let ang = fi * 2.39996323;
+            let rad = sqrt((fi + 0.5) / 12.0) * 2.4;
+            let o0 = vec2<f32>(cos(ang), sin(ang)) * rad;
+            let o = vec2<f32>(o0.x * ca - o0.y * sa, o0.x * sa + o0.y * ca) * ts;
+            let w = 1.12 - rad * 0.34;
+            lit += textureSampleCompareLevel(shadow_tex, shadow_samp, uv + o, depth) * w;
+            wsum += w;
+        }
+        lit = lit / wsum;
+    } else {
+        let ca = cos(rnd);
+        let sa = sin(rnd);
+        var wsum = 0.0;
+        for (var yy = -1; yy <= 1; yy = yy + 1) {
+            for (var xx = -1; xx <= 1; xx = xx + 1) {
+                let o0 = vec2<f32>(f32(xx), f32(yy)) * 1.35;
+                let o = vec2<f32>(o0.x * ca - o0.y * sa, o0.x * sa + o0.y * ca) * ts;
+                let center = select(0.0, 1.0, xx == 0 && yy == 0);
+                let w = select(select(0.58, 0.78, xx == 0 || yy == 0), 1.0, center > 0.5);
+                lit += textureSampleCompareLevel(shadow_tex, shadow_samp, uv + o, depth) * w;
+                wsum += w;
+            }
+        }
+        lit = lit / wsum;
+    }
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-    let k = clamp(g.shadow_par.w * edge * inside, 0.0, 1.0);
-    return mix(1.0, lit, k * g.shadow_par.x);
+    let k = clamp(g.shadow_par.w * edge, 0.0, 1.0);
+    return mix(1.0, lit, k);
 }
 
 fn detail_lod(uv: vec2<f32>) -> f32 {
@@ -1000,7 +1048,8 @@ struct MOut {
     @location(2) color: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) @interpolate(flat) mat: vec4<u32>,
-};
+    @location(5) local: vec3<f32>,
+}
 
 @vertex
 fn vs_model(v: VIn) -> MOut {
@@ -1013,12 +1062,62 @@ fn vs_model(v: VIn) -> MOut {
     o.color = v.color;
     o.uv = v.uv;
     o.mat = vec4<u32>(bits & 15u, (bits >> 4u) & 255u, (bits >> 12u) & 255u, (bits >> 20u) & 255u);
+    o.local = v.pos;
     return o;
+}
+
+// Car lamp shading: soft lens artwork / gradient instead of a flat bright quad.
+// Keeps the emitter hue, caps radiance so bloom produces a halo (not a white
+// clipped box) and feathers grazing lens edges.
+fn car_emissive(base: vec3<f32>, local: vec3<f32>, ndv: f32, has_tex: bool, rough: f32, hd: f32) -> vec3<f32> {
+    let lum = max(dot(base, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+    let mx = max(base.r, max(base.g, base.b));
+    let mn = min(base.r, min(base.g, base.b));
+    let sat = (mx - mn) / max(mx, 1e-4);
+
+    // glTF car-local frame: +Z is the nose, -Z the tail.
+    let rear = smoothstep(0.60, 1.15, -local.z);
+    let front = smoothstep(0.60, 1.15, local.z);
+    let neutral = 1.0 - smoothstep(0.10, 0.32, sat);
+
+    let head_tint = vec3<f32>(1.0, 0.80, 0.55);
+    let tail_tint = vec3<f32>(1.0, 0.050, 0.028);
+    var tint = base / max(mx, 1e-4);
+    tint = mix(tint, head_tint, neutral * front);
+    tint = mix(tint, tail_tint, neutral * rear);
+    tint = select(tint, mix(head_tint, tail_tint, rear), mx < 0.01);
+
+    // Texture lens artwork shapes the glow with smooth AA edges.
+    let lens = select(1.0, smoothstep(0.008, 0.40, lum), has_tex);
+    let detail = select(0.74, 0.40 + 0.72 * smoothstep(0.015, 0.70, lum), has_tex);
+
+    // Feather grazing lens edges; the core stays saturated and readable.
+    let ndv_k = clamp(ndv, 0.0, 1.0);
+    let glass = mix(0.46, 1.0, smoothstep(0.02, 0.70, ndv_k));
+
+    // Subtle LED rib structure along the lamp height, faded when sub-pixel.
+    let phase = local.y * 34.0 + local.x * 2.2;
+    let cell = fract(phase);
+    let seam = 1.0 - smoothstep(0.0, 0.16, min(cell, 1.0 - cell));
+    let fw = fwidth(phase);
+    let rib_amt = (1.0 - smoothstep(0.25, 0.75, fw)) * mix(0.07, 0.13, hd);
+    let ribs = 1.0 - seam * rib_amt;
+
+    let pulse = 0.96 + 0.04 * sin(g.params.x * 2.2 + local.x * 1.7 + local.z * 1.1);
+    // Roughness slightly softens the emitter (diffuser lens vs clear bulb).
+    let diffuse_k = mix(1.0, 0.82, clamp(rough, 0.0, 1.0));
+    let peak = mix(1.62, 1.92, hd) * diffuse_k;
+    var e = tint * (lens * detail * glass * ribs * pulse * peak);
+    // Centre-weighted sheen in the same hue (depth, never a white core).
+    e += tint * lens * (0.08 + 0.06 * hd) * peak * smoothstep(0.45, 1.0, ndv_k);
+    return min(e, vec3<f32>(mix(2.0, 2.35, hd)));
 }
 
 @fragment
 fn fs_model(in: MOut) -> @location(0) vec4<f32> {
-    let vis = sun_shadow(in.world, normalize(in.normal));
+    let hd = hd_k();
+    let n_geo = normalize(in.normal);
+    let vis = sun_shadow(in.world, n_geo);
     let flags = in.mat.x;
     let metal_f = f32(in.mat.y) / 255.0;
     let rough_f = f32(in.mat.z) / 255.0;
@@ -1026,39 +1125,54 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
     let has_tex = (flags & 1u) != 0u;
     let has_detail = (flags & 2u) != 0u;
     let clearcoat = (flags & 4u) != 0u;
+    let is_wheel = xf.extra.a < 0.0;
+    let is_em = em_f > 0.01;
 
     let uv = in.uv;
     var base = in.color.rgb;
     if (has_tex) {
         base = textureSample(car_tex, car_samp, uv).rgb * in.color.rgb;
     }
-    // body paint override: recolour clearcoat panels by luminance, keep texture shading
-    if (clearcoat && xf.extra.a > 0.0) {
-        let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let paint_col = xf.extra.rgb * (0.16 + lum * 1.85);
-        base = mix(base, paint_col, clamp(xf.extra.a, 0.0, 1.0));
+    // Body paint override (linear albedo, keeps texture shading / livery chroma).
+    if (clearcoat && xf.extra.a > 0.0 && !is_em) {
+        let k = clamp(xf.extra.a, 0.0, 1.0);
+        let paint = xf.extra.rgb;
+        let lum = max(dot(base, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+        if (has_tex) {
+            // Neutral paint areas take the new colour; bright/dark texture
+            // shading and saturated livery decals stay intact.
+            let chroma = length(base - vec3<f32>(lum));
+            let paint_area = 1.0 - smoothstep(0.07, 0.26, chroma);
+            let shade = clamp(0.52 + lum * 1.05, 0.30, 1.25);
+            base = mix(base, paint * shade, paint_area * k);
+        } else {
+            // Flat stock paint panels: pure linear repaint, slightly toned to
+            // avoid over-bright diffuse on white/light paints.
+            base = mix(base, paint * 0.90, k);
+        }
     }
-    // wheel finish override (wheel slots carry negative strength): tint light rim pixels, keep dark tires
-    if (xf.extra.a < 0.0 && em_f < 0.01 && rough_f >= 0.35) {
+    // Wheel finish override: tint bright rim pixels, keep dark tyres.
+    if (is_wheel && xf.extra.a < 0.0 && !is_em && rough_f >= 0.35) {
         let k = clamp(-xf.extra.a, 0.0, 1.0);
         let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
         let is_rim = select(0.0, 1.0, lum > 0.035);
-        let rim_col = xf.extra.rgb * (0.22 + lum * 1.7);
+        let rim_col = xf.extra.rgb * clamp(lum * 1.15, 0.10, 1.10);
         base = mix(base, rim_col, k * is_rim);
     }
     var metal = metal_f;
-    var rough = clamp(rough_f, 0.09, 1.0);
+    var rough = clamp(rough_f, 0.045, 1.0);
     var n_ts = vec2<f32>(0.0);
+    var cavity = 1.0;
     if (has_detail) {
         let duv = vec2<f32>(uv.x * 0.5, uv.y);
         let d1 = textureSample(car_detail, car_samp, duv);
         let d2 = textureSample(car_detail, car_samp, duv + vec2<f32>(0.5, 0.0));
         n_ts = d1.rg * 2.0 - 1.0;
-        rough = clamp(rough * d1.b, 0.09, 1.0);
+        rough = clamp(rough * max(d1.b, 0.25), 0.045, 1.0);
         metal = clamp(metal * d2.r, 0.0, 1.0);
+        cavity = 0.84 + 0.18 * smoothstep(0.10, 0.92, d1.b);
     }
 
-    let n_geo = normalize(in.normal);
     var N = n_geo;
     if (has_detail) {
         // cotangent frame from screen-space derivatives (no tangent attribute in vcar)
@@ -1085,54 +1199,66 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
     let ndh = max(dot(N, h), 0.0);
     let vdh = max(dot(v, h), 0.0);
 
-    let sun_col = g.sun_col.rgb * 2.5 * (0.32 + 0.68 * sun_pow()) * vis;
-    let hemi_low = g.sky_hi.rgb * 1.15 + g.sky_hor.rgb * 0.10 + vec3<f32>(0.035, 0.03, 0.03);
-    let hemi_high = g.sky_lo.rgb * 0.45 + g.sky_hi.rgb * 0.85 + g.sky_hor.rgb * 0.14 + vec3<f32>(0.04, 0.06, 0.05);
-    let hemi = mix(hemi_low, hemi_high, N.y * 0.5 + 0.5);
+    let sun_col = g.sun_col.rgb * 2.2 * (0.32 + 0.68 * sun_pow()) * vis;
+    // Neutralised hemisphere keeps factory/paint colours faithful (no blue/pink cast).
+    let hemi = hemi_light_for(N);
+
+    // Analytic contact/ambient occlusion: ground proximity, underside and panel cavity.
+    var ao = cavity;
+    if (!is_wheel) {
+        ao *= mix(0.60, 1.0, smoothstep(0.02, 0.55, in.local.y));
+    }
+    ao *= mix(0.70, 1.0, clamp(N.y * 0.5 + 0.55, 0.0, 1.0));
+
     let f0 = mix(vec3<f32>(0.04), base, metal);
     let diffuse = base * (1.0 - metal);
 
     // direct sun (Lambert + GGX specular)
-    var col = diffuse * (hemi + sun_col * ndl * 0.42);
-    let a = max(rough * rough, 0.0025);
+    var col = diffuse * (hemi * mix(0.52, 1.0, vis) * ao + sun_col * ndl * 0.40 * mix(0.78, 1.0, ao));
+    let a = max(rough * rough, 0.002);
     let D = d_ggx(ndh, a);
     let G = g_schlick(ndv, ndl, rough);
     let F = f_schlick(vdh, f0);
-    let spec = F * D * G / (4.0 * ndv + 1e-3) * sun_col * ndl * 0.9;
-    col += min(spec, vec3<f32>(4.0));
+    let spec = F * D * G / (4.0 * ndv + 1e-3) * sun_col * ndl * mix(0.82, 0.92, hd);
+    col += min(spec, vec3<f32>(3.5));
 
-    // environment reflections (sharp when smooth, blurred toward ambient when rough)
+    // environment reflections (roughness-perturbed direction + ambient)
     let r = reflect(-v, N);
-    let env = env_sky(r);
+    let rough2 = clamp(rough * rough, 0.0, 1.0);
+    let r_env = normalize(mix(r, N, rough2 * 0.42));
+    let env = env_sky(r_env);
     let f_env = f_schlick(ndv, f0);
-    let amb_avg = g.sky_hi.rgb * 1.2 + g.sky_lo.rgb * 0.55 + vec3<f32>(0.03);
-    let env_rough = mix(env, amb_avg, clamp(rough * rough, 0.0, 1.0) * 0.75);
-    let env_occl = mix(1.0, 0.45, clamp(N.y * -0.5 + 0.5, 0.0, 1.0));
-    col += env_rough * f_env * env_occl * mix(1.25, 0.55, rough);
+    let amb_avg = g.sky_hi.rgb * 1.05 + g.sky_lo.rgb * 0.42 + g.sky_hor.rgb * 0.16 + vec3<f32>(0.02);
+    let env_rough = mix(env, amb_avg, rough2 * 0.72);
+    let env_occl = mix(1.0, 0.42, clamp(N.y * -0.5 + 0.5, 0.0, 1.0));
+    col += env_rough * f_env * env_occl * ao * mix(1.05, 0.48, rough);
 
-    // clearcoat paint layer
-    if (clearcoat) {
-        let coat_mask = (1.0 - metal) * smoothstep(0.0, 0.35, ndv);
+    // clearcoat paint layer (Fresnel-weighted, energy restrained)
+    if (clearcoat && !is_em) {
+        let coat = 1.0 - metal * 0.65;
         let f_cc = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-        col += env_sky(r) * f_cc * 1.15 * coat_mask;
-        col += sun_col * pow(ndh, 180.0) * 1.6 * coat_mask;
+        let env_cc = env_sky(normalize(mix(r, N, rough2 * 0.12)));
+        col += env_cc * f_cc * 0.62 * coat * ao;
+        let cc_pow = mix(150.0, 280.0, hd);
+        col += sun_col * pow(ndh, cc_pow) * mix(0.95, 1.25, hd) * coat * ndl * ao;
+        // clearcoat slightly attenuates the base layer at grazing angles
+        col *= 1.0 - 0.22 * f_cc * coat;
     }
 
-    // rim fill: sky light grazing the roof edges + back bounce
-    let rim = pow(1.0 - ndv, 3.0);
-    let nb = g.water_d.w;
-    let rim_fill = mix(g.sky_lo.rgb * 0.80 + g.sky_hi.rgb * 0.25 + vec3<f32>(0.10, 0.10, 0.12), g.sky_lo.rgb * 0.75 + g.neon_b.rgb * 0.35 + vec3<f32>(0.12, 0.10, 0.20), nb * 0.65);
-    col += rim_fill * rim * (0.25 + 0.5 * max(N.y, 0.0)) * 0.42;
+    // restrained neutral rim/bounce fill (no neon/rim wash on factory paint)
+    let rim = pow(1.0 - ndv, 3.5);
+    let rim_raw = mix(g.sky_hor.rgb, g.sky_hi.rgb, 0.5);
+    let rim_lum = dot(rim_raw, vec3<f32>(0.299, 0.587, 0.114));
+    let rim_fill = mix(rim_raw, vec3<f32>(rim_lum), 0.62);
+    col += rim_fill * rim * (0.09 + 0.20 * max(N.y, 0.0)) * ao;
     let back = max(dot(N, normalize(vec3<f32>(-l.x, 0.15, -l.z))), 0.0);
-    col += (mix(g.sun_col.rgb * 0.45, g.neon_a.rgb * 0.55, nb * 0.6) + g.sky_hor.rgb * 0.5) * back * rim * 0.24;
-
-    // thin bright edge where paint catches the sun from behind
-    col += sun_glow() * pow(max(dot(r, sun), 0.0), 8.0) * 0.30 * (0.4 + 0.6 * metal) * (0.35 + 0.65 * sun_pow());
+    col += (sun_glow() * 0.18 + rim_fill * 0.35) * back * rim * 0.10;
+    col += sun_glow() * pow(max(dot(r, sun), 0.0), 8.0) * 0.08 * (0.4 + 0.6 * metal) * (0.35 + 0.65 * sun_pow());
 
     // glassy / emissive materials baked per vertex
-    if (em_f > 0.01) {
+    if (is_em) {
         let e = clamp(em_f / 0.85, 0.0, 1.0);
-        let glow = base * 2.8 + vec3<f32>(0.22, 0.14, 0.06) * e * clamp(dot(base, vec3<f32>(1.0, 0.7, 0.4)), 0.0, 1.0);
+        let glow = car_emissive(base, in.local, dot(N, v), has_tex, rough_f, hd);
         col = mix(col, glow, e);
     }
 
@@ -1143,7 +1269,7 @@ fn fs_model(in: MOut) -> @location(0) vec4<f32> {
     let fog_col = mix(g.fog_color.rgb, sun_glow(), to_sun * 0.35);
     var outc = mix(col, fog_col, f);
     outc += g.tint.rgb * g.tint.a * 0.25;
-    outc += base * vec3<f32>(0.5, 0.58, 0.75) * g.neon_a.w * 0.35;
+    outc += base * vec3<f32>(0.5, 0.58, 0.75) * g.neon_a.w * 0.35 * (1.0 - select(0.0, 1.0, is_em));
     return vec4<f32>(outc, 1.0);
 }
 
@@ -1223,6 +1349,16 @@ fn fs_bright(in: POut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_blur(in: POut) -> @location(0) vec4<f32> {
     let d = pu.dir.xy;
+    let hd = clamp(g.extra_c.w, 0.0, 1.0);
+    if (hd > 0.5) {
+        // 9-tap gaussian (sigma ~ 2.2 texels): smoother, wider halo without ghosting.
+        var c = textureSample(post_tex0, post_samp, in.uv).rgb * 0.272;
+        c += (textureSample(post_tex0, post_samp, in.uv + d * 1.5).rgb + textureSample(post_tex0, post_samp, in.uv - d * 1.5).rgb) * 0.216;
+        c += (textureSample(post_tex0, post_samp, in.uv + d * 3.0).rgb + textureSample(post_tex0, post_samp, in.uv - d * 3.0).rgb) * 0.108;
+        c += (textureSample(post_tex0, post_samp, in.uv + d * 4.5).rgb + textureSample(post_tex0, post_samp, in.uv - d * 4.5).rgb) * 0.0338;
+        c += (textureSample(post_tex0, post_samp, in.uv + d * 6.0).rgb + textureSample(post_tex0, post_samp, in.uv - d * 6.0).rgb) * 0.0065;
+        return vec4<f32>(c, 1.0);
+    }
     var c = textureSample(post_tex0, post_samp, in.uv).rgb * 0.227027;
     c += (textureSample(post_tex0, post_samp, in.uv + d * 1.3846).rgb + textureSample(post_tex0, post_samp, in.uv - d * 1.3846).rgb) * 0.316216;
     c += (textureSample(post_tex0, post_samp, in.uv + d * 3.2308).rgb + textureSample(post_tex0, post_samp, in.uv - d * 3.2308).rgb) * 0.070270;
@@ -1239,6 +1375,7 @@ fn fs_post(in: POut) -> @location(0) vec4<f32> {
     let d = uv - vec2<f32>(0.5);
     let speed = clamp(pu.fx.x, 0.0, 1.2);
     let nitro = clamp(pu.fx.y, 0.0, 1.0);
+    let hd = clamp(pu.fx.z, 0.0, 1.0);
     // radial speed smear toward the edges (stronger on nitro)
     let edge = smoothstep(0.18, 0.72, length(d));
     let smear = (speed * speed * 0.014 + nitro * 0.020) * edge;
@@ -1256,7 +1393,7 @@ fn fs_post(in: POut) -> @location(0) vec4<f32> {
         col = vec3<f32>(cr, cg, cb);
     }
     let bloom = textureSample(post_tex1, post_samp, uv).rgb;
-    col += bloom * pu.dir.y * vec3<f32>(1.06, 0.98, 0.92);
+    col += bloom * pu.dir.y * mix(1.0, 1.12, hd) * vec3<f32>(1.06, 0.98, 0.92);
     // wide anamorphic glint from the brightest parts of the bloom buffer
     if (pu.sun.z > 0.001) {
         let bxs = 0.006 + 0.012 * nitro;
@@ -1283,9 +1420,9 @@ fn fs_post(in: POut) -> @location(0) vec4<f32> {
     // exposure + filmic curve
     col = aces(col * pu.fx.w);
     // gentle S-curve and restrained grade: natural saturation, neutral shadows, warm highlights
-    col = mix(col, col * col * (vec3<f32>(3.0) - 2.0 * col), 0.36);
+    col = mix(col, col * col * (vec3<f32>(3.0) - 2.0 * col), mix(0.36, 0.30, hd));
     let luma = dot(col, vec3<f32>(0.299, 0.587, 0.114));
-    col = mix(vec3<f32>(luma), col, 1.15);
+    col = mix(vec3<f32>(luma), col, mix(1.15, 1.10, hd));
     col += vec3<f32>(0.004, 0.006, 0.010) * (1.0 - smoothstep(0.0, 0.38, luma));
     col = mix(col, col * vec3<f32>(1.035, 1.0, 0.965), smoothstep(0.45, 0.95, luma));
     // vignette
@@ -1378,10 +1515,21 @@ fn fs_fxaa(in: POut) -> @location(0) vec4<f32> {
         let lB = fxaa_luma(rgbB);
         col = select(rgbB, rgbA, lB < lMin || lB > lMax);
     }
+    // HD: light unsharp mask on the resolved frame (rust-free crispness, no ringing)
+    let hd = clamp(g.extra_c.w, 0.0, 1.0);
+    if (hd > 0.5) {
+        let blur = (
+            textureSampleLevel(post_tex0, post_samp, uv + vec2<f32>(px.x, 0.0), 0.0).rgb
+            + textureSampleLevel(post_tex0, post_samp, uv - vec2<f32>(px.x, 0.0), 0.0).rgb
+            + textureSampleLevel(post_tex0, post_samp, uv + vec2<f32>(0.0, px.y), 0.0).rgb
+            + textureSampleLevel(post_tex0, post_samp, uv - vec2<f32>(0.0, px.y), 0.0).rgb
+        ) * 0.25;
+        col = max(col + (col - blur) * 0.16, vec3<f32>(0.0));
+    }
     // fine film grain + dither against 8-bit banding
     let t = g.params.x;
     let gr = hash21(uv * vec2<f32>(1733.0, 977.0) + fract(t) * 37.0) - 0.5;
-    col += gr * 0.006;
+    col += gr * mix(0.006, 0.0035, hd);
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0);
 }
 

@@ -691,21 +691,31 @@ fn look_of(th: &Theme) -> Look {
 fn palm(mesh: &mut Mesh, base: Vec3, height: f32, seed: u32, th: &Theme) {
     let ang = hash(seed) * TAU_2;
     let bend_dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+    let side_dir = Vec3::new(-ang.sin(), 0.0, ang.cos());
     let bend = 0.45 + hash(seed + 5) * 1.15;
+    let sway = (hash(seed + 9) - 0.5) * 0.6;
     let trunk = c3(mix3(th.rock, th.ground, 0.35), 1.15);
+    let trunk_dark = c3(mix3(th.rock, th.ground, 0.25), 0.95);
     let trunk_hi = c3(mix3(th.rock, th.ground_hi, 0.45), 1.25);
-    let leaf_dark = c3(mix3(th.prop, [0.02, 0.05, 0.02], 0.25), 0.95);
+    let leaf_dark = c3(mix3(th.prop, [0.02, 0.05, 0.02], 0.25), 0.92);
     let leaf = c3(mix3(th.prop, th.prop_hi, 0.45), 1.0);
     let leaf_hi = c3(mix3(th.prop, th.prop_hi, 0.75), 1.08);
-    // continuous bent trunk: indexed rings with radial normals
-    let rows = 4usize;
-    let sides = 5usize;
+    let leaf_spine = c3(mix3(th.prop, [0.02, 0.05, 0.02], 0.35), 0.86);
+    // continuous bent trunk with an S-drift, flared root and banded bark rings
+    let rows = 7usize;
+    let sides = 6usize;
+    let trunk_at = |t: f32| -> Vec3 {
+        base + Vec3::Y * (height * t)
+            + bend_dir * (bend * t * t) * 0.55
+            + side_dir * (sway * bend * (std::f32::consts::PI * t).sin())
+    };
     let tbase = mesh.verts.len() as u32;
     for r in 0..rows {
         let t = r as f32 / (rows - 1) as f32;
-        let c = base + Vec3::Y * (height * t) + bend_dir * (bend * t * t) * 0.55;
-        let rad = 0.27 - 0.13 * t;
-        let col = if r % 2 == 0 { trunk } else { trunk_hi };
+        let c = trunk_at(t);
+        let flare = 1.0 + 0.42 * (1.0 - t).powi(3);
+        let rad = (0.27 - 0.13 * t) * flare;
+        let col = if r % 3 == 0 { trunk_dark } else if r % 2 == 0 { trunk } else { trunk_hi };
         for s in 0..sides {
             let a = s as f32 / sides as f32 * TAU_2;
             let (sa, ca) = a.sin_cos();
@@ -722,45 +732,57 @@ fn palm(mesh: &mut Mesh, base: Vec3, height: f32, seed: u32, th: &Theme) {
             mesh.quad_i(a, b, c, d);
         }
     }
-    let top = base + Vec3::Y * height + bend_dir * bend * 0.55;
+    let top = trunk_at(1.0);
     let tip = mesh.vtx(top, Vec3::Y, trunk_hi, 0.0);
     let last = tbase + ((rows - 1) * sides) as u32;
     for s in 0..sides {
         mesh.tri_i(last + s as u32, last + ((s + 1) % sides) as u32, tip);
     }
-    // drooping fronds: 8 shared verts (spine + folded blade) per frond
-    let fronds = 12;
+    // two tiers of arching, folded fronds (upper short/upright, lower long/drooping).
+    // Each frond: 5 stations x (edge, spine, edge) = 15 verts, 4 quads = 16 tris.
+    let fronds = 17u32;
     for i in 0..fronds {
-        let a = i as f32 / fronds as f32 * TAU_2 + hash(seed + i as u32) * 0.42;
+        let upper = i < 9;
+        let a = i as f32 / fronds as f32 * TAU_2 + hash(seed + i) * 0.34 + if upper { 0.0 } else { 0.27 };
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let side = Vec3::new(-a.sin(), 0.0, a.cos());
-        let len = 2.15 + hash(seed * 3 + i as u32) * 1.0;
-        let droop = 1.05 + hash(seed + 7 + i as u32) * 0.65;
-        let p1 = top + dir * (len * 0.40) + Vec3::Y * (0.56 + hash(seed + i as u32) * 0.12);
-        let p2 = top + dir * (len * 0.78) - Vec3::Y * (droop * 0.25);
-        let p3 = top + dir * len - Vec3::Y * droop;
-        let wscale = 0.86 + hash(seed + 13 + i as u32) * 0.34;
-        let w0 = side * (0.34 * wscale);
-        let w1 = side * (0.27 * wscale);
+        let len = if upper {
+            1.7 + hash(seed * 3 + i) * 0.8
+        } else {
+            2.15 + hash(seed * 3 + i) * 1.0
+        };
+        let droop = if upper {
+            0.55 + hash(seed + 7 + i) * 0.45
+        } else {
+            1.05 + hash(seed + 7 + i) * 0.65
+        };
+        let arch = if upper { 0.85 } else { 0.72 };
+        let wmax = (0.40 + hash(seed + 13 + i) * 0.14) * if upper { 0.9 } else { 1.08 };
         let col = if i % 3 == 0 { leaf_hi } else if i % 3 == 1 { leaf } else { leaf_dark };
         let col_edge = mix4(mix4(col, c3(th.prop, 1.0), 0.45), [0.0, 0.0, 0.0, 1.0], 0.08);
-        let n0 = Vec3::new(dir.x * 0.30, 0.92, dir.z * 0.30);
-        let n1 = Vec3::new(dir.x * 0.45, 0.80, dir.z * 0.45);
+        let col_spine = mix4(col, leaf_spine, 0.45);
+        let n_top = (Vec3::Y + dir * 0.30).normalize();
+        let n_edge_r = (Vec3::Y + dir * 0.35 + side * 0.38).normalize();
+        let n_edge_l = (Vec3::Y + dir * 0.35 - side * 0.38).normalize();
         let fb = mesh.verts.len() as u32;
-        mesh.vtx(top, n0, col, FOLIAGE_KIND); // 0
-        mesh.vtx(p1 + w0, n1, col_edge, FOLIAGE_KIND); // 1
-        mesh.vtx(p1, n0, col, FOLIAGE_KIND); // 2
-        mesh.vtx(p1 - w0, n1, col_edge, FOLIAGE_KIND); // 3
-        mesh.vtx(p2 + w1, n1, col_edge, FOLIAGE_KIND); // 4
-        mesh.vtx(p2, n1, col, FOLIAGE_KIND); // 5
-        mesh.vtx(p2 - w1, n1, col_edge, FOLIAGE_KIND); // 6
-        mesh.vtx(p3, n1, col, FOLIAGE_KIND); // 7
-        mesh.tri_i(fb, fb + 1, fb + 2);
-        mesh.tri_i(fb, fb + 2, fb + 3);
-        mesh.quad_i(fb + 1, fb + 4, fb + 5, fb + 2);
-        mesh.quad_i(fb + 2, fb + 5, fb + 6, fb + 3);
-        mesh.tri_i(fb + 4, fb + 7, fb + 5);
-        mesh.tri_i(fb + 6, fb + 5, fb + 7);
+        for k in 0..5usize {
+            let t = k as f32 / 4.0;
+            let c = top + dir * (len * t)
+                + Vec3::Y * (arch * (std::f32::consts::PI * t * 0.8).sin() - droop * t * t);
+            let w = wmax * (std::f32::consts::PI * (0.10 + 0.90 * t)).sin();
+            let lift = 0.13 * (std::f32::consts::PI * t).sin();
+            let edge = side * w + Vec3::Y * lift;
+            let base_i = fb + (k * 3) as u32;
+            mesh.vtx(c + edge, n_edge_r, col_edge, FOLIAGE_KIND);
+            mesh.vtx(c - Vec3::Y * 0.025, n_top, if k == 4 { col } else { col_spine }, FOLIAGE_KIND);
+            mesh.vtx(c - edge, n_edge_l, col_edge, FOLIAGE_KIND);
+            let _ = base_i;
+        }
+        for k in 0..4u32 {
+            let s = fb + k * 3;
+            mesh.quad_i(s, s + 3, s + 4, s + 1);
+            mesh.quad_i(s + 1, s + 4, s + 5, s + 2);
+        }
     }
 }
 
@@ -893,6 +915,34 @@ fn hfwd(f: &virazh_sim::Frame) -> Vec3 {
     Vec3::new(f.tangent.x, 0.0, f.tangent.z).normalize_or_zero()
 }
 
+/// Oriented box in a horizontal frame (`r` = local +X, `fw` = local +Z) around origin `c`.
+/// Emits the four walls plus optionally the top face (no bottom).
+#[allow(clippy::too_many_arguments)]
+fn rbox(
+    m: &mut Mesh,
+    r: Vec3,
+    fw: Vec3,
+    c: Vec3,
+    x0: f32,
+    x1: f32,
+    y0: f32,
+    y1: f32,
+    z0: f32,
+    z1: f32,
+    col: [f32; 4],
+    kind: f32,
+    top: bool,
+) {
+    let p = |x: f32, y: f32, z: f32| c + r * x + Vec3::Y * y + fw * z;
+    m.quad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1), fw, col, kind, false);
+    m.quad(p(x1, y0, z0), p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0), -fw, col, kind, false);
+    m.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), r, col, kind, false);
+    m.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), -r, col, kind, false);
+    if top {
+        m.quad(p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0), Vec3::Y, col, kind, false);
+    }
+}
+
 /// Neon-lit tower with a procedural window facade. `d` = lateral track offset, `base_y` = ground height.
 fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, dep: f32, h: f32, col: [f32; 4], seed: u32, th: &Theme) {
     let r = hright(f);
@@ -901,60 +951,153 @@ fn building(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, de
     let c = p0 + r * d + Vec3::Y * base_y;
     let (hw, hd) = (w * 0.5, dep * 0.5);
     let p = |x: f32, y: f32, z: f32| c + r * x + Vec3::Y * y + fw * z;
-    m.quad_uv(
-        p(-hw, 0.0, hd), p(hw, 0.0, hd), p(hw, h, hd), p(-hw, h, hd),
-        fw, col, BUILDING_KIND,
-        [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]],
-    );
-    m.quad_uv(
-        p(hw, 0.0, -hd), p(-hw, 0.0, -hd), p(-hw, h, -hd), p(hw, h, -hd),
-        -fw, col, BUILDING_KIND,
-        [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]],
-    );
-    m.quad_uv(
-        p(hw, 0.0, hd), p(hw, 0.0, -hd), p(hw, h, -hd), p(hw, h, hd),
-        r, col, BUILDING_KIND,
-        [[0.0, 0.0], [dep, 0.0], [dep, h], [0.0, h]],
-    );
-    m.quad_uv(
-        p(-hw, 0.0, -hd), p(-hw, 0.0, hd), p(-hw, h, hd), p(-hw, h, -hd),
-        -r, col, BUILDING_KIND,
-        [[0.0, 0.0], [dep, 0.0], [dep, h], [0.0, h]],
-    );
-    // roof slab + parapet
-    let roof = [col[0] * 0.32, col[1] * 0.32, col[2] * 0.4, 1.0];
-    let top = base_y + h;
-    m.quad(
-        p(-hw, h, hd), p(hw, h, hd), p(hw, h, -hd), p(-hw, h, -hd),
-        Vec3::Y, roof, 0.0, false,
-    );
-    // neon accent line along the road-facing top edge
+    let hsh = |k: u32| hash(seed.wrapping_mul(37) ^ (k.wrapping_mul(29) + 3));
+    let roof = [col[0] * 0.32, col[1] * 0.32, col[2] * 0.40, 1.0];
+    let trim = [col[0] * 0.60 + 0.05, col[1] * 0.60 + 0.05, col[2] * 0.64 + 0.06, 1.0];
+    let dark = c3(mix3(th.rock, [0.10, 0.11, 0.14], 0.4), 0.85);
+    let metal = c3(mix3(th.building[1], th.rock, 0.55), 0.95);
+    let sgn = if d > 0.0 { -1.0f32 } else { 1.0f32 };
+    // stepped setback tiers: 1 podium for low sheds, 2-3 tiers for towers
+    let tiers: usize = if h >= 38.0 && hsh(1) > 0.30 {
+        3
+    } else if h >= 14.0 {
+        2
+    } else {
+        1
+    };
+    let mut y_lo = 0.0f32;
+    let mut half_w = hd;
+    let mut inset = 0.0f32;
+    let mut first_hi = h;
+    let (mut top_fr, mut top_hw) = (sgn * hw, hd);
+    let (mut tx0, mut tx1, mut tz0, mut tz1) = (-hw, hw, -hd, hd);
+    for ti in 0..tiers {
+        let last = ti + 1 == tiers;
+        let mut y_hi = if last {
+            h
+        } else if tiers == 2 {
+            h * (0.58 + 0.16 * hsh(5))
+        } else if ti == 0 {
+            h * (0.44 + 0.10 * hsh(5))
+        } else {
+            h * (0.76 + 0.10 * hsh(6))
+        };
+        y_hi = y_hi.max(y_lo + 2.0).min(h);
+        if ti > 0 {
+            let room = ((hw - inset) * 2.0).max(1.0);
+            inset += (hw * (0.14 + 0.16 * hsh(9 + ti as u32))).min(room * 0.28);
+            half_w *= 0.84 + 0.12 * hsh(13 + ti as u32);
+        } else {
+            first_hi = y_hi;
+        }
+        let fr = sgn * (hw - inset).max(2.0);
+        let fb = -sgn * hw;
+        let (x0, x1) = (fr.min(fb), fr.max(fb));
+        let (z0, z1) = (-half_w, half_w);
+        let dw = x1 - x0;
+        let sw = z1 - z0;
+        let shade = 0.94 + 0.04 * ti as f32;
+        let c_lo = [col[0] * shade, col[1] * shade, col[2] * shade, 1.0];
+        m.quad_uv(
+            p(x0, y_lo, z1), p(x1, y_lo, z1), p(x1, y_hi, z1), p(x0, y_hi, z1),
+            fw, c_lo, BUILDING_KIND,
+            [[0.0, y_lo], [sw, y_lo], [sw, y_hi], [0.0, y_hi]],
+        );
+        m.quad_uv(
+            p(x1, y_lo, z0), p(x0, y_lo, z0), p(x0, y_hi, z0), p(x1, y_hi, z0),
+            -fw, c_lo, BUILDING_KIND,
+            [[0.0, y_lo], [sw, y_lo], [sw, y_hi], [0.0, y_hi]],
+        );
+        m.quad_uv(
+            p(x1, y_lo, z1), p(x1, y_lo, z0), p(x1, y_hi, z0), p(x1, y_hi, z1),
+            r, c_lo, BUILDING_KIND,
+            [[0.0, y_lo], [dw, y_lo], [dw, y_hi], [0.0, y_hi]],
+        );
+        m.quad_uv(
+            p(x0, y_lo, z0), p(x0, y_lo, z1), p(x0, y_hi, z1), p(x0, y_hi, z0),
+            -r, c_lo, BUILDING_KIND,
+            [[0.0, y_lo], [dw, y_lo], [dw, y_hi], [0.0, y_hi]],
+        );
+        if !last {
+            // projecting cornice band between tiers (doubles as the terrace floor)
+            let band = 0.22;
+            rbox(m, r, fw, c, x0 - band, x1 + band, y_hi - 0.32, y_hi + 0.10, z0 - band, z1 + band, trim, 0.0, true);
+        } else {
+            // parapet rim + recessed roof slab
+            rbox(m, r, fw, c, x0 - 0.18, x1 + 0.18, h - 0.65, h + 0.30, z0 - 0.18, z1 + 0.18, trim, 0.0, false);
+            let (ix0, ix1) = (x0 + 0.20, x1 - 0.20);
+            let (iz0, iz1) = (z0 + 0.18, z1 - 0.18);
+            m.quad(
+                p(ix0, h + 0.12, iz1), p(ix1, h + 0.12, iz1), p(ix1, h + 0.12, iz0), p(ix0, h + 0.12, iz0),
+                Vec3::Y, roof, 0.0, false,
+            );
+            top_fr = fr;
+            top_hw = half_w;
+            tx0 = x0;
+            tx1 = x1;
+            tz0 = z0;
+            tz1 = z1;
+        }
+        y_lo = y_hi;
+    }
+    // vertical pilasters framing the podium's road-facing wall
+    {
+        let x = sgn * (hw + 0.045);
+        let (y0p, y1p) = (0.25f32, (first_hi - 0.45).max(1.0));
+        for sz in [-1.0f32, 1.0] {
+            let zc = sz * hd * 0.52;
+            let (za, zb) = if sgn > 0.0 { (zc + 0.24, zc - 0.24) } else { (zc - 0.24, zc + 0.24) };
+            m.quad(p(x, y0p, za), p(x, y0p, zb), p(x, y1p, zb), p(x, y1p, za), sgn * r, trim, 0.0, false);
+        }
+    }
+    // street-level ledge / balcony slab on some taller buildings
+    if h > 24.0 && hsh(47) > 0.35 {
+        let ly = h * (0.30 + 0.12 * hsh(49));
+        let (lx0, lx1) = if sgn > 0.0 { (hw - 0.15, hw + 0.55) } else { (-hw - 0.55, -hw + 0.15) };
+        rbox(m, r, fw, c, lx0, lx1, ly - 0.16, ly + 0.10, -hd * 0.86, hd * 0.86, trim, 0.0, true);
+    }
+    // rooftop mechanical units
+    let roof_y = h + 0.12;
+    let top_w = tx1 - tx0;
+    let top_d = tz1 - tz0;
+    let units: u32 = if h > 26.0 { 2 } else { 1 };
+    for u in 0..units {
+        let sx = (top_w * (0.18 + 0.16 * hsh(53 + u))).max(0.7);
+        let sz = (top_d * (0.16 + 0.14 * hsh(57 + u))).max(0.7);
+        let ux = tx0 + sx * 0.5 + (top_w - sx).max(0.0) * (0.15 + 0.7 * hsh(61 + u));
+        let uz = tz0 + sz * 0.5 + (top_d - sz).max(0.0) * (0.20 + 0.6 * hsh(67 + u));
+        let uh = 0.7 + 1.6 * hsh(71 + u) * (0.55 + h / 80.0);
+        let uc = if u == 0 { metal } else { dark };
+        rbox(m, r, fw, c, ux - sx * 0.5, ux + sx * 0.5, roof_y, roof_y + uh, uz - sz * 0.5, uz + sz * 0.5, uc, 0.0, true);
+    }
+    // antenna + beacon on tall towers
+    if h > 34.0 && hsh(37) > 0.25 {
+        let ax = tx0 + top_w * (0.30 + 0.4 * hsh(79));
+        let az = tz0 + top_d * (0.30 + 0.4 * hsh(83));
+        let ah = 2.6 + hash(seed + 11) * 3.4;
+        rbox(m, r, fw, c, ax - 0.09, ax + 0.09, roof_y, roof_y + ah, az - 0.09, az + 0.09, dark, 0.0, true);
+        let by = roof_y + ah + 0.18;
+        rbox(m, r, fw, c, ax - 0.18, ax + 0.18, by - 0.18, by + 0.18, az - 0.18, az + 0.18, rgba(1.0, 0.16, 0.2, 1.0), 1.0, true);
+    }
+    // neon accent line along the road-facing top edge + vertical corner strip
     let accents = [c3(th.neon_b, 1.0), c3(th.neon_a, 1.0), c3(mix3(th.sun_col, [1.0, 0.8, 0.4], 0.35), 1.05)];
     let acc = accents[(seed as usize) % accents.len()];
-    let sgn = if d > 0.0 { -1.0f32 } else { 1.0f32 };
-    let fx = sgn * (hw + 0.06);
-    let y0 = h - 1.15;
-    let y1 = h - 0.8;
-    m.quad_uv(
-        p(fx, y0, -hd + 0.4), p(fx, y0, hd - 0.4), p(fx, y1, hd - 0.4), p(fx, y1, -hd + 0.4),
-        sgn * r, acc, 1.0, [[0.0, 0.0], [dep, 0.0], [dep, 1.0], [0.0, 1.0]],
-    );
-    // vertical neon corner strip
-    let cz = hd - 0.25;
-    let cx = fx + sgn * 0.02;
-    m.quad_uv(
-        p(cx - 0.14 * sgn, 1.0, cz), p(cx + 0.14 * sgn, 1.0, cz),
-        p(cx + 0.14 * sgn, y1, cz), p(cx - 0.14 * sgn, y1, cz),
-        sgn * r, acc, 0.85,
-        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-    );
-    // antenna + beacon on tall towers
-    if h > 34.0 {
-        let ax = c.x - r.x * (hw * 0.3) - fw.x * (hd * 0.3);
-        let az = c.z - r.z * (hw * 0.3) - fw.z * (hd * 0.3);
-        let base_p = Vec3::new(ax, top, az);
-        m.box_at(base_p + Vec3::Y * 2.4, Vec3::new(0.08, 2.4, 0.08), c3(th.rock, 0.8), 0.0, false);
-        m.box_at(base_p + Vec3::Y * 4.95, Vec3::new(0.17, 0.17, 0.17), rgba(1.0, 0.16, 0.2, 1.0), 1.0, false);
+    let fx = top_fr + sgn * 0.06;
+    let y0n = h - 1.15;
+    let y1n = h - 0.8;
+    if top_hw > 0.8 {
+        m.quad_uv(
+            p(fx, y0n, -top_hw + 0.4), p(fx, y0n, top_hw - 0.4), p(fx, y1n, top_hw - 0.4), p(fx, y1n, -top_hw + 0.4),
+            sgn * r, acc, 1.0, [[0.0, 0.0], [top_hw * 2.0, 0.0], [top_hw * 2.0, 1.0], [0.0, 1.0]],
+        );
+        let cz = top_hw - 0.25;
+        let cx = fx + sgn * 0.02;
+        m.quad_uv(
+            p(cx - 0.14 * sgn, 1.0, cz), p(cx + 0.14 * sgn, 1.0, cz),
+            p(cx + 0.14 * sgn, y1n, cz), p(cx - 0.14 * sgn, y1n, cz),
+            sgn * r, acc, 0.85,
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        );
     }
 }
 
@@ -1038,20 +1181,64 @@ fn face_mat(center: Vec3, face: Vec3, scale: f32) -> Mat4 {
     Mat4::from_cols(x.extend(0.0), Vec3::Y.extend(0.0), z.extend(0.0), center.extend(1.0)) * Mat4::from_scale(Vec3::splat(scale))
 }
 
-/// Sculta prefab (tower / warehouse / cabin) scaled to target height `h`.
-fn building_prop(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, h: f32, col: [f32; 4], look: Look) -> bool {
+/// A8 environment model (native height `src_h` m) placed at `center`, rotated by `yaw`
+/// and uniformly scaled to `target_h`.
+fn a8_prop(m: &mut Mesh, name: &str, src_h: f32, center: Vec3, yaw: f32, target_h: f32) -> bool {
+    let s = target_h / src_h;
+    let mat = Mat4::from_translation(center) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::splat(s));
+    props::with_model(name, |p| m.append_prop(p, &mat, None)).is_some()
+}
+
+/// A8 skyscrapers used as skyline prefabs: (model, native height m, native width m).
+const A8_TOWERS: [(&str, f32, f32); 6] = [
+    ("a8_shinjuku", 278.509, 148.666),
+    ("a8_roppongi", 251.901, 119.52),
+    ("a8_goverment", 267.477, 134.21),
+    ("a8_cocoon", 392.519, 130.312),
+    ("a8_tokyotower", 648.435, 98.62),
+    ("a8_skytree", 661.76, 104.588),
+];
+
+/// Picks an A8 tower variant from `seed`, fitted to height `h` and lot width `w`.
+fn a8_tower_prop(m: &mut Mesh, center: Vec3, face: Vec3, h: f32, w: f32, seed: u32) -> bool {
+    let (name, src_h, src_w) = A8_TOWERS[(hash(seed.wrapping_mul(13).wrapping_add(7)) * 5.999) as usize];
+    let s = (h / src_h).min((w * 1.12) / src_w);
+    let yaw = face.x.atan2(face.z) + (hash(seed.wrapping_mul(7) + 3) - 0.5) * 0.7;
+    let mat = Mat4::from_translation(center) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::splat(s));
+    props::with_model(name, |p| m.append_prop(p, &mat, None)).is_some()
+}
+
+/// Prefab (A8 skyscraper / Sculta warehouse or cabin) scaled to target height `h`.
+/// Returns false when the procedural `building()` should be used instead.
+fn building_prop(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32, w: f32, h: f32, col: [f32; 4], look: Look, seed: u32) -> bool {
     let r = hright(f);
     let c = Vec3::new(f.pos.x, 0.0, f.pos.z) + r * d + Vec3::Y * base_y;
     let to_road = -r * d.signum();
     let tint = Some([col[0], col[1], col[2], 1.0]);
-    let (name, front_plus_z, scale) = match look {
-        Look::Harbor | Look::Storm => ("warehouse", true, (h / 11.2).clamp(0.55, 1.35)),
-        Look::Hills | Look::Forest => ("cabin", false, (h / 6.0).clamp(0.62, 1.15)),
-        _ => ("tower", false, (h / 61.0).clamp(0.34, 1.25)),
-    };
-    let face = if front_plus_z { to_road } else { -to_road };
-    let mat = face_mat(c, face, scale);
-    props::with_model(name, |p| m.append_prop(p, &mat, tint)).is_some()
+    match look {
+        Look::Harbor | Look::Storm => {
+            let mat = face_mat(c, to_road, (h / 11.2).clamp(0.55, 1.35));
+            props::with_model("warehouse", |p| m.append_prop(p, &mat, tint)).is_some()
+        }
+        Look::Hills | Look::Forest => {
+            let mat = face_mat(c, -to_road, (h / 6.0).clamp(0.62, 1.15));
+            props::with_model("cabin", |p| m.append_prop(p, &mat, tint)).is_some()
+        }
+        Look::Coast | Look::City => {
+            if h >= 22.0 && hash(seed * 5 + 1) > 0.25 {
+                if a8_tower_prop(m, c, to_road, h, w, seed) {
+                    return true;
+                }
+                if h >= 48.0 {
+                    // legacy Sculta tower only when A8 models are unavailable
+                    let mat = face_mat(c, -to_road, (h / 61.0).clamp(0.34, 1.25));
+                    return props::with_model("tower", |p| m.append_prop(p, &mat, tint)).is_some();
+                }
+            }
+            false
+        }
+        _ => false,
+    }
 }
 
 fn turbine_prop(m: &mut Mesh, base: Vec3, hub_h: f32, spin: f32) -> bool {
@@ -1074,54 +1261,76 @@ fn crane_prop(m: &mut Mesh, f: &virazh_sim::Frame, d: f32, base_y: f32) -> bool 
 fn pine(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme, snow: bool) {
     let bark = rgba(0.17, 0.11, 0.075, 1.0);
     let bark_hi = rgba(0.25, 0.17, 0.11, 1.0);
-    let trunk_h = h * 0.46;
-    tube(m, base, base + Vec3::Y * trunk_h, h * 0.028 + 0.06, h * 0.014 + 0.02, bark, bark_hi, 5, 0.0, 0.05);
-    let col_rim = c3(mix3(th.prop, th.prop_hi, 0.22), 1.0);
-    let col_apex = c3(mix3(th.prop, th.prop_hi, 0.72), 1.06);
-    let snow_rim = rgba(0.82, 0.88, 0.96, 1.0);
-    let snow_apex = rgba(0.94, 0.96, 1.0, 1.0);
-    // Indexed cone tiers: shared rim ring + apex (9 verts / tier, plus 9 for snow cap).
-    let tiers = 5usize;
+    let lean = Vec3::new((hash(seed + 2) - 0.5) * 0.10 * h, 0.0, (hash(seed + 3) - 0.5) * 0.10 * h);
+    let trunk_h = h * 0.52;
+    let mid = base + Vec3::Y * (trunk_h * 0.55) + lean * 0.35;
+    let top = base + Vec3::Y * trunk_h + lean;
+    tube(m, base, mid, h * 0.032 + 0.07, h * 0.022 + 0.045, bark, bark_hi, 6, 0.0, 0.05);
+    tube(m, mid, top, h * 0.022 + 0.045, h * 0.012 + 0.018, bark_hi, bark, 6, 0.0, 0.03);
+    let col_rim = c3(mix3(th.prop, th.prop_hi, 0.20), 1.0);
+    let col_mid = c3(mix3(th.prop, th.prop_hi, 0.48), 1.0);
+    let col_apex = c3(mix3(th.prop, th.prop_hi, 0.80), 1.06);
+    let snow_rim = rgba(0.80, 0.87, 0.96, 1.0);
+    let snow_hi = rgba(0.95, 0.97, 1.0, 1.0);
+    // 6 two-ring tiers: ragged drooping skirt + bright inner ring + apex,
+    // with a snow load cap on the upper half.
+    let tiers = 6usize;
     let sides = 8usize;
     for k in 0..tiers {
         let t = k as f32 / (tiers - 1) as f32;
-        let y0 = base.y + h * (0.17 + t * 0.60);
-        let tier_h = h * (0.31 - 0.12 * t);
-        let r = h * (0.285 - 0.19 * t) * (0.9 + hash(seed + k as u32) * 0.2);
+        let y0 = base.y + h * (0.14 + t * 0.66);
+        let tier_h = h * (0.25 - 0.10 * t);
+        let r = h * (0.30 - 0.205 * t) * (0.88 + hash(seed + k as u32) * 0.24);
         if r < 0.05 {
             continue;
         }
-        let c_rim = if k % 2 == 0 { col_rim } else { mix4(col_rim, col_apex, 0.25) };
-        let rim_c = [c_rim[0] * 0.86, c_rim[1] * 0.88, c_rim[2] * 0.86, 1.0];
-        let apex = Vec3::new(base.x, y0 + tier_h, base.z);
-        let rot = hash(seed + k as u32 * 3) * 0.6;
-        let ring = m.verts.len() as u32;
+        let cx = base.x + lean.x * t;
+        let cz = base.z + lean.z * t;
+        let rot = hash(seed + k as u32 * 3) * 0.7;
+        let rim_c = if k % 2 == 0 { col_rim } else { mix4(col_rim, col_mid, 0.4) };
+        let skirt = m.verts.len() as u32;
         for i in 0..sides {
             let a = i as f32 / sides as f32 * TAU_2 + rot;
             let (sa, ca) = a.sin_cos();
-            let j = 0.88 + 0.24 * hash(seed + k as u32 * 17 + i as u32);
-            let p = Vec3::new(base.x + ca * r * j, y0, base.z + sa * r * j);
+            let j = 0.84 + 0.30 * hash(seed + k as u32 * 17 + i as u32);
+            let droop = (0.05 + 0.10 * hash(seed + k as u32 * 23 + i as u32)) * tier_h;
+            let p = Vec3::new(cx + ca * r * j, y0 - droop, cz + sa * r * j);
             let n = Vec3::new(ca * tier_h, r, sa * tier_h);
             m.vtx(p, n, rim_c, FOLIAGE_KIND);
         }
+        let midr = r * 0.56;
+        let midy = y0 + tier_h * 0.46;
+        let ring2 = m.verts.len() as u32;
+        for i in 0..sides {
+            let a = (i as f32 + 0.5) / sides as f32 * TAU_2 + rot;
+            let (sa, ca) = a.sin_cos();
+            let j = 0.90 + 0.18 * hash(seed + k as u32 * 29 + i as u32);
+            let p = Vec3::new(cx + ca * midr * j, midy, cz + sa * midr * j);
+            let n = Vec3::new(ca * tier_h, midr, sa * tier_h);
+            m.vtx(p, n, if k % 3 == 0 { col_mid } else { col_rim }, FOLIAGE_KIND);
+        }
+        let apex = Vec3::new(cx, y0 + tier_h, cz);
         let ai = m.vtx(apex, Vec3::Y, col_apex, FOLIAGE_KIND);
         for i in 0..sides {
             let j = (i + 1) % sides;
-            m.tri_i(ring + i as u32, ring + j as u32, ai);
+            m.tri_i(skirt + i as u32, skirt + j as u32, ring2 + i as u32);
+            m.tri_i(ring2 + i as u32, skirt + j as u32, ring2 + j as u32);
+            m.tri_i(ring2 + i as u32, ring2 + j as u32, ai);
         }
         if snow {
-            let sr = r * 0.52;
-            let sy = y0 + tier_h * 0.48;
-            let sheight = tier_h * 0.52;
+            let sy = y0 + tier_h * 0.46;
+            let sr = r * 0.66;
+            let sh = tier_h * 0.58;
             let sring = m.verts.len() as u32;
             for i in 0..sides {
                 let a = i as f32 / sides as f32 * TAU_2 + rot;
                 let (sa, ca) = a.sin_cos();
-                let p = Vec3::new(base.x + ca * sr, sy, base.z + sa * sr);
-                let n = Vec3::new(ca * sheight, sr, sa * sheight);
+                let j = 0.88 + 0.20 * hash(seed + k as u32 * 41 + i as u32);
+                let p = Vec3::new(cx + ca * sr * j, sy, cz + sa * sr * j);
+                let n = Vec3::new(ca * sh, sr, sa * sh);
                 m.vtx(p, n, snow_rim, FOLIAGE_KIND);
             }
-            let sai = m.vtx(Vec3::new(base.x, sy + sheight, base.z), Vec3::Y, snow_apex, FOLIAGE_KIND);
+            let sai = m.vtx(Vec3::new(cx, y0 + tier_h + 0.03 * h, cz), Vec3::Y, snow_hi, FOLIAGE_KIND);
             for i in 0..sides {
                 let j = (i + 1) % sides;
                 m.tri_i(sring + i as u32, sring + j as u32, sai);
@@ -1133,34 +1342,83 @@ fn pine(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme, snow: bool) {
 fn tree(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme) {
     let bark = c3(mix3(th.rock, [0.20, 0.13, 0.08], 0.55), 0.95);
     let bark_hi = c3(mix3(th.ground, [0.24, 0.17, 0.10], 0.5), 1.0);
-    let trunk_top = base + Vec3::Y * (h * 0.50);
-    tube(m, base, trunk_top, h * 0.040 + 0.06, h * 0.020 + 0.02, bark, bark_hi, 7, 0.0, 0.06);
+    let spread = 0.90 + hash(seed + 29) * 0.24;
+    let trunk_h = h * (0.44 + hash(seed + 31) * 0.10);
+    let trunk_top = base + Vec3::Y * trunk_h;
+    tube(m, base, trunk_top, h * 0.040 + 0.06, h * 0.020 + 0.02, bark, bark_hi, 7, 0.0, 0.07);
     let col_lo = c3(mix3(th.prop, [0.015, 0.04, 0.015], 0.18), 0.95);
     let col_mid = c3(mix3(th.prop, th.prop_hi, 0.45), 1.0);
     let col_hi = c3(mix3(th.prop, th.prop_hi, 0.82), 1.08);
-    let r = h * (0.275 + hash(seed) * 0.05);
+    let r = h * (0.270 + hash(seed) * 0.06) * spread;
+    // two visible limbs reaching into the crown
+    let limb_c = mix4(bark, bark_hi, 0.55);
+    for k in 0..2u32 {
+        let a = hash(seed + k * 19 + 3) * TAU_2;
+        let dir = Vec3::new(a.cos(), 0.0, a.sin());
+        let from = base + Vec3::Y * (trunk_h * (0.70 + 0.18 * k as f32));
+        let to = from + dir * (r * (0.62 + 0.14 * hash(seed + k * 23 + 5))) + Vec3::Y * (h * (0.16 + 0.10 * k as f32));
+        tube(m, from, to, h * 0.017 + 0.025, h * 0.008 + 0.012, bark_hi, limb_c, 4, 0.0, 0.04);
+    }
     // central crown plus overlapping satellite lobes for a full, irregular silhouette
-    blob(m, base + Vec3::new(0.0, h * 0.63, 0.0), r, r * 0.84, r * 0.94, seed + 1, col_lo, col_hi, FOLIAGE_KIND, 0.22);
-    let lobes = 5u32;
+    blob(
+        m,
+        base + Vec3::new(0.0, h * (0.62 + hash(seed + 37) * 0.05), 0.0),
+        r * 1.02,
+        r * (0.78 + hash(seed + 41) * 0.16),
+        r * 0.95,
+        seed + 1,
+        col_lo,
+        col_hi,
+        FOLIAGE_KIND,
+        0.24,
+    );
+    let lobes = 6u32;
     for k in 0..lobes {
-        let a = k as f32 / lobes as f32 * TAU_2 + hash(seed + k * 7) * 0.8;
-        let rr = r * (0.54 + hash(seed + k * 11 + 3) * 0.20);
-        let dist = r * (0.50 + hash(seed + k * 13 + 5) * 0.24);
-        let cy = h * (0.47 + hash(seed + k * 17 + 9) * 0.31);
+        let a = k as f32 / lobes as f32 * TAU_2 + hash(seed + k * 7) * 0.9;
+        let rr = r * (0.46 + hash(seed + k * 11 + 3) * 0.24);
+        let dist = r * (0.50 + hash(seed + k * 13 + 5) * 0.30);
+        let cy = h * (0.40 + hash(seed + k * 17 + 9) * 0.40);
         let center = base + Vec3::new(a.cos() * dist, cy, a.sin() * dist);
         let cl = if k % 2 == 0 { col_mid } else { col_lo };
         let ch = if k % 2 == 0 { col_hi } else { col_mid };
-        blob(m, center, rr, rr * 0.82, rr * 0.9, seed + k * 5 + 7, cl, ch, FOLIAGE_KIND, 0.24);
+        blob(
+            m,
+            center,
+            rr,
+            rr * (0.76 + hash(seed + k * 3 + 1) * 0.22),
+            rr * (0.82 + hash(seed + k * 5 + 2) * 0.20),
+            seed + k * 5 + 7,
+            cl,
+            ch,
+            FOLIAGE_KIND,
+            0.26,
+        );
     }
 }
 
 fn bush(m: &mut Mesh, base: Vec3, s: f32, seed: u32, th: &Theme) {
     let col = c3(mix3(th.prop, th.prop_hi, 0.35), 1.0);
     let hi = c3(mix3(th.prop, th.prop_hi, 0.82), 1.06);
-    let c0 = base + Vec3::Y * (s * 0.50);
-    blob(m, c0, s * 0.72, s * 0.56, s * 0.68, seed + 1, col, hi, FOLIAGE_KIND, 0.26);
-    blob(m, base + Vec3::new(s * 0.56, s * 0.36, s * 0.24), s * 0.50, s * 0.42, s * 0.48, seed + 7, col, hi, FOLIAGE_KIND, 0.28);
-    blob(m, base + Vec3::new(-s * 0.48, s * 0.32, -s * 0.22), s * 0.46, s * 0.38, s * 0.44, seed + 13, col, hi, FOLIAGE_KIND, 0.28);
+    let c0 = base + Vec3::Y * (s * 0.52);
+    blob(m, c0, s * 0.74, s * 0.58, s * 0.70, seed + 1, col, hi, FOLIAGE_KIND, 0.28);
+    for k in 0..4u32 {
+        let a = k as f32 / 4.0 * TAU_2 + hash(seed + k * 7) * 0.9;
+        let dist = s * (0.42 + hash(seed + k * 11 + 2) * 0.22);
+        let rr = s * (0.36 + hash(seed + k * 13 + 4) * 0.16);
+        let cy = s * (0.26 + hash(seed + k * 17 + 6) * 0.28);
+        blob(
+            m,
+            base + Vec3::new(a.cos() * dist, cy, a.sin() * dist),
+            rr,
+            rr * 0.84,
+            rr * 0.90,
+            seed + 7 + k * 5,
+            col,
+            hi,
+            FOLIAGE_KIND,
+            0.30,
+        );
+    }
 }
 
 fn cactus(m: &mut Mesh, base: Vec3, h: f32, seed: u32, th: &Theme) {
@@ -1622,6 +1880,120 @@ fn pseudo_frame(p: Vec3) -> virazh_sim::Frame {
 }
 
 // ---------------------------------------------------------------------------
+// A8 environment landmarks and their cheap procedural fallbacks
+// ---------------------------------------------------------------------------
+
+fn tower_fallback(m: &mut Mesh, base: Vec3, h: f32, col: [f32; 4], seed: u32, th: &Theme) {
+    let w = h * 0.20 + 9.0;
+    let f = pseudo_frame(base);
+    building(m, &f, 0.0, base.y, w, w * 0.9, h, col, seed, th);
+}
+
+fn statue_fallback(m: &mut Mesh, base: Vec3, h: f32, th: &Theme, wide: bool, seed: u32) {
+    let stone = c3(mix3(th.rock_hi, th.ground_hi, 0.25), 1.0);
+    let stone_d = c3(mix3(th.rock, [0.30, 0.28, 0.24], 0.4), 1.0);
+    let gold = c3(mix3(th.sun_col, [0.95, 0.74, 0.30], 0.55), 1.0);
+    let sx = if wide { 0.34 } else { 0.26 };
+    m.box_at(base + Vec3::Y * (h * 0.08), Vec3::new(h * sx, h * 0.08, h * sx * 0.8), stone_d, 0.0, false);
+    let ped = base + Vec3::Y * (h * 0.16);
+    let top = ped + Vec3::Y * (h * 0.54);
+    tube(m, ped, top, h * 0.20, h * 0.13, stone, stone_d, 9, 0.0, 0.08);
+    blob(m, ped + Vec3::Y * (h * 0.46), h * 0.23, h * 0.19, h * 0.19, seed, stone, c3([1.0, 0.98, 0.9], 1.0), 0.0, 0.12);
+    blob(m, ped + Vec3::Y * (h * 0.68), h * 0.105, h * 0.125, h * 0.105, seed + 3, stone, gold, 0.0, 0.10);
+    cone(m, ped + Vec3::Y * (h * 0.78), h * 0.05, h * 0.10, gold, 6);
+}
+
+fn fountain_fallback(m: &mut Mesh, base: Vec3, h: f32, th: &Theme) {
+    let stone = c3(mix3([0.74, 0.70, 0.62], th.rock_hi, 0.25), 1.0);
+    let stone_d = c3(mix3([0.48, 0.45, 0.40], th.rock, 0.3), 1.0);
+    let water = c3([0.56, 0.80, 0.92], 1.0);
+    let w = c3([0.82, 0.92, 1.0], 1.0);
+    tube(m, base, base + Vec3::Y * (h * 0.16), h * 0.54, h * 0.49, stone_d, stone, 12, 0.0, 0.0);
+    tube(m, base + Vec3::Y * (h * 0.16), base + Vec3::Y * (h * 0.185), h * 0.47, h * 0.47, water, water, 12, 0.0, 0.0);
+    tube(m, base + Vec3::Y * (h * 0.18), base + Vec3::Y * (h * 0.46), h * 0.10, h * 0.07, stone, stone_d, 8, 0.0, 0.10);
+    tube(m, base + Vec3::Y * (h * 0.46), base + Vec3::Y * (h * 0.55), h * 0.28, h * 0.24, stone, stone_d, 10, 0.0, 0.0);
+    tube(m, base + Vec3::Y * (h * 0.55), base + Vec3::Y * (h * 0.92), h * 0.055, h * 0.015, water, w, 6, GLASS_KIND, 0.0);
+}
+
+fn subway_fallback(m: &mut Mesh, base: Vec3, to_road: Vec3, th: &Theme) {
+    let r = Vec3::Y.cross(to_road).normalize_or_zero();
+    let steel = c3(mix3(th.building[1], [0.35, 0.38, 0.42], 0.5), 0.95);
+    let dark = c3(th.rock, 0.7);
+    rbox(m, r, to_road, base, -1.6, 1.6, 0.0, 2.4, -2.6, 2.6, dark, 0.0, false);
+    rbox(m, r, to_road, base, -1.9, 1.9, 2.4, 2.75, -2.9, 2.9, steel, 0.0, true);
+    let glow = c3(mix3(th.accent, [1.0, 0.85, 0.5], 0.4), 1.0);
+    let p = |x: f32, y: f32, z: f32| base + r * x + Vec3::Y * y + to_road * z;
+    m.quad(p(-1.2, 2.6, 2.64), p(1.2, 2.6, 2.64), p(1.2, 3.25, 2.88), p(-1.2, 3.25, 2.88), to_road, glow, 1.0, false);
+}
+
+fn mailbox_fallback(m: &mut Mesh, base: Vec3, _th: &Theme) {
+    let red = c3([0.78, 0.08, 0.07], 1.0);
+    let dark = c3([0.10, 0.08, 0.08], 1.0);
+    m.box_at(base + Vec3::Y * 0.70, Vec3::new(0.28, 0.70, 0.28), red, 0.0, false);
+    m.box_at(base + Vec3::Y * 1.42, Vec3::new(0.33, 0.05, 0.33), dark, 0.0, false);
+    m.box_at(base + Vec3::Y * 1.52, Vec3::new(0.11, 0.09, 0.11), red, 0.0, false);
+}
+
+fn lifeguard_fallback(m: &mut Mesh, base: Vec3, to_road: Vec3, th: &Theme) {
+    let r = Vec3::Y.cross(to_road).normalize_or_zero();
+    let wood = c3(mix3(th.rock, [0.62, 0.48, 0.30], 0.6), 1.05);
+    let white = c3([0.88, 0.88, 0.84], 1.0);
+    let red = c3([0.82, 0.16, 0.12], 1.0);
+    rbox(m, r, to_road, base, -1.2, 1.2, 1.5, 1.8, -1.0, 1.0, wood, 0.0, true);
+    rbox(m, r, to_road, base, -0.85, 0.85, 1.8, 3.4, -0.75, 0.75, white, 0.0, true);
+    rbox(m, r, to_road, base, -1.1, 1.1, 3.4, 3.65, -1.0, 1.0, red, 0.0, true);
+}
+
+fn bamboo_fallback(m: &mut Mesh, base: Vec3, along: Vec3, th: &Theme) {
+    let bamboo = c3(mix3(th.prop_hi, [0.55, 0.52, 0.24], 0.45), 1.0);
+    let r = Vec3::Y.cross(along).normalize_or_zero();
+    for k in 0..4u32 {
+        let c = base + along * ((k as f32 - 1.5) * 1.15);
+        let p0 = c - along * 0.16 + r * 0.04;
+        let p1 = c + along * 0.16 + r * 0.04;
+        m.quad(p0, p1, p1 + Vec3::Y * 1.25, p0 + Vec3::Y * 1.25, r, bamboo, 0.0, false);
+        m.quad(p1, p0, p0 + Vec3::Y * 1.25, p1 + Vec3::Y * 1.25, -r, bamboo, 0.0, false);
+    }
+}
+
+fn china_statues(m: &mut Mesh, track: &Track, th: &Theme) {
+    if let Some(site) = pick_site(track, &[0.50, 0.72, 0.30, 0.88], &[40.0, 30.0, 48.0], 28.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let to_road = -site.f.right * site.side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, "a8_buddha", 165.339, base, yaw, 26.0) {
+            statue_fallback(m, base, 26.0, th, true, 3);
+        }
+    }
+    if let Some(site) = pick_site(track, &[0.78, 0.22, 0.58, 0.36], &[34.0, 42.0, 26.0], 22.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let to_road = -site.f.right * site.side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, "a8_bodhisattva", 48.675, base, yaw, 15.0) {
+            statue_fallback(m, base, 15.0, th, false, 9);
+        }
+    }
+}
+
+fn barcelona_props(m: &mut Mesh, track: &Track, th: &Theme) {
+    let half = track.half_width;
+    let look = look_of(&track.theme);
+    for (i, &frac) in [0.24f32, 0.56, 0.80].iter().enumerate() {
+        let s = track.length * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { 1.0 } else { -1.0 });
+        let extra = 7.2;
+        let Some(gy) = shelf_ground(look, &f, s, track.length, side, extra) else { continue };
+        let base = Vec3::new(f.pos.x, gy, f.pos.z) + f.right * (side * (half + extra));
+        let to_road = -f.right * side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, "a8_lifeguard", 8.822, base, yaw, 4.4) {
+            lifeguard_fallback(m, base, to_road, th);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Track landmarks (original A8 maps, ids 11..22)
 // ---------------------------------------------------------------------------
 
@@ -1876,6 +2248,13 @@ fn dubai_towers(m: &mut Mesh, track: &Track, th: &Theme) {
             building(m, &f2, 0.0, base.y, w, dep, h, col, k * 23 + 7, th);
         }
     }
+    // A8 fountain plaza
+    if let Some(site) = pick_site(track, &[0.52, 0.34, 0.78, 0.16], &[20.0, 28.0, 34.0], 16.0) {
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        if !a8_prop(m, "a8_fountain", 15.597, base, 0.0, 11.0) {
+            fountain_fallback(m, base, 11.0, th);
+        }
+    }
 }
 
 fn guiana_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
@@ -2082,6 +2461,33 @@ fn london_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
         let back = b + radial * 22.0;
         tube(m, cy, back, 0.8, 1.2, steel, steel, 6, 0.0, 0.0);
         m.box_at(b + radial * 16.0, Vec3::new(6.0, 0.5, 6.0), c3([0.66, 0.68, 0.7], 1.0), 0.0, false);
+    }
+    // A8 street furniture: pillar boxes and Victorian streetlights along the verge
+    for (i, &frac) in [0.16f32, 0.50, 0.88].iter().enumerate() {
+        let s = track.length * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, -1.0);
+        let extra = 3.0;
+        let Some(gy) = shelf_ground(Look::City, &f, s, track.length, side, extra) else { continue };
+        let base = Vec3::new(f.pos.x, gy, f.pos.z) + f.right * (side * (half + extra));
+        let to_road = -f.right * side;
+        let yaw = to_road.x.atan2(to_road.z) + 0.4 * (i as f32 - 1.0);
+        if !a8_prop(m, "a8_mailbox", 1.806, base, yaw, 1.55) {
+            mailbox_fallback(m, base, th);
+        }
+    }
+    for (i, &frac) in [0.22f32, 0.46, 0.70, 0.92].iter().enumerate() {
+        let s = track.length * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { 1.0 } else { -1.0 });
+        let extra = 3.2;
+        let Some(gy) = shelf_ground(Look::City, &f, s, track.length, side, extra) else { continue };
+        let base = Vec3::new(f.pos.x, gy, f.pos.z) + f.right * (side * (half + extra));
+        let to_road = -f.right * side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, "a8_streetlight", 7.101, base, yaw, 6.6) {
+            lamp(m, base, to_road, th);
+        }
     }
 }
 
@@ -2691,7 +3097,56 @@ fn tokyo_landmarks(m: &mut Mesh, track: &Track, th: &Theme) {
         };
         tokyo_torii(m, &f_face, side * (half + extra), gy - f.pos.y, 2.35, 6.4);
     }
-    let _ = th;
+    // A8 skyline landmarks: Skytree, Cocoon, Government, Roppongi Hills, Shinjuku Park Tower
+    let towers: [(&str, f32, f32, &[f32], &[f32], u32); 5] = [
+        ("a8_skytree", 661.76, 188.0, &[0.56, 0.38, 0.76, 0.20], &[56.0, 48.0, 52.0], 3),
+        ("a8_cocoon", 392.519, 126.0, &[0.30, 0.62, 0.88, 0.10], &[44.0, 50.0, 40.0], 7),
+        ("a8_goverment", 267.477, 102.0, &[0.48, 0.70, 0.16, 0.90], &[42.0, 50.0, 38.0], 11),
+        ("a8_roppongi", 251.901, 110.0, &[0.64, 0.34, 0.82, 0.06], &[40.0, 48.0, 36.0], 13),
+        ("a8_shinjuku", 278.509, 116.0, &[0.80, 0.24, 0.94, 0.14], &[48.0, 44.0, 46.0], 17),
+    ];
+    for (ti, &(name, src_h, target_h, fracs, extras, seed)) in towers.iter().enumerate() {
+        let Some(site) = pick_site(track, fracs, extras, 32.0) else { continue };
+        let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
+        let to_road = -site.f.right * site.side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, name, src_h, base, yaw, target_h) {
+            let col = c3(mix3(th.building[ti % 3], th.building[2], 0.25), 1.0);
+            tower_fallback(m, base, target_h * 0.70, col, seed, th);
+        }
+    }
+    // A8 subway entrances on the sidewalk
+    for (i, &frac) in [0.14f32, 0.50, 0.86].iter().enumerate() {
+        let i = i as u32;
+        let s = len * frac;
+        let f = track.frame(s);
+        let side = outer_side(&f, if i % 2 == 0 { -1.0 } else { 1.0 });
+        let extra = 3.4;
+        let Some(gy) = shelf_ground(Look::City, &f, s, len, side, extra) else { continue };
+        let base = Vec3::new(f.pos.x, gy, f.pos.z) + f.right * (side * (half + extra));
+        let to_road = -f.right * side;
+        let yaw = to_road.x.atan2(to_road.z);
+        if !a8_prop(m, "a8_subway", 5.963, base, yaw, 4.6) {
+            subway_fallback(m, base, to_road, th);
+        }
+    }
+    // A8 bamboo fences lining two garden stretches
+    for (g, &frac) in [0.27f32, 0.60].iter().enumerate() {
+        let s0 = len * frac;
+        let f0 = track.frame(s0);
+        let side = outer_side(&f0, if g == 0 { 1.0 } else { -1.0 });
+        for k in 0..3i32 {
+            let s = s0 + (k as f32 - 1.0) * 4.9;
+            let f = track.frame(s);
+            let extra = 4.6;
+            let Some(gy) = shelf_ground(Look::City, &f, s, len, side, extra) else { continue };
+            let base = Vec3::new(f.pos.x, gy, f.pos.z) + f.right * (side * (half + extra));
+            let yaw = f.tangent.x.atan2(f.tangent.z);
+            if !a8_prop(m, "a8_bamboo", 1.816, base, yaw, 1.25) {
+                bamboo_fallback(m, base, hfwd(&f), th);
+            }
+        }
+    }
 }
 
 fn grandstand(m: &mut Mesh, track: &Track, th: &Theme, look: Look) {
@@ -2841,8 +3296,12 @@ fn landmarks(m: &mut Mesh, track: &Track, th: &Theme, look: Look, len: f32) {
                 let base = Vec3::new(site.pos.x, site.ground, site.pos.z);
                 sagrada(m, base, th);
             }
+            barcelona_props(m, track, th);
         }
-        13 => great_wall(m, track, th),
+        13 => {
+            great_wall(m, track, th);
+            china_statues(m, track, th);
+        }
         14 => dubai_towers(m, track, th),
         15 => guiana_landmarks(m, track, th),
         16 => iceland_landmarks(m, track, th),
@@ -3410,7 +3869,7 @@ pub fn build_world(track: &Track) -> Mesh {
                 } else {
                     f.pos.y + 0.26
                 };
-                if !building_prop(&mut m, &f, d, base_y, h, col, look) {
+                if !building_prop(&mut m, &f, d, base_y, w, h, col, look, seed) {
                     building(&mut m, &f, d, base_y, w, dep, h, col, seed, th);
                 }
                 if matches!(look, Look::Coast | Look::City | Look::Harbor) && hash(i * 23 + 5 + idx) > 0.45 {
@@ -3433,7 +3892,7 @@ pub fn build_world(track: &Track) -> Mesh {
                         14.0 + hash(i * 41 + 8 + idx).powf(1.4) * 50.0
                     };
                     let col2 = palette[((hash(i * 47 + 2 + idx) * 5.99) as usize) % 6];
-                    if !building_prop(&mut m, &f2, d2, f2.pos.y + 0.26, h2, col2, look) {
+                    if !building_prop(&mut m, &f2, d2, f2.pos.y + 0.26, w2, h2, col2, look, seed + 5) {
                         building(&mut m, &f2, d2, f2.pos.y + 0.26, w2, dep2, h2, col2, seed + 5, th);
                     }
                 }

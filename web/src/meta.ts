@@ -55,7 +55,7 @@ export function weekKey(d = new Date()) {
 
 // ---------- settings ----------
 export type Quality = 'auto' | 'low' | 'med' | 'high';
-export type Settings = { quality: Quality; reduceShake: boolean; reduceFlash: boolean };
+export type Settings = { quality: Quality; reduceShake: boolean; reduceFlash: boolean; hd: boolean };
 const SETTINGS_KEY = 'virazh3d.settings';
 export function readSettings(): Settings {
   const s = readJson<Partial<Settings>>(SETTINGS_KEY, {});
@@ -63,6 +63,7 @@ export function readSettings(): Settings {
     quality: s.quality === 'low' || s.quality === 'med' || s.quality === 'high' ? s.quality : 'auto',
     reduceShake: !!s.reduceShake,
     reduceFlash: !!s.reduceFlash,
+    hd: !!s.hd,
   };
 }
 export function writeSettings(s: Settings) {

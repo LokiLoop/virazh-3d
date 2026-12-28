@@ -181,6 +181,11 @@ pub fn set_quality(q: u8) {
 }
 
 #[wasm_bindgen]
+pub fn set_hd(on: bool) {
+    with_game(|g| g.set_hd(on), ());
+}
+
+#[wasm_bindgen]
 pub fn set_ghost(flat: &[f32]) {
     with_game(|g| g.set_ghost(flat), ());
 }

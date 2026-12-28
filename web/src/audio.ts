@@ -63,12 +63,37 @@ const playerEl = <T extends HTMLElement = HTMLElement>(root: HTMLElement, role: 
 
 function setToggle(btn: HTMLButtonElement | null, playing: boolean, retry: boolean) {
   if (!btn) return;
-  setText(btn, playing ? '❚❚' : '▶');
   const label = playing ? 'Пауза' : retry ? 'Повторить загрузку' : 'Играть';
   btn.setAttribute('aria-label', label);
   btn.title = label;
   btn.setAttribute('aria-pressed', String(playing));
   btn.classList.toggle('playing', playing);
+}
+
+function syncMarquee(root: HTMLElement) {
+  const mq = root.querySelector<HTMLElement>('.pl-marquee');
+  const title = playerEl<HTMLElement>(root, 'title');
+  const dup = playerEl<HTMLElement>(root, 'title-dup');
+  if (!mq || !title) return;
+  const text = title.textContent ?? '';
+  if (dup && dup.textContent !== text) dup.textContent = text;
+  const was = mq.classList.contains('scrolling');
+  if (mq.dataset.title !== text) {
+    mq.dataset.title = text;
+    if (was) mq.classList.remove('scrolling');
+    mq.style.removeProperty('--pl-dur');
+  }
+  const visible = mq.clientWidth;
+  const textW = title.scrollWidth;
+  const over = visible > 0 && textW > visible + 1;
+  const now = mq.classList.contains('scrolling');
+  if (over !== now) mq.classList.toggle('scrolling', over);
+  if (over) {
+    const dur = `${Math.min(18, Math.max(6, (textW + 28) / 38)).toFixed(1)}s`;
+    if (mq.style.getPropertyValue('--pl-dur') !== dur) mq.style.setProperty('--pl-dur', dur);
+  } else {
+    mq.style.removeProperty('--pl-dur');
+  }
 }
 
 function syncPlayerUi() {
@@ -87,12 +112,17 @@ function syncPlayerUi() {
       ? 'Проверь соединение · нажми ▶'
       : '';
   const time = total ? `${fmtClock(cur)} / ${fmtClock(total)}` : has ? '0:00' : '—';
+  const progress = total ? Math.max(0, Math.min(1, cur / total)) : 0;
+  const stateGlyph = playing ? '❚❚' : trackFailed || (!has && manifestFailed) ? '↻' : '▶';
   for (const root of playerRoots()) {
     root.classList.toggle('muted', settings.muted);
-    for (const [role, text] of [['title', title], ['artist', artist], ['time', time]] as const) {
+    for (const [role, text] of [['title', title], ['title-dup', title], ['artist', artist], ['time', time], ['state', stateGlyph]] as const) {
       const node = playerEl(root, role);
       if (node) setText(node, text);
     }
+    const prog = playerEl<HTMLElement>(root, 'prog');
+    if (prog) prog.style.transform = `scaleX(${progress.toFixed(4)})`;
+    syncMarquee(root);
     const toggle = playerEl<HTMLButtonElement>(root, 'toggle');
     setToggle(toggle, playing, trackFailed || (!has && manifestFailed));
     if (toggle) toggle.disabled = !has && !manifestFailed;
@@ -576,3 +606,16 @@ window.addEventListener('keydown', (e) => {
   }
 });
 syncPlayerUi();
+const refreshMarquees = () => {
+  for (const root of playerRoots()) syncMarquee(root);
+};
+window.addEventListener('resize', refreshMarquees);
+window.addEventListener('orientationchange', refreshMarquees);
+if (typeof ResizeObserver !== 'undefined') {
+  const marqueeObserver = new ResizeObserver(refreshMarquees);
+  for (const root of playerRoots()) {
+    const tap = root.querySelector<HTMLElement>('.pl-tap');
+    if (tap) marqueeObserver.observe(tap);
+  }
+}
+if (document.fonts?.ready) void document.fonts.ready.then(refreshMarquees);

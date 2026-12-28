@@ -126,7 +126,7 @@ function maybeShowTutorial() {
   }
   el.hudTutorial.textContent = isTouch ? 'ТАП ТОРМОЗА В ПОВОРОТЕ — ДРИФТ' : 'ТОРМОЗ В ПОВОРОТЕ — ДРИФТ';
   const sub = document.createElement('span');
-  sub.textContent = isTouch ? 'ДЕРЖИ РУЛЬ И ЖМИ НИТРО НА ПРЯМОЙ' : 'ПРОБЕЛ — НИТРО ×3 НА 70%+';
+  sub.textContent = isTouch ? 'ДЕРЖИ РУЛЬ И СВАЙПНИ НИТРО НА ПРЯМОЙ' : 'ПРОБЕЛ — НИТРО ×3 НА 70%+';
   el.hudTutorial.append(sub);
   show(el.hudTutorial);
   tutorialT = window.setTimeout(() => hide(el.hudTutorial), 9500);

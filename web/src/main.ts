@@ -170,16 +170,43 @@ function applyResize() {
 }
 
 // ---------- quality / accessibility settings ----------
+// HD graphics lives in a separate Vite chunk and is imported only when the user opts in.
+let hdChunk: typeof import('./hd-graphics') | null = null;
+let hdRequest = 0;
+
+async function applyHdGraphics(want: boolean, baseQuality: number) {
+  const req = ++hdRequest;
+  if (!want) {
+    document.body.classList.remove('hd-graphics');
+    if (hdChunk) hdChunk.setHdGraphics(false);
+    wasmSetQuality(baseQuality);
+    return;
+  }
+  if (!hdChunk) {
+    try {
+      hdChunk = await import('./hd-graphics');
+    } catch (e) {
+      console.warn('hd graphics chunk:', e);
+      return;
+    }
+  }
+  if (req !== hdRequest) return;
+  document.body.classList.add('hd-graphics');
+  hdChunk.setHdGraphics(true);
+}
+
 function applySettings() {
   const s = readSettings();
   document.body.classList.toggle('reduce-shake', s.reduceShake);
   document.body.classList.toggle('reduce-flash', s.reduceFlash);
+  const baseQuality = resolveQuality(s).rust;
   try {
     wasmSetFx(s.reduceShake);
-    wasmSetQuality(resolveQuality(s).rust);
+    wasmSetQuality(baseQuality);
   } catch (e) {
     console.warn('settings wasm:', e);
   }
+  void applyHdGraphics(s.hd, baseQuality);
   applyResize();
   syncFxButtons();
 }
@@ -536,6 +563,7 @@ async function boot() {
     closeHub,
     metrics: () => metricsSummary(),
     options: () => readSettings(),
+    hd: () => ({ enabled: readSettings().hd, loaded: !!hdChunk, active: document.body.classList.contains('hd-graphics') }),
     setSetting: (patch: Partial<Settings>) => {
       writeSettings({ ...readSettings(), ...patch });
       applySettings();

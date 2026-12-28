@@ -12,7 +12,6 @@ let steerTouch = 0;
 let touchNitro = false;
 let touchBrake = false;
 const zonePointers = { left: new Set<number>(), right: new Set<number>() };
-const nitroPointers = new Set<number>();
 const brakePointers = new Set<number>();
 let lastSent = '';
 
@@ -216,13 +215,15 @@ export function clearInputs() {
   keys.left = keys.right = keys.nitro = keys.brake = false;
   zonePointers.left.clear();
   zonePointers.right.clear();
-  nitroPointers.clear();
   brakePointers.clear();
   steerTouch = 0;
   touchNitro = touchBrake = false;
+  window.clearTimeout(nitroPulseT);
+  nitroPulseT = 0;
+  resetNitroDrag();
+  el.btnNitro.classList.remove('down', 'firing');
   el.steerLeft.classList.remove('down');
   el.steerRight.classList.remove('down');
-  el.btnNitro.classList.remove('down');
   el.btnBrake.classList.remove('down');
   lastSent = '';
   wasmSetInput(0, false, false);
@@ -253,6 +254,88 @@ function bindZone(node: HTMLElement, set: Set<number>) {
   node.addEventListener('lostpointercapture', up);
 }
 
+// ---------- nitro button: swipe up (logical) or tap ----------
+const NITRO_SWIPE = 38; // logical px to arm
+const NITRO_TAP = 10;
+let nitroPointer: number | null = null;
+let nitroStartX = 0;
+let nitroStartY = 0;
+let nitroMoved = 0;
+let nitroProgress = 0;
+let nitroPulseT = 0;
+
+// In forced landscape the app is rotated 90deg clockwise; logical up = physical +X.
+function logicalDelta(px: number, py: number) {
+  return document.body.classList.contains('force-land') ? { dx: py, dy: -px } : { dx: px, dy: py };
+}
+
+function resetNitroDrag() {
+  nitroPointer = null;
+  nitroMoved = 0;
+  nitroProgress = 0;
+  el.btnNitro.classList.remove('dragging', 'armed');
+  el.btnNitro.style.transform = '';
+  el.btnNitro.style.setProperty('--nt-progress', '0');
+}
+
+function fireNitro() {
+  window.clearTimeout(nitroPulseT);
+  touchNitro = true;
+  el.btnNitro.classList.add('firing', 'down');
+  el.btnNitro.style.transform = '';
+  el.btnNitro.style.setProperty('--nt-progress', '0');
+  nitroPulseT = window.setTimeout(() => {
+    nitroPulseT = 0;
+    touchNitro = false;
+    el.btnNitro.classList.remove('firing', 'down');
+  }, 90);
+}
+
+function bindNitro(node: HTMLElement) {
+  node.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    if (nitroPointer !== null) return;
+    nitroPointer = e.pointerId;
+    try { node.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    nitroStartX = e.clientX;
+    nitroStartY = e.clientY;
+    nitroMoved = 0;
+    nitroProgress = 0;
+    node.classList.add('dragging');
+    node.classList.remove('armed');
+    node.style.transform = '';
+    node.style.setProperty('--nt-progress', '0');
+  });
+  node.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== nitroPointer) return;
+    const d = logicalDelta(e.clientX - nitroStartX, e.clientY - nitroStartY);
+    nitroMoved = Math.max(nitroMoved, Math.hypot(d.dx, d.dy));
+    const up = Math.max(0, -d.dy);
+    nitroProgress = Math.min(1, up / NITRO_SWIPE);
+    const lift = Math.min(up, 56);
+    const scale = 1 + 0.05 * nitroProgress;
+    node.style.transform = `translate3d(0, ${(-lift).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    node.style.setProperty('--nt-progress', nitroProgress.toFixed(3));
+    node.classList.toggle('armed', nitroProgress >= 1);
+  });
+  const finish = (e: PointerEvent, cancelled: boolean) => {
+    if (e.pointerId !== nitroPointer) return;
+    const fire = !cancelled && (nitroProgress >= 1 || nitroMoved < NITRO_TAP);
+    resetNitroDrag();
+    if (node.hasPointerCapture?.(e.pointerId)) {
+      try { node.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    if (fire) fireNitro();
+  };
+  node.addEventListener('pointerup', (e) => finish(e, false));
+  node.addEventListener('pointercancel', (e) => finish(e, true));
+  node.addEventListener('lostpointercapture', (e) => finish(e, true));
+  node.addEventListener('click', (e) => {
+    if (e.detail === 0) fireNitro();
+  });
+}
+
 function bindHold(node: HTMLElement, set: Set<number>, onChange: () => void) {
   node.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -272,10 +355,7 @@ function bindHold(node: HTMLElement, set: Set<number>, onChange: () => void) {
 export function initInput(h: { onEscape: () => void }) {
   bindZone(el.steerLeft, zonePointers.left);
   bindZone(el.steerRight, zonePointers.right);
-  bindHold(el.btnNitro, nitroPointers, () => {
-    touchNitro = nitroPointers.size > 0;
-    el.btnNitro.classList.toggle('down', touchNitro);
-  });
+  bindNitro(el.btnNitro);
   bindHold(el.btnBrake, brakePointers, () => {
     touchBrake = brakePointers.size > 0;
     el.btnBrake.classList.toggle('down', touchBrake);

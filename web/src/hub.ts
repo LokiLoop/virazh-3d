@@ -609,7 +609,7 @@ function renderSettings(body: HTMLElement) {
   }
   qRow.append(seg);
   qCard.append(qRow);
-  const addToggle = (label: string, key: 'reduceShake' | 'reduceFlash', data: string) => {
+  const addToggle = (label: string, key: 'reduceShake' | 'reduceFlash' | 'hd', data: string) => {
     const r = h('div', 'setting-row');
     r.append(h('span', '', label));
     const b = btn(readSettings()[key] ? 'ВКЛ' : 'ВЫКЛ', readSettings()[key] ? 'btn btn-primary' : 'btn btn-ghost', () => {
@@ -620,6 +620,7 @@ function renderSettings(body: HTMLElement) {
     r.append(b);
     qCard.append(r);
   };
+  addToggle('HD-ГРАФИКА', 'hd', 'hd');
   addToggle('МЕНЬШЕ ТРЯСКИ', 'reduceShake', 'reduceShake');
   addToggle('МЕНЬШЕ ВСПЫШЕК', 'reduceFlash', 'reduceFlash');
   qCard.append(
@@ -636,7 +637,7 @@ function renderSettings(body: HTMLElement) {
   body.append(qCard);
   const info = h('div', 'hub-card');
   info.append(h('h4', '', 'УПРАВЛЕНИЕ'));
-  info.append(h('p', '', isTouch ? 'Руль: держи левую или правую половину экрана. Дрифт: тап тормоза в повороте. Нитро: кнопка НИТРО. Акселерометр — в паузе.' : 'Руль: ← → / A D. Тормоз: Shift / ↓. Дрифт: нажми тормоз в повороте. Нитро: Space. P — фоторежим, Esc — пауза.'));
+  info.append(h('p', '', isTouch ? 'Руль: держи левую или правую половину экрана. Дрифт: тап тормоза в повороте. Нитро: свайп вверх по кнопке или тап. Акселерометр — в паузе.' : 'Руль: ← → / A D. Тормоз: Shift / ↓. Дрифт: нажми тормоз в повороте. Нитро: Space. P — фоторежим, Esc — пауза.'));
   info.append(h('p', '', 'Онбординг и подсказки:'));
   info.append(
     btn('ПОКАЗАТЬ ОБУЧЕНИЕ', 'btn btn-ghost', () => {

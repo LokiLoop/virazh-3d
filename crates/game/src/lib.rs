@@ -281,6 +281,10 @@ impl Game {
         self.renderer.set_quality(q);
     }
 
+    pub fn set_hd(&mut self, on: bool) {
+        self.renderer.set_hd(on);
+    }
+
     /// Ghost replay samples as a flat [t, s, d, heading] array; empty clears the ghost.
     pub fn set_ghost(&mut self, flat: &[f32]) {
         self.ghost.clear();
