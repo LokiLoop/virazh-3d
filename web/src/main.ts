@@ -53,6 +53,7 @@ import {
   selectedCarKey,
   syncBackButton,
   syncMenuUi,
+  tourStats,
   tryUpgrade,
 } from './menu';
 import { minimapInfo, syncMinimapSize } from './minimap';
@@ -261,6 +262,7 @@ async function boot() {
     upgrade: (axis: UpgradeKey) => tryUpgrade(axis),
     paints: () => readPaints(),
     applyPaints: () => applyStoredPaints(),
+    tour: () => tourStats(),
     tuning: () => {
       const m = getManifest();
       const sel = selectedCarKey();

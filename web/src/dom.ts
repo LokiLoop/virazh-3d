@@ -35,6 +35,7 @@ export const el = {
   wreck: $('#wreck'),
   minimap: $<HTMLCanvasElement>('#minimap'),
   finishPlace: $('#finish-place'),
+  finishStars: $('#finish-stars'),
   finishTime: $('#finish-time'),
   finishCoins: $('#finish-coins'),
   finishMiss: $('#finish-miss'),

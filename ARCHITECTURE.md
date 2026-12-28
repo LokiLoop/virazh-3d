@@ -90,21 +90,21 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 27 экспортов)
 | Модуль | Ответственность |
 | --- | --- |
 | `api.ts` | Типизированные обёртки 27 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…), включая `wasmSetTuning`/`wasmSetPaint`/`wasmSetShowroom`. |
-| `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
+| `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), `starsForPlace` (3/2/1/0), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
 | `dom.ts` | `$`, `canvas`, `el` (меню, гараж, карты, плеер, пауза), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
 | `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
 | `telegram.ts` | Интеграция Telegram WebApp: ранняя инициализация на верхнем уровне, `tg`, `inTelegram`, `syncView`/`syncBackButton`, `setupTelegram({applyResize,onBack,onDeactivate})`. |
 | `audio.ts` | WebAudio SFX/движок + плейлист на `HTMLAudioElement`: `audioBoot`, `flushAudio`, `uiCue`, `unlockAudio`, `playerToggle/Next/Prev/Seek`, `syncSoundUi`, `toggleSound/setMuted/setVolume`, `playerState`, `audioDebug`. |
 | `input.ts` | Клавиатура (←/→, A/D — руль; Shift/↓/S — тормоз и дрифт в повороте; Space — нитро ×3 стадии; Esc/P — пауза), тач-руление, кнопки `#btn-brake`/`#btn-nitro`; `computeInput`, `clearInputs`, `initInput`. |
 | `minimap.ts` | Загрузка формы трассы, отрисовка миникарты на canvas, размеры. |
-| `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, выбор, `prefetchBase`, вкладки и апгрейды, `applySelectedTuning`, `syncShowroom`, PR, `updateGarage`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
+| `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, выбор, `prefetchBase`, вкладки и апгрейды, `applySelectedTuning`, `syncShowroom`, PR, `updateGarage`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`, звёзды и `tourStats`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
 | `upgrades.ts` | Прокачка в духе A8: `UPGRADE_KEYS`, цены `upgradeCost`, книга `readBook`/`buyUpgrade` (`virazh3d.upgrades`), `tuningFor`/`tunedCar` → `CarTuning`, `tunedStats`, `performanceRating`. |
 | `paint.ts` | Кузовные краски: палитра `PAINTS`, книга `readPaints`/`paintOf`/`setPaint` (`virazh3d.paints`), перевод sRGB → linear для шейдера. |
 | `ui.ts` | Экраны и игровой поток: `setUi`, `startRace/toMenu/pauseRace/resumeRace`, `handleEscape`, `updateHud`, `handleEvent`, финиш и сплиты. |
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
 | `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
 
-`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, upgrades, upgrade, paints, applyPaints, tuning, player, playerToggle, playerNext, playerPrev, playerSeek`.
+`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, upgrades, upgrade, paints, applyPaints, tour, tuning, player, playerToggle, playerNext, playerPrev, playerSeek`.
 
 ## Проверка
 

@@ -26,6 +26,7 @@ import {
   saveCar,
   saveMap,
   spendCoins,
+  starsForPlace,
   writeGarage,
 } from './storage';
 import { setBackVisible } from './telegram';
@@ -62,6 +63,21 @@ const plural = (n: number, forms: [string, string, string]) => {
 const mapTitle = (m: MapInfo) => `${m.length} М · ${m.ramps.length} ${plural(m.ramps.length, ['ТРАМПЛИН', 'ТРАМПЛИНА', 'ТРАМПЛИНОВ'])}`;
 export const mapInfo = (id: number) => maps.find((m) => m.id === id) ?? null;
 
+const starStr = (n: number) => '★'.repeat(Math.max(0, Math.min(3, n))) + '☆'.repeat(Math.max(0, 3 - Math.max(0, Math.min(3, n))));
+
+/** World Tour progress across all maps: stars (max 3 per track) and podiums. */
+export function tourStats() {
+  let stars = 0;
+  let cleared = 0;
+  for (const m of maps) {
+    const b = readBest(m.id);
+    const s = b ? starsForPlace(b.place) : 0;
+    stars += s;
+    if (s > 0) cleared++;
+  }
+  return { stars, max: maps.length * 3, cleared, tracks: maps.length };
+}
+
 export function renderBest() {
   const b = readBest(currentMapId);
   if (!b) {
@@ -69,7 +85,7 @@ export function renderBest() {
     return;
   }
   el.menuBest.classList.remove('hidden');
-  el.menuBest.innerHTML = `<span>РЕКОРД <b>${fmtTime(b.time)}</b></span><span>МЕСТО <b>${b.place}</b></span><span>МОНЕТЫ <b>${readCoins()}</b></span>`;
+  el.menuBest.innerHTML = `<span>РЕКОРД <b>${fmtTime(b.time)}</b></span><span>МЕСТО <b>${b.place}</b><i class="best-stars" aria-label="Звёзды: ${starsForPlace(b.place)} из 3">${starStr(starsForPlace(b.place))}</i></span><span>МОНЕТЫ <b>${readCoins()}</b></span>`;
 }
 
 function renderRampMarks(m: MapInfo) {
@@ -95,7 +111,8 @@ function renderMapButton() {
 }
 
 function renderMaps() {
-  if (el.mapsKicker) setText(el.mapsKicker, `WORLD TOUR · ТРАССЫ ЦЕРЕРЫ · ${maps.length}`);
+  const ts = tourStats();
+  if (el.mapsKicker) setText(el.mapsKicker, `WORLD TOUR · ${maps.length} ТРАСС · ★ ${ts.stars}/${ts.max}`);
   el.mapsGrid.textContent = '';
   for (const m of maps) {
     const card = document.createElement('button');
@@ -108,9 +125,17 @@ function renderMaps() {
     card.classList.toggle('on', on);
     card.style.setProperty('--map', m.accent);
     const best = readBest(m.id);
+    const stars = best ? starsForPlace(best.place) : 0;
+    const top = document.createElement('span');
+    top.className = 'map-top';
     const idx = document.createElement('span');
     idx.className = 'map-idx';
     idx.textContent = String(m.id + 1).padStart(2, '0');
+    const st = document.createElement('span');
+    st.className = `map-stars${stars > 0 ? ' has' : ''}`;
+    st.textContent = starStr(stars);
+    st.setAttribute('aria-label', `Звёзды: ${stars} из 3`);
+    top.append(idx, st);
     const name = document.createElement('b');
     name.className = 'map-name';
     name.textContent = m.name;
@@ -124,7 +149,7 @@ function renderMaps() {
     const rec = document.createElement('em');
     rec.textContent = best ? `РЕКОРД ${fmtTime(best.time)}` : `${m.biome.toUpperCase()}`;
     foot.append(meta, rec);
-    card.append(idx, name, tag, foot);
+    card.append(top, name, tag, foot);
     card.addEventListener('click', () => selectMap(m.id));
     el.mapsGrid.append(card);
   }

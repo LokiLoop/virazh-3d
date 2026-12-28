@@ -14,7 +14,7 @@ import { clearInputs } from './input';
 import { closeGarage, closeMaps, getCurrentMapId, renderBest, syncBackButton, syncMenuUi } from './menu';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { state, type Ui } from './state';
-import { addCoins, readBest, writeBest } from './storage';
+import { addCoins, readBest, starsForPlace, writeBest } from './storage';
 
 export function setUi(next: Ui) {
   if (next !== 'menu' && state.mapsOpen) closeMaps(false);
@@ -285,6 +285,11 @@ function onFinish(hud: Hud) {
 
 function showFinish(data: { place: number; time: number; coins: number; miss: number }) {
   setText(el.finishPlace, String(data.place));
+  const stars = starsForPlace(data.place);
+  if (el.finishStars) {
+    el.finishStars.innerHTML = [0, 1, 2].map((i) => `<i${i < stars ? ' class="on"' : ''}>★</i>`).join('');
+    el.finishStars.setAttribute('aria-label', `Звёзды за заезд: ${stars} из 3`);
+  }
   setText(el.finishTime, fmtTime(data.time));
   setText(el.finishCoins, String(data.coins));
   setText(el.finishMiss, String(data.miss));

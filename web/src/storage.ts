@@ -16,6 +16,11 @@ export function readBest(mapId: number): Best | null {
   }
 }
 
+/** World Tour stars for a finishing place: 1st = 3, 2nd = 2, 3rd = 1, 4th = 0. */
+export function starsForPlace(place: number): number {
+  return place >= 1 && place <= 3 ? 4 - place : 0;
+}
+
 export function writeBest(mapId: number, best: Best) {
   try {
     localStorage.setItem(bestKey(mapId), JSON.stringify(best));
