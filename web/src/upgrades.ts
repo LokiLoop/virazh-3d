@@ -90,9 +90,9 @@ export function tunedCar(car: CarInfo, key: number): Tuning {
   return tuningFor(car.stats, levelsOf(readBook(), key));
 }
 
-/** Effective stats for garage bars and PR: base 1..5 plus 0.4 per upgrade level. */
+/** Effective stats for garage bars and PR: base 1..5 plus 0.4 per upgrade level (uncapped so PR keeps rising). */
 export function tunedStats(stats: CarStats, levels: UpgradeLevels): CarStats & { brake: number } {
-  const eff = (stat: number, axis: UpgradeKey) => Math.max(1, Math.min(5, stat + 0.4 * levelOf(levels, axis)));
+  const eff = (stat: number, axis: UpgradeKey) => Math.max(1, stat + 0.4 * levelOf(levels, axis));
   return {
     speed: eff(stats.speed, 'speed'),
     accel: eff(stats.accel, 'accel'),

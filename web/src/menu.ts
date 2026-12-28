@@ -286,8 +286,8 @@ function renderSelectedCar() {
   if (el.menuCarStats.dataset.for !== sig) {
     el.menuCarStats.dataset.for = sig;
     el.menuCarStats.innerHTML = STAT_LABELS.map(([k, label]) => {
-      const v = Math.max(0, Math.min(5, tuned[k]));
-      return `<span class="cs-stat" title="${label}" aria-label="${label} ${v.toFixed(1)} из 5"><i style="width:${(v / 5) * 100}%"></i></span>`;
+      const v = Math.max(1, tuned[k]);
+      return `<span class="cs-stat" title="${label}" aria-label="${label} ${v.toFixed(1)}"><i style="width:${(Math.min(5, v) / 5) * 100}%"></i></span>`;
     }).join('');
   }
 }
@@ -617,9 +617,9 @@ function updateGarage() {
     if (el.garageStats.dataset.for !== statSig) {
       el.garageStats.dataset.for = statSig;
       el.garageStats.innerHTML = STAT_LABELS.map(([k, label]) => {
-        const v = Math.max(0, Math.min(5, tuned[k]));
-        const segs = Array.from({ length: 5 }, (_, i) => `<i${i < Math.round(v) ? ' class="on"' : ''}></i>`).join('');
-        return `<span class="stat" role="img" aria-label="${label} ${v.toFixed(1)} из 5"><small>${label}</small><span class="seg">${segs}</span><em>${v.toFixed(1)}</em></span>`;
+        const v = Math.max(1, tuned[k]);
+        const segs = Array.from({ length: 5 }, (_, i) => `<i${i < Math.min(5, Math.round(v)) ? ' class="on"' : ''}></i>`).join('');
+        return `<span class="stat" role="img" aria-label="${label} ${v.toFixed(1)}"><small>${label}</small><span class="seg">${segs}</span><em>${v.toFixed(1)}</em></span>`;
       }).join('');
     }
     renderUpgrades(sel);

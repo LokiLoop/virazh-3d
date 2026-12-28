@@ -265,11 +265,15 @@ function showSplit(t: number) {
   }, 2300);
 }
 
+const PLACE_BONUS = [0, 1000, 650, 350, 200];
+
 function onFinish(hud: Hud) {
+  const place = hud.finishPlace || hud.place || 1;
+  const coins = (hud.coins ?? 0) * 10 + (PLACE_BONUS[place] ?? 200) + (hud.nearMisses ?? 0) * 25;
   const data = {
-    place: hud.finishPlace || hud.place || 1,
+    place,
     time: hud.finishTime || hud.time || 0,
-    coins: hud.coins ?? 0,
+    coins,
     miss: hud.nearMisses ?? 0,
   };
   clearTimeout(finishT);
