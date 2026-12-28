@@ -83,6 +83,8 @@ export const el = {
   btnMapsClose: $('#btn-maps-close'),
   progressTrack: $('.progress-track'),
   btnSoundPause: $('#btn-sound-pause'),
+  tiltRow: $('#tilt-row'),
+  btnTilt: $<HTMLButtonElement>('#btn-tilt'),
   volMusic: $<HTMLInputElement>('#vol-music'),
   volSfx: $<HTMLInputElement>('#vol-sfx'),
   volMusicVal: $('#vol-music-val'),

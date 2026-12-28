@@ -90,12 +90,12 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 | Модуль | Ответственность |
 | --- | --- |
 | `api.ts` | Типизированные обёртки 28 WASM-экспортов и DTO (`Hud`, `GameEvent`, `MapInfo`, `MapShape`, `CarManifest`…), включая `wasmSetTuning`/`wasmSetPaint`/`wasmSetRim`/`wasmSetShowroom`. |
-| `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), `starsForPlace` (3/2/1/0), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки. |
+| `storage.ts` | `localStorage`: рекорды по картам (`virazh3d.best[.id]`), `starsForPlace` (3/2/1/0), монеты + `addCoins/spendCoins`, выбранная карта/машина, гараж `virazh3d.garage`, аудио-настройки, `readTilt`/`saveTilt` (`virazh3d.tilt`). |
 | `dom.ts` | `$`, `canvas`, `el` (меню, гараж, карты, плеер, пауза), `isTouch`, `fmtTime`, хелперы `setText/toggle/show/hide`. |
 | `state.ts` | Разделяемое состояние UI: `{ ui, mapsOpen, garageOpen }`. |
 | `telegram.ts` | Интеграция Telegram WebApp: ранняя инициализация на верхнем уровне, `tg`, `inTelegram`, `syncView`/`syncBackButton`, `setupTelegram({applyResize,onBack,onDeactivate})`. |
 | `audio.ts` | WebAudio SFX/движок + плейлист на `HTMLAudioElement`: `audioBoot`, `flushAudio`, `uiCue`, `unlockAudio`, `playerToggle/Next/Prev/Seek`, `syncSoundUi`, `toggleSound/setMuted/setVolume`, `playerState`, `audioDebug`. |
-| `input.ts` | Клавиатура (←/→, A/D — руль; Shift/↓/S — тормоз и дрифт в повороте; Space — нитро ×3 стадии; Esc/P — пауза), тач-руление, кнопки `#btn-brake`/`#btn-nitro`; `computeInput`, `clearInputs`, `initInput`. |
+| `input.ts` | Клавиатура (←/→, A/D — руль; Shift/↓/S — тормоз и дрифт в повороте; Space — нитро ×3 стадии; Esc/P — пауза), тач-руление, кнопки `#btn-brake`/`#btn-nitro`, акселерометр (`#btn-tilt` в паузе): боковая проекция гравитации `cosβ·sinγ·cosθ − sinβ·sinθ` по логической оси «вправо» (учёт `screen.orientation.angle`, `window.orientation`, CSS `force-land`), мёртвая зона 0.055, полный ход 0.42, сглаживание 0.25/событие, автокалибровка нейтрали при старте/возобновлении/смене ориентации, `DeviceOrientationEvent.requestPermission()` по жесту (старт/возобновление/переключатель), ручные клавиши/тач перекрывают наклон; `computeInput`, `clearInputs`, `initInput`, `prepareTilt`, `toggleTilt`, `tiltState`. |
 | `minimap.ts` | Загрузка формы трассы, отрисовка миникарты на canvas, размеры. |
 | `menu.ts` | Хаб и оверлеи: `loadCars`, гараж (базы, модели, выбор, `prefetchBase`, вкладки и апгрейды, `applySelectedTuning`, `syncShowroom`, PR, `updateGarage`), `runCars`/`prefetchLineup`, карты (`initMaps/openMaps/closeMaps`, звёзды и `tourStats`), `renderBest`, `syncMenuUi`, `applyLineup`, BackButton. |
 | `upgrades.ts` | Прокачка в духе A8: `UPGRADE_KEYS`, цены `upgradeCost`, книга `readBook`/`buyUpgrade` (`virazh3d.upgrades`), `tuningFor`/`tunedCar` → `CarTuning`, `tunedStats`, `performanceRating`. |
@@ -105,7 +105,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 | `main.ts` | Загрузка (`boot`), `applyResize`, главный цикл, Telegram, `window.__virazh` (отладочный/тестовый API). |
 | `style.css` | Стили интерфейса, container queries для меню/гаража/карт, плеер, гараж, пауза, `prefers-reduced-motion`. |
 
-`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, upgrades, upgrade, paints, applyPaints, tour, tuning, player, playerToggle, playerNext, playerPrev, playerSeek`.
+`window.__virazh`: `ready, stats, hud, events, dbg, start, toMenu, pause, resume, setInput, frame, fastForward, best, splits, maps, map, minimap, selectMap, openMaps, closeMaps, rampMarks, tilt, layout, cars, selectedCar, carLoaded, info, audio, setSound, uiCue, plugins, settings` + `coins, grantCoins, openGarage, closeGarage, garage, buy, upgrades, upgrade, paints, applyPaints, tour, tuning, player, playerToggle, playerNext, playerPrev, playerSeek`.
 
 ## Проверка
 
@@ -118,7 +118,8 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
   - `hub-touch.mjs` — тач 640×360: тапы по гаражу/картам/плееру (автостарт, пауза/плей, next, seek), старт гонки с тач-кнопками (тормоз/нитро), пауза, меню;
   - `hub-perf.mjs` — запросы и КБ до `ready` и через 4.5 с (машины, соперники, аудио, музыка);
   - `finish-check.mjs`, `pause-btns.mjs`, `vol-check.mjs`, `mobile-check.mjs` — финиш, кнопки паузы, громкости, мобильный HUD;
-  - `manual-steer-check.mjs`, `collision-return-check.mjs`, `knock-off-check.mjs`, `dmg-layout.mjs` — ручной курс (без руля машина уходит с трассы, руль меняет heading), урон/авторемонт, снос ударом за обочину и возврат рулём, вёрстка HUD повреждений.
+  - `manual-steer-check.mjs`, `collision-return-check.mjs`, `knock-off-check.mjs`, `dmg-layout.mjs` — ручной курс (без руля машина уходит с трассы, руль меняет heading), урон/авторемонт, снос ударом за обочину и возврат рулём, вёрстка HUD повреждений;
+  - `tilt-check.mjs`, `tilt-check2.mjs` — акселерометр: вкл/выкл в паузе и сохранение `virazh3d.tilt`, знак наклона в ландшафте (`angle` 90/270) и `force-land`, калибровка на рестарте/возобновлении, приоритет клавиатуры, запрос разрешения (denied/granted), вёрстка паузы с новой строкой.
 
 ## Зависимости
 
@@ -130,7 +131,7 @@ web/src/*.ts  ──►  crates/wasm (wasm-bindgen, 28 экспортов)
 
 - Машины и музыка Asphalt 8 — demo-ассеты Gameloft: перед публичным релизом заменить на лицензионно чистые.
 - Соперники до догрузки используют шаблон-заглушку; при медленной сети это заметно первые секунды после старта.
-- Отдельной панели настроек в меню нет: mute в плеере и паузе, громкости — в паузе.
+- Отдельной панели настроек в меню нет: mute в плеере и паузе, громкости и акселерометр — в паузе.
 - Новые плагины помимо `AudioPlugin` (телеметрия/ачивки) — API готов, потребителей нет.
 - PWA/офлайн-режим и standalone-сборка вне Telegram.
 - `dist` ≈ 74 МБ: при публикации стоит вынести музыку/машины на CDN или включить более сильное сжатие.

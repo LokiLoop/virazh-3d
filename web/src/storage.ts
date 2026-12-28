@@ -77,6 +77,22 @@ export function saveCar(key: number) {
   }
 }
 
+export function readTilt(): boolean {
+  try {
+    return localStorage.getItem('virazh3d.tilt') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveTilt(on: boolean) {
+  try {
+    localStorage.setItem('virazh3d.tilt', on ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
 export function readAudioSettings(): AudioSettings {
   const out: AudioSettings = { music: true, sfx: true, muted: false, music_vol: 100, sfx_vol: 100 };
   const vol = (v: unknown, fallback: number) =>

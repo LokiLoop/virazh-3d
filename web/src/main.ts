@@ -32,7 +32,7 @@ import {
   uiCue,
 } from './audio';
 import { canvas, el, hide, show } from './dom';
-import { clearInputs, computeInput, initInput } from './input';
+import { clearInputs, computeInput, initInput, tiltState } from './input';
 import {
   applyMap,
   applyStoredPaints,
@@ -233,6 +233,7 @@ async function boot() {
     openMaps,
     closeMaps,
     rampMarks: () => [...el.progressTrack.querySelectorAll<HTMLElement>('.ramp-mark')].map((n) => n.style.left),
+    tilt: () => tiltState(),
     layout: () => ({
       forceLand: document.body.classList.contains('force-land'),
       landShort: document.body.classList.contains('land-short'),

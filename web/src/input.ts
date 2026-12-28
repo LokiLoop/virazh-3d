@@ -1,9 +1,11 @@
-// Input: keyboard (arrows/AD steer, Shift/Down brake, Space nitro) and multi-touch zones.
+// Input: keyboard (arrows/AD steer, Shift/Down brake, Space nitro), multi-touch zones
+// and accelerometer steering (tilt left/right in landscape).
 // Asphalt-style: hold brake while steering at speed to drift; nitro stacks up to 3 stages.
 
 import { wasmSetInput } from './api';
 import { el } from './dom';
 import { state } from './state';
+import { readTilt, saveTilt } from './storage';
 
 const keys = { left: false, right: false, nitro: false, brake: false };
 let steerTouch = 0;
@@ -14,9 +16,177 @@ const nitroPointers = new Set<number>();
 const brakePointers = new Set<number>();
 let lastSent = '';
 
+// ---------- tilt steering ----------
+// Lateral gravity component along the logical screen-right axis, calibrated against the
+// grip at race start/resume; manual keys/buttons override tilt while held.
+const DEG = Math.PI / 180;
+const TILT_DEADZONE = 0.055; // ~3 deg before steering starts
+const TILT_FULL = 0.42; // ~25 deg to full lock
+const TILT_SMOOTH = 0.25; // low-pass per orientation event
+
+type TiltPermission = 'unknown' | 'granted' | 'denied';
+type PermissionCtor = { requestPermission?: () => Promise<string> };
+
+const tiltSupported = 'DeviceOrientationEvent' in window;
+let tiltEnabled = tiltSupported && readTilt();
+let tiltListening = false;
+let tiltArmed = true;
+let tiltHasData = false;
+let tiltRaw = 0;
+let tiltZero = 0;
+let tiltSteer = 0;
+let tiltPermission: TiltPermission = 'unknown';
+let tiltPending = false;
+
+function logicalRightAngle(): number {
+  const so = screen.orientation as ScreenOrientation | undefined;
+  const legacy = (window as Window & { orientation?: number }).orientation;
+  let a = so?.angle ?? legacy ?? 0;
+  // CSS force-land rotates the viewport 90 deg clockwise in portrait clients.
+  if (document.body.classList.contains('force-land')) a -= 90;
+  return a * DEG;
+}
+
+function tiltFromEvent(e: DeviceOrientationEvent): number | null {
+  const b = e.beta;
+  const g = e.gamma;
+  if (b == null || g == null || !Number.isFinite(b) || !Number.isFinite(g)) return null;
+  const t = logicalRightAngle();
+  const br = b * DEG;
+  const gr = g * DEG;
+  // Gravity in device coords (cos b sin g, -sin b, -cos b cos g) dotted with screen-right (cos t, sin t, 0).
+  return Math.cos(br) * Math.sin(gr) * Math.cos(t) - Math.sin(br) * Math.sin(t);
+}
+
+function onOrientation(e: DeviceOrientationEvent) {
+  if (!tiltEnabled) return;
+  const raw = tiltFromEvent(e);
+  if (raw === null) return;
+  tiltHasData = true;
+  tiltRaw = raw;
+  if (tiltArmed) {
+    tiltZero = raw;
+    tiltArmed = false;
+  }
+  const x = raw - tiltZero;
+  const mag = Math.min(1, Math.max(0, (Math.abs(x) - TILT_DEADZONE) / (TILT_FULL - TILT_DEADZONE)));
+  const target = x < 0 ? -mag : mag;
+  tiltSteer += (target - tiltSteer) * TILT_SMOOTH;
+  if (Math.abs(tiltSteer) < 0.001) tiltSteer = 0;
+}
+
+function recenterTilt() {
+  tiltArmed = true;
+  tiltSteer = 0;
+}
+
+function attachTilt() {
+  if (tiltListening) return;
+  window.addEventListener('deviceorientation', onOrientation);
+  tiltListening = true;
+}
+
+function detachTilt() {
+  if (!tiltListening) return;
+  window.removeEventListener('deviceorientation', onOrientation);
+  tiltListening = false;
+}
+
+function updateTiltButton() {
+  el.tiltRow.classList.toggle('hidden', !tiltSupported);
+  el.btnTilt.classList.toggle('off', !tiltEnabled);
+  el.btnTilt.setAttribute('aria-pressed', String(tiltEnabled));
+  el.btnTilt.disabled = tiltPending;
+  el.btnTilt.textContent = tiltEnabled ? 'ВКЛ' : 'ВЫКЛ';
+  el.btnTilt.title = tiltPending
+    ? 'Запрос доступа к датчику…'
+    : tiltSupported
+      ? 'Управление наклоном телефона'
+      : 'Датчик недоступен';
+}
+
+function setTilt(on: boolean) {
+  tiltEnabled = on && tiltSupported;
+  saveTilt(tiltEnabled);
+  if (tiltEnabled) {
+    attachTilt();
+    recenterTilt();
+  } else {
+    detachTilt();
+    recenterTilt();
+    tiltHasData = false;
+    tiltRaw = 0;
+    tiltZero = 0;
+  }
+  updateTiltButton();
+}
+
+/** true granted, false denied, null = request failed (retry on a later gesture). */
+async function askTiltPermission(): Promise<boolean | null> {
+  if (!tiltSupported) return false;
+  const ctor = window.DeviceOrientationEvent as unknown as PermissionCtor;
+  if (typeof ctor.requestPermission !== 'function') {
+    tiltPermission = 'granted';
+    return true;
+  }
+  try {
+    const res = await ctor.requestPermission();
+    if (res === 'granted') {
+      tiltPermission = 'granted';
+      return true;
+    }
+    tiltPermission = 'denied';
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+export async function toggleTilt() {
+  if (tiltPending || !tiltSupported) return;
+  if (tiltEnabled) {
+    setTilt(false);
+    return;
+  }
+  tiltPending = true;
+  updateTiltButton();
+  const ok = await askTiltPermission();
+  tiltPending = false;
+  if (ok === true) setTilt(true);
+  else updateTiltButton();
+}
+
+/** Call from a user gesture entering/resuming a race: iOS asks for sensor permission here, neutral grip is recalibrated. */
+export async function prepareTilt() {
+  if (!tiltEnabled || !tiltSupported) return;
+  recenterTilt();
+  if (tiltPermission === 'granted') return;
+  if (tiltPermission === 'denied') {
+    setTilt(false);
+    return;
+  }
+  const ok = await askTiltPermission();
+  if (ok === true) recenterTilt();
+  else if (ok === false) setTilt(false);
+}
+
+export function tiltState() {
+  return {
+    supported: tiltSupported,
+    enabled: tiltEnabled,
+    pending: tiltPending,
+    permission: tiltPermission,
+    raw: tiltRaw,
+    zero: tiltZero,
+    steer: tiltSteer,
+  };
+}
+
+// ---------- input merge ----------
 export function computeInput() {
   let steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   steer += steerTouch;
+  if (steer === 0 && tiltEnabled) steer = tiltSteer;
   steer = Math.max(-1, Math.min(1, steer));
   const nitro = keys.nitro || touchNitro;
   const brake = keys.brake || touchBrake;
@@ -96,6 +266,17 @@ export function initInput(h: { onEscape: () => void }) {
     touchBrake = brakePointers.size > 0;
     el.btnBrake.classList.toggle('down', touchBrake);
   });
+
+  el.btnTilt.addEventListener('click', () => {
+    void toggleTilt();
+  });
+  const onOrientationChange = () => {
+    if (tiltEnabled) recenterTilt();
+  };
+  window.addEventListener('orientationchange', onOrientationChange);
+  screen.orientation?.addEventListener('change', onOrientationChange);
+  if (tiltEnabled) attachTilt();
+  updateTiltButton();
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {

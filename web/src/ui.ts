@@ -10,7 +10,7 @@ import {
 } from './api';
 import { uiCue } from './audio';
 import { $, el, fmtTime, hide, isTouch, setText, show, toggle } from './dom';
-import { clearInputs } from './input';
+import { clearInputs, prepareTilt } from './input';
 import { closeGarage, closeMaps, getCurrentMapId, renderBest, syncBackButton, syncMenuUi } from './menu';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { state, type Ui } from './state';
@@ -96,6 +96,7 @@ export function startRace() {
   el.flash.className = '';
   el.finishRecord.classList.add('hidden');
   uiCue('confirm');
+  void prepareTilt();
   setUi('race');
   wasmStartRace();
 }
@@ -119,6 +120,7 @@ export function pauseRace() {
 export function resumeRace() {
   if (state.ui !== 'paused') return;
   wasmResume();
+  void prepareTilt();
   uiCue('play');
   setUi('race');
 }
