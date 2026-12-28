@@ -6,3 +6,4 @@ web/src/wasm
 *.pyc
 .DS_Store
 assets/cars-src
+assets/blender-cars

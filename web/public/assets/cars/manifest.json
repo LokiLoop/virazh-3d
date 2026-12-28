@@ -20,17 +20,17 @@
      },
      "blurb": "Омологационный GT3 из Solstice: карбон, антикрыло, секвентал.",
      "model": "kestrel/gt3.vcar",
-     "tex": "kestrel/gt3.webp",
+     "tex": "white.webp",
      "detail": null,
-     "tris": 89987,
+     "tris": 18198,
      "size": [
-      4.69,
+      4.84,
       1.33,
-      2.11
+      2.26
      ],
-     "source": "https://github.com/SamG-Coder/solstice-racing",
-     "author": "SamG-Coder",
-     "license": "MIT"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "gt3s",
@@ -46,17 +46,17 @@
      },
      "blurb": "Эво-версия GT3: полночный синий, циан и полный пакет нитро.",
      "model": "kestrel/gt3s.vcar",
-     "tex": "kestrel/gt3.webp",
+     "tex": "white.webp",
      "detail": null,
-     "tris": 89987,
+     "tris": 18198,
      "size": [
-      4.69,
+      4.84,
       1.33,
-      2.11
+      2.26
      ],
-     "source": "https://github.com/SamG-Coder/solstice-racing",
-     "author": "SamG-Coder",
-     "license": "MIT"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     }
    ]
   },
@@ -80,17 +80,17 @@
      },
      "blurb": "Гибридный флагман из Маранелло: 963 л.с. и активная аэродинамика.",
      "model": "lemans/laferrari.vcar",
-     "tex": "lemans/laferrari.webp",
-     "detail": "lemans/laferrari_d.webp",
-     "tris": 18826,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17488,
      "size": [
-      4.71,
-      1.14,
-      2.11
+      4.85,
+      1.17,
+      2.28
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "fxx",
@@ -106,17 +106,17 @@
      },
      "blurb": "Трековый прототип на базе Enzo: только для избранных.",
      "model": "lemans/fxx.vcar",
-     "tex": "lemans/fxx.webp",
-     "detail": "lemans/fxx_d.webp",
-     "tris": 13748,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 18114,
      "size": [
-      4.82,
-      1.2,
-      2.05
+      4.87,
+      1.15,
+      2.31
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "mc12",
@@ -132,17 +132,17 @@
      },
      "blurb": "Длиннохвостый GT1-чемпион из Модены.",
      "model": "lemans/mc12.vcar",
-     "tex": "lemans/mc12.webp",
-     "detail": "lemans/mc12_d.webp",
-     "tris": 16252,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17882,
      "size": [
       5.29,
-      1.19,
-      2.26
+      1.17,
+      2.31
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "gt",
@@ -158,17 +158,17 @@
      },
      "blurb": "Американский суперкар, рождённый в Ле-Мане.",
      "model": "lemans/gt.vcar",
-     "tex": "lemans/gt.webp",
-     "detail": "lemans/gt_d.webp",
-     "tris": 16283,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17488,
      "size": [
-      4.69,
-      1.14,
-      2.09
+      4.91,
+      1.15,
+      2.26
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "p1",
@@ -184,17 +184,17 @@
      },
      "blurb": "Гибридный гиперкар с настраиваемой аэродинамикой.",
      "model": "lemans/p1.vcar",
-     "tex": "lemans/p1.webp",
-     "detail": "lemans/p1_d.webp",
-     "tris": 15457,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17512,
      "size": [
-      4.54,
-      1.2,
-      2.17
+      4.75,
+      1.23,
+      2.3
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "one",
@@ -210,17 +210,17 @@
      },
      "blurb": "Мегаватт мощности и ровно одна лошадиная сила на килограмм.",
      "model": "lemans/one.vcar",
-     "tex": "lemans/one.webp",
-     "detail": "lemans/one_d.webp",
-     "tris": 14170,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 18042,
      "size": [
-      4.4,
-      1.17,
-      2.28
+      4.8,
+      1.2,
+      2.33
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     }
    ]
   },
@@ -244,17 +244,17 @@
      },
      "blurb": "Крылатый бык к юбилею марки — всего 12 экземпляров.",
      "model": "hyper/veneno.vcar",
-     "tex": "hyper/veneno.webp",
-     "detail": "hyper/veneno_d.webp",
-     "tris": 16806,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 18114,
      "size": [
-      5.02,
-      1.15,
-      2.24
+      5.17,
+      1.16,
+      2.35
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "huayra",
@@ -270,17 +270,17 @@
      },
      "blurb": "Аэродинамика из углерода и твидовый салон.",
      "model": "hyper/huayra.vcar",
-     "tex": "hyper/huayra.webp",
-     "detail": "hyper/huayra_d.webp",
-     "tris": 16156,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17488,
      "size": [
-      4.56,
-      1.15,
-      2.22
+      4.75,
+      1.17,
+      2.31
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "veyron",
@@ -296,17 +296,17 @@
      },
      "blurb": "16 цилиндров, четыре турбины и 407 км/ч.",
      "model": "hyper/veyron.vcar",
-     "tex": "hyper/veyron.webp",
-     "detail": "hyper/veyron_d.webp",
-     "tris": 16532,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17696,
      "size": [
-      4.5,
-      1.19,
-      2.09
+      4.67,
+      1.2,
+      2.28
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "tuatara",
@@ -322,17 +322,17 @@
      },
      "blurb": "Обтекаемый гиперкар с рекордной аэродинамикой.",
      "model": "hyper/tuatara.vcar",
-     "tex": "hyper/tuatara.webp",
-     "detail": "hyper/tuatara_d.webp",
-     "tris": 17965,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17488,
      "size": [
-      4.44,
-      1.07,
-      2.03
+      4.65,
+      1.13,
+      2.26
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "lykan",
@@ -348,17 +348,17 @@
      },
      "blurb": "Арабский гиперкар с алмазными фарами.",
      "model": "hyper/lykan.vcar",
-     "tex": "hyper/lykan.webp",
-     "detail": "hyper/lykan_d.webp",
-     "tris": 15905,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 18114,
      "size": [
-      4.79,
-      1.21,
-      2.05
+      4.95,
+      1.19,
+      2.28
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     }
    ]
   },
@@ -382,17 +382,17 @@
      },
      "blurb": "Два турбо, полный привод и электроника-волшебник.",
      "model": "streets/gtr.vcar",
-     "tex": "streets/gtr.webp",
-     "detail": "streets/gtr_d.webp",
-     "tris": 18754,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17028,
      "size": [
-      4.72,
-      1.4,
-      1.97
+      4.89,
+      1.41,
+      2.19
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "ftype",
@@ -408,17 +408,17 @@
      },
      "blurb": "Британский родстер с компрессорным V8.",
      "model": "streets/ftype.vcar",
-     "tex": "streets/ftype.webp",
-     "detail": "streets/ftype_d.webp",
-     "tris": 17359,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17236,
      "size": [
-      4.46,
-      1.34,
-      2.05
+      4.63,
+      1.31,
+      2.13
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "sls",
@@ -434,17 +434,17 @@
      },
      "blurb": "Последняя серия Gullwing с атмосферным V8.",
      "model": "streets/sls.vcar",
-     "tex": "streets/sls.webp",
-     "detail": "streets/sls_d.webp",
-     "tris": 18890,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17188,
      "size": [
-      4.63,
-      1.25,
-      2.07
+      4.81,
+      1.29,
+      2.16
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "srt",
@@ -460,17 +460,17 @@
      },
      "blurb": "Американский маскл-кар с компрессором.",
      "model": "streets/srt.vcar",
-     "tex": "streets/srt.webp",
-     "detail": "streets/srt_d.webp",
-     "tris": 16129,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17076,
      "size": [
-      5.02,
-      1.51,
-      2.18
+      5.19,
+      1.45,
+      2.23
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "furai",
@@ -486,17 +486,17 @@
      },
      "blurb": "Концепт на роторном двигателе, созданный для трека.",
      "model": "streets/furai.vcar",
-     "tex": "streets/furai.webp",
-     "detail": "streets/furai_d.webp",
-     "tris": 21013,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 18078,
      "size": [
-      4.6,
-      1.04,
-      2.2
+      4.71,
+      1.12,
+      2.19
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "urus",
@@ -512,17 +512,17 @@
      },
      "blurb": "Первый супер-SUV с бычьим характером.",
      "model": "streets/urus.vcar",
-     "tex": "streets/urus.webp",
-     "detail": "streets/urus_d.webp",
-     "tris": 14978,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 17564,
      "size": [
-      4.94,
-      1.6,
-      2.13
+      5.06,
+      1.66,
+      2.3
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     },
     {
      "id": "clio",
@@ -538,17 +538,17 @@
      },
      "blurb": "Французский горячий хэтч: лёгкий и дерзкий.",
      "model": "streets/clio.vcar",
-     "tex": "streets/clio.webp",
-     "detail": "streets/clio_d.webp",
-     "tris": 18024,
+     "tex": "white.webp",
+     "detail": null,
+     "tris": 16968,
      "size": [
-      4.06,
-      1.5,
-      1.93
+      4.21,
+      1.45,
+      2.08
      ],
-     "source": "Asphalt 8: Airborne (Gameloft) — user-provided OBB",
-     "author": "Gameloft",
-     "license": "Proprietary (demo use only)"
+     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
+     "author": "virazh3d",
+     "license": "CC0-1.0"
     }
    ]
   }
