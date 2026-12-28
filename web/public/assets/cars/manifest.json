@@ -2,14 +2,14 @@
  "bases": [
   {
    "id": "kestrel",
-   "name": "Кестрел",
-   "tagline": "GT3 · омологация Solstice",
-   "accent": "#ffcf4a",
+   "name": "McLaren",
+   "tagline": "Artura · 570S · Solstice GT",
+   "accent": "#ff8a3d",
    "cars": [
     {
-     "id": "gt3",
+     "id": "artura",
      "key": 24,
-     "name": "Кестрел GT3",
+     "name": "McLaren Artura",
      "class": "S",
      "price": 5000,
      "stats": {
@@ -18,24 +18,24 @@
       "handling": 5,
       "nitro": 4
      },
-     "blurb": "Омологационный GT3 из Solstice: карбон, антикрыло, секвентал.",
-     "model": "kestrel/gt3.vcar",
-     "tex": "white.webp",
+     "blurb": "Гибридный суперкар из Уокинга: 3.0 V6 twin-turbo и лёгкое карбоновое шасси.",
+     "model": "kestrel/artura.vcar",
+     "tex": "kestrel/artura.webp",
      "detail": null,
-     "tris": 18198,
+     "tris": 24999,
      "size": [
-      4.84,
-      1.33,
-      2.26
+      4.71,
+      1.24,
+      2.15
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/mclaren/artura-2023)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "gt3s",
+     "id": "570s",
      "key": 25,
-     "name": "Кестрел GT3 Эво",
+     "name": "McLaren 570S",
      "class": "S",
      "price": 6500,
      "stats": {
@@ -44,19 +44,19 @@
       "handling": 5,
       "nitro": 5
      },
-     "blurb": "Эво-версия GT3: полночный синий, циан и полный пакет нитро.",
-     "model": "kestrel/gt3s.vcar",
-     "tex": "white.webp",
+     "blurb": "Среднемоторный спорткар с 3.8 V8 twin-turbo и карбоновой монококом.",
+     "model": "kestrel/570s.vcar",
+     "tex": "kestrel/570s.webp",
      "detail": null,
-     "tris": 18198,
+     "tris": 24791,
      "size": [
-      4.84,
-      1.33,
-      2.26
+      4.7,
+      1.24,
+      2.18
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/mclaren/570s-2016)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     }
    ]
   },
@@ -67,9 +67,9 @@
    "accent": "#ff4d2e",
    "cars": [
     {
-     "id": "laferrari",
+     "id": "f40",
      "key": 26,
-     "name": "Ferrari LaFerrari",
+     "name": "Ferrari F40",
      "class": "S",
      "price": 12000,
      "stats": {
@@ -78,24 +78,24 @@
       "handling": 5,
       "nitro": 4
      },
-     "blurb": "Гибридный флагман из Маранелло: 963 л.с. и активная аэродинамика.",
-     "model": "lemans/laferrari.vcar",
-     "tex": "white.webp",
+     "blurb": "Последний проект Энцо Феррари: твин-турбо V8, карбон и 324 км/ч.",
+     "model": "lemans/f40.vcar",
+     "tex": "lemans/f40.webp",
      "detail": null,
-     "tris": 17488,
+     "tris": 24998,
      "size": [
-      4.85,
-      1.17,
-      2.28
+      4.7,
+      1.22,
+      2.2
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/ferrari/f40)",
+     "author": "Black Snow",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "fxx",
+     "id": "f488",
      "key": 27,
-     "name": "Ferrari FXX",
+     "name": "Ferrari 488 Pista Spider",
      "class": "S",
      "price": 11500,
      "stats": {
@@ -104,24 +104,24 @@
       "handling": 4,
       "nitro": 5
      },
-     "blurb": "Трековый прототип на базе Enzo: только для избранных.",
-     "model": "lemans/fxx.vcar",
-     "tex": "white.webp",
+     "blurb": "Маранелло, 3.9 V8 twin-turbo: 720 сил, открытый кузов и молниеносный отклик.",
+     "model": "lemans/f488.vcar",
+     "tex": "lemans/f488.webp",
      "detail": null,
-     "tris": 18114,
+     "tris": 25000,
      "size": [
-      4.87,
-      1.15,
-      2.31
+      4.7,
+      1.25,
+      2.3
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/ferrari/f488)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "mc12",
+     "id": "f812",
      "key": 28,
-     "name": "Maserati MC12",
+     "name": "Ferrari 812 Superfast",
      "class": "S",
      "price": 10500,
      "stats": {
@@ -130,24 +130,24 @@
       "handling": 4,
       "nitro": 4
      },
-     "blurb": "Длиннохвостый GT1-чемпион из Модены.",
-     "model": "lemans/mc12.vcar",
-     "tex": "white.webp",
+     "blurb": "Атмосферный V12 6.5 на 800 сил — фронтальная классика в гиперкаровом темпе.",
+     "model": "lemans/f812.vcar",
+     "tex": "lemans/f812.webp",
      "detail": null,
-     "tris": 17882,
+     "tris": 25000,
      "size": [
-      5.29,
-      1.17,
-      2.31
+      4.7,
+      1.27,
+      2.15
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/ferrari/f812)",
+     "author": "Galaxy Car Showroom",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "gt",
+     "id": "roma",
      "key": 29,
-     "name": "Ford GT",
+     "name": "Ferrari Roma",
      "class": "A",
      "price": 7000,
      "stats": {
@@ -156,24 +156,24 @@
       "handling": 4,
       "nitro": 4
      },
-     "blurb": "Американский суперкар, рождённый в Ле-Мане.",
-     "model": "lemans/gt.vcar",
-     "tex": "white.webp",
+     "blurb": "Итальянский гран-туризмо: элегантный силуэт и 620-сильный V8.",
+     "model": "lemans/roma.vcar",
+     "tex": "lemans/roma.webp",
      "detail": null,
-     "tris": 17488,
+     "tris": 24997,
      "size": [
-      4.91,
-      1.15,
-      2.26
+      4.7,
+      1.29,
+      2.12
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/ferrari/roma-2020)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "p1",
+     "id": "elva",
      "key": 30,
-     "name": "McLaren P1",
+     "name": "McLaren Elva",
      "class": "S",
      "price": 12500,
      "stats": {
@@ -182,24 +182,24 @@
       "handling": 5,
       "nitro": 5
      },
-     "blurb": "Гибридный гиперкар с настраиваемой аэродинамикой.",
-     "model": "lemans/p1.vcar",
-     "tex": "white.webp",
+     "blurb": "Открытый баркетта без крыши и стекла: только ветер, карбон и 815 сил.",
+     "model": "lemans/elva.vcar",
+     "tex": "lemans/elva.webp",
      "detail": null,
-     "tris": 17512,
+     "tris": 24998,
      "size": [
-      4.75,
-      1.23,
-      2.3
+      4.7,
+      1.12,
+      2.17
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/mclaren/elva-2021)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "one",
+     "id": "f1lm",
      "key": 31,
-     "name": "Koenigsegg One:1",
+     "name": "McLaren F1 LM",
      "class": "S",
      "price": 13000,
      "stats": {
@@ -208,19 +208,19 @@
       "handling": 4,
       "nitro": 5
      },
-     "blurb": "Мегаватт мощности и ровно одна лошадиная сила на килограмм.",
-     "model": "lemans/one.vcar",
-     "tex": "white.webp",
+     "blurb": "Легендарный трековый F1: оранжевый, лёгкий и созданный для Ле-Мана.",
+     "model": "lemans/f1lm.vcar",
+     "tex": "lemans/f1lm.webp",
      "detail": null,
-     "tris": 18042,
+     "tris": 12758,
      "size": [
-      4.8,
-      1.2,
-      2.33
+      4.7,
+      1.25,
+      2.17
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/mclaren/f1lm)",
+     "author": "Ajay Gawde",
+     "license": "CC-BY-4.0"
     }
    ]
   },
@@ -231,9 +231,9 @@
    "accent": "#b05cff",
    "cars": [
     {
-     "id": "veneno",
+     "id": "revuelto",
      "key": 32,
-     "name": "Lamborghini Veneno",
+     "name": "Lamborghini Revuelto",
      "class": "S",
      "price": 13500,
      "stats": {
@@ -242,24 +242,24 @@
       "handling": 4,
       "nitro": 5
      },
-     "blurb": "Крылатый бык к юбилею марки — всего 12 экземпляров.",
-     "model": "hyper/veneno.vcar",
-     "tex": "white.webp",
+     "blurb": "Новый флагман Сант-Агаты: V12 плюс три электромотора.",
+     "model": "hyper/revuelto.vcar",
+     "tex": "hyper/revuelto.webp",
      "detail": null,
-     "tris": 18114,
+     "tris": 25000,
      "size": [
-      5.17,
-      1.16,
-      2.35
+      4.71,
+      1.12,
+      2.15
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/revuelto)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "huayra",
+     "id": "temerario",
      "key": 33,
-     "name": "Pagani Huayra",
+     "name": "Lamborghini Temerario",
      "class": "S",
      "price": 12000,
      "stats": {
@@ -268,24 +268,24 @@
       "handling": 5,
       "nitro": 4
      },
-     "blurb": "Аэродинамика из углерода и твидовый салон.",
-     "model": "hyper/huayra.vcar",
-     "tex": "white.webp",
+     "blurb": "Наследник Huracan: 4.0 V8 twin-turbo и 10 000 оборотов.",
+     "model": "hyper/temerario.vcar",
+     "tex": "hyper/temerario.webp",
      "detail": null,
-     "tris": 17488,
+     "tris": 25000,
      "size": [
-      4.75,
-      1.17,
-      2.31
+      4.7,
+      1.22,
+      2.25
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/temerario)",
+     "author": "Harsh Palan",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "veyron",
+     "id": "sf90",
      "key": 34,
-     "name": "Bugatti Veyron",
+     "name": "Ferrari SF90 XX Stradale",
      "class": "S",
      "price": 11500,
      "stats": {
@@ -294,24 +294,24 @@
       "handling": 3,
       "nitro": 4
      },
-     "blurb": "16 цилиндров, четыре турбины и 407 км/ч.",
-     "model": "hyper/veyron.vcar",
-     "tex": "white.webp",
+     "blurb": "Первый гибридный гиперкар Ferrari: 1000 сил, четыре ведущих колеса.",
+     "model": "hyper/sf90.vcar",
+     "tex": "hyper/sf90.webp",
      "detail": null,
-     "tris": 17696,
+     "tris": 24998,
      "size": [
-      4.67,
-      1.2,
-      2.28
+      4.7,
+      1.09,
+      2.23
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/ferrari/sf90)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "tuatara",
+     "id": "aventador",
      "key": 35,
-     "name": "SSC Tuatara",
+     "name": "Lamborghini Aventador",
      "class": "S",
      "price": 13000,
      "stats": {
@@ -320,24 +320,24 @@
       "handling": 4,
       "nitro": 5
      },
-     "blurb": "Обтекаемый гиперкар с рекордной аэродинамикой.",
-     "model": "hyper/tuatara.vcar",
-     "tex": "white.webp",
+     "blurb": "Клинки, двери-ножницы и атмосферный V12 6.5.",
+     "model": "hyper/aventador.vcar",
+     "tex": "hyper/aventador.webp",
      "detail": null,
-     "tris": 17488,
+     "tris": 24998,
      "size": [
-      4.65,
-      1.13,
-      2.26
+      4.7,
+      1.08,
+      2.13
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/aventador)",
+     "author": "BlackCube",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "lykan",
+     "id": "lanzador",
      "key": 36,
-     "name": "W Motors Lykan",
+     "name": "Lamborghini Lanzador",
      "class": "S",
      "price": 14000,
      "stats": {
@@ -346,19 +346,19 @@
       "handling": 4,
       "nitro": 5
      },
-     "blurb": "Арабский гиперкар с алмазными фарами.",
-     "model": "hyper/lykan.vcar",
-     "tex": "white.webp",
+     "blurb": "Первый электрический гран-туризмо Lamborghini: 2+2 и 1000+ сил.",
+     "model": "hyper/lanzador.vcar",
+     "tex": "hyper/lanzador.webp",
      "detail": null,
-     "tris": 18114,
+     "tris": 24998,
      "size": [
-      4.95,
-      1.19,
-      2.28
+      4.7,
+      1.4,
+      1.98
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/lanzador-2023)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     }
    ]
   },
@@ -369,9 +369,9 @@
    "accent": "#2fc4ff",
    "cars": [
     {
-     "id": "gtr",
+     "id": "911",
      "key": 37,
-     "name": "Nissan GT-R Nismo",
+     "name": "Porsche 911 Carrera 4S",
      "class": "A",
      "price": 6500,
      "stats": {
@@ -380,24 +380,24 @@
       "handling": 5,
       "nitro": 4
      },
-     "blurb": "Два турбо, полный привод и электроника-волшебник.",
-     "model": "streets/gtr.vcar",
-     "tex": "white.webp",
+     "blurb": "Эталон управляемости из Цуффенхаузена: оппозитный мотор сзади и лёгкость в каждом повороте.",
+     "model": "streets/911.vcar",
+     "tex": "streets/911.webp",
      "detail": null,
-     "tris": 17028,
+     "tris": 24999,
      "size": [
-      4.89,
-      1.41,
-      2.19
+      4.7,
+      1.8,
+      2.09
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/porsche/nine11)",
+     "author": "Lionsharp Studios",
+     "license": "CC-BY-SA-4.0"
     },
     {
-     "id": "ftype",
+     "id": "m4",
      "key": 38,
-     "name": "Jaguar F-Type",
+     "name": "BMW M4 Competition",
      "class": "A",
      "price": 5500,
      "stats": {
@@ -406,24 +406,24 @@
       "handling": 4,
       "nitro": 3
      },
-     "blurb": "Британский родстер с компрессорным V8.",
-     "model": "streets/ftype.vcar",
-     "tex": "white.webp",
+     "blurb": "3.0 twin-turbo inline-six, широкие арки и характер M-серии.",
+     "model": "streets/m4.vcar",
+     "tex": "streets/m4.webp",
      "detail": null,
-     "tris": 17236,
+     "tris": 24998,
      "size": [
-      4.63,
-      1.31,
-      2.13
+      4.71,
+      1.39,
+      2.05
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/bmw/m4)",
+     "author": "RES1N",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "sls",
+     "id": "huracan",
      "key": 39,
-     "name": "Mercedes SLS AMG",
+     "name": "Lamborghini Huracán EVO",
      "class": "A",
      "price": 7000,
      "stats": {
@@ -432,24 +432,24 @@
       "handling": 4,
       "nitro": 4
      },
-     "blurb": "Последняя серия Gullwing с атмосферным V8.",
-     "model": "streets/sls.vcar",
-     "tex": "white.webp",
+     "blurb": "V10 5.2, полный привод и хищный силуэт EVO.",
+     "model": "streets/huracan.vcar",
+     "tex": "streets/huracan.webp",
      "detail": null,
-     "tris": 17188,
+     "tris": 23982,
      "size": [
-      4.81,
-      1.29,
-      2.16
+      4.71,
+      1.18,
+      2.31
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/huracan)",
+     "author": "Galaxy Car Showroom",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "srt",
+     "id": "m3",
      "key": 40,
-     "name": "Dodge Challenger SRT",
+     "name": "BMW M3",
      "class": "B",
      "price": 4200,
      "stats": {
@@ -458,24 +458,24 @@
       "handling": 3,
       "nitro": 4
      },
-     "blurb": "Американский маскл-кар с компрессором.",
-     "model": "streets/srt.vcar",
-     "tex": "white.webp",
+     "blurb": "Седан-легенда с рядной шестёркой twin-turbo и агрессивной решёткой G80.",
+     "model": "streets/m3.vcar",
+     "tex": "streets/m3.webp",
      "detail": null,
-     "tris": 17076,
+     "tris": 25000,
      "size": [
-      5.19,
-      1.45,
-      2.23
+      4.7,
+      1.4,
+      2.04
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/bmw/m3)",
+     "author": "Drifter Models✨",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "furai",
+     "id": "gallardo",
      "key": 41,
-     "name": "Mazda Furai",
+     "name": "Lamborghini Gallardo",
      "class": "A",
      "price": 6800,
      "stats": {
@@ -484,19 +484,19 @@
       "handling": 5,
       "nitro": 4
      },
-     "blurb": "Концепт на роторном двигателе, созданный для трека.",
-     "model": "streets/furai.vcar",
-     "tex": "white.webp",
+     "blurb": "Первый массовый V10 Lamborghini — компактный, точный и злой.",
+     "model": "streets/gallardo.vcar",
+     "tex": "streets/gallardo.webp",
      "detail": null,
-     "tris": 18078,
+     "tris": 25000,
      "size": [
-      4.71,
-      1.12,
-      2.19
+      4.7,
+      1.18,
+      2.4
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/gallardo)",
+     "author": "Artem P",
+     "license": "CC-BY-4.0"
     },
     {
      "id": "urus",
@@ -510,24 +510,24 @@
       "handling": 4,
       "nitro": 4
      },
-     "blurb": "Первый супер-SUV с бычьим характером.",
+     "blurb": "Первый супер-SUV с бычьим характером: 4.0 V8 twin-turbo и скорость везде.",
      "model": "streets/urus.vcar",
-     "tex": "white.webp",
+     "tex": "streets/urus.webp",
      "detail": null,
-     "tris": 17564,
+     "tris": 24999,
      "size": [
-      5.06,
-      1.66,
-      2.3
+      4.7,
+      1.54,
+      2.04
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/lamborghini/urus-2019)",
+     "author": "Ddiaz Design",
+     "license": "CC-BY-4.0"
     },
     {
-     "id": "clio",
+     "id": "m2",
      "key": 43,
-     "name": "Renault Clio RS",
+     "name": "BMW M2",
      "class": "C",
      "price": 1200,
      "stats": {
@@ -536,19 +536,19 @@
       "handling": 5,
       "nitro": 3
      },
-     "blurb": "Французский горячий хэтч: лёгкий и дерзкий.",
-     "model": "streets/clio.vcar",
-     "tex": "white.webp",
+     "blurb": "Компактная заряженная двойка: шестицилиндр и управляемость карта.",
+     "model": "streets/m2.vcar",
+     "tex": "streets/m2.webp",
      "detail": null,
-     "tris": 16968,
+     "tris": 25000,
      "size": [
-      4.21,
+      4.7,
       1.45,
-      2.08
+      2.14
      ],
-     "source": "Blender procedural generator (scripts/blender/car_gen.py)",
-     "author": "virazh3d",
-     "license": "CC0-1.0"
+     "source": "Sketchfab / supercar3d/supercar_3D_asssets (basic/bmw/m2)",
+     "author": "RES1N",
+     "license": "CC-BY-4.0"
     }
    ]
   }

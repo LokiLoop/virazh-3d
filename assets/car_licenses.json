@@ -1,0 +1,82 @@
+{
+ "artura": {
+  "path": "basic/mclaren/artura-2023",
+  "license": "\"2023 McLaren Artura\" (https://skfb.ly/pqQZX) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "570s": {
+  "path": "basic/mclaren/570s-2016",
+  "license": "\"2016 McLaren 570S Coupe\" (https://skfb.ly/prYpp) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "f40": {
+  "path": "basic/ferrari/f40",
+  "license": "\"Ferrari f40\" (https://skfb.ly/oRnMV) by Black Snow is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "f488": {
+  "path": "basic/ferrari/f488",
+  "license": "\"2019 Ferrari 488 Pista Spider\" (https://skfb.ly/prvMq) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "f812": {
+  "path": "basic/ferrari/f812",
+  "license": "\"2017 Cavallo 812 Superfast\" (https://skfb.ly/pDuES) by Galaxy Car Showroom is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "roma": {
+  "path": "basic/ferrari/roma-2020",
+  "license": "\"2020 Ferrari Roma\" (https://skfb.ly/prxwE) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "elva": {
+  "path": "basic/mclaren/elva-2021",
+  "license": "\"2021 McLaren Elva\" (https://skfb.ly/prM8F) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\r\nThis model has been modified for use in this application."
+ },
+ "f1lm": {
+  "path": "basic/mclaren/f1lm",
+  "license": "\"McLaren F1LM - Low Poly\" (https://skfb.ly/oBRUy) by Ajay Gawde is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "revuelto": {
+  "path": "basic/lamborghini/revuelto",
+  "license": "\"2024 Lamborghini Revuelto\" (https://skfb.ly/prv6Y) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "temerario": {
+  "path": "basic/lamborghini/temerario",
+  "license": "\"Lamborghini Temerario (2025)\" (https://skfb.ly/pwoVt) by Harsh Palan is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "sf90": {
+  "path": "basic/ferrari/sf90",
+  "license": "\"2023 Ferrari SF90 XX Stradale\" (https://skfb.ly/pqNIt) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "aventador": {
+  "path": "basic/lamborghini/aventador",
+  "license": "\"Lamborghini Aventador with Interior\" (https://skfb.ly/ovA69) by BlackCube is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "lanzador": {
+  "path": "basic/lamborghini/lanzador-2023",
+  "license": "\"2023 Lamborghini Lanzador Concept\" (https://skfb.ly/prqZW) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "urus": {
+  "path": "basic/lamborghini/urus-2019",
+  "license": "\"2019 Lamborghini Urus\" (https://skfb.ly/pqVNU) by Ddiaz Design is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "m2": {
+  "path": "basic/bmw/m2",
+  "license": "\"Bmw m2 2023\" (https://skfb.ly/pANwU) by RES1N is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "m3": {
+  "path": "basic/bmw/m3",
+  "license": "\"BMW M3 G80 2025\" (https://skfb.ly/pDFVX) by Drifter Models✨ is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "m4": {
+  "path": "basic/bmw/m4",
+  "license": "\"Bmw m4 competition\" (https://skfb.ly/pANyt) by RES1N is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).\nThis model has been modified for use in this application."
+ },
+ "nine11": {
+  "path": "basic/porsche/nine11",
+  "license": "\"(FREE) Porsche 911 Carrera 4S\" (https://skfb.ly/6WGTU) by Lionsharp Studios is licensed under Creative Commons Attribution-ShareAlike (http://creativecommons.org/licenses/by-sa/4.0/)."
+ },
+ "huracan": {
+  "path": "basic/lamborghini/huracan",
+  "license": "\"2019 Lamborghini Huracán EVO\" (https://skfb.ly/pBZKS) by Galaxy Car Showroom is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ },
+ "gallardo": {
+  "path": "basic/lamborghini/gallardo",
+  "license": "\"Lamborghini Gallardo 2010\" (https://skfb.ly/6R8VY) by Artem P is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)."
+ }
+}

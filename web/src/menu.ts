@@ -688,7 +688,7 @@ async function loadCarAsset(car: CarInfo): Promise<void> {
     updateGarage();
     job = (async () => {
       const root = new URL('./assets/cars/', document.baseURI).href;
-      const ver = '?v=5';
+      const ver = '?v=6';
       const detailUrl = car.detail ? root + car.detail + ver : null;
       const [mv, tx, dt] = await Promise.all([
         fetch(root + car.model + ver),
@@ -1094,7 +1094,7 @@ export function initMaps(list: MapInfo[]) {
 
 export async function loadCars(): Promise<number> {
   const t0 = performance.now();
-  const res = await fetch(new URL('./assets/cars/manifest.json?v=6', document.baseURI));
+  const res = await fetch(new URL('./assets/cars/manifest.json?v=7', document.baseURI));
   if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
   manifest = (await res.json()) as CarManifest;
   let firstFree = 0;
