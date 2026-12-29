@@ -7,7 +7,7 @@ pub use virazh_assets::vprop as props;
 use virazh_assets::vcar::parse_vcar;
 use glam::{Mat4, Vec3, Vec4};
 use mesh::{Mesh, Vertex};
-use virazh_sim::theme::{Biome, Theme};
+use virazh_sim::theme::Theme;
 use virazh_sim::Track;
 use web_sys::HtmlCanvasElement;
 
@@ -1235,8 +1235,8 @@ impl Renderer {
             neon_b: r3(th.neon_b, 0.0),
             extra_c: [
                 self.track_len,
-                if matches!(th.biome, Biome::Snow) { 1.0 } else { 0.0 },
-                if matches!(th.biome, Biome::Snow) {
+                if th.biome.is_snow() { 1.0 } else { 0.0 },
+                if th.biome.is_snow() {
                     0.0
                 } else if th.lightning > 0.3 || (th.night > 0.55 && th.wet > 0.7) {
                     th.wet.clamp(0.0, 1.0)

@@ -5,6 +5,7 @@ import {
   wasmFinishNow,
   wasmPause,
   wasmResume,
+  wasmSetDifficulty,
   wasmSetGhost,
   wasmSetLaps,
   wasmStartRace,
@@ -18,7 +19,7 @@ import { closeHub, openHub, refreshDailyChip } from './hub';
 import { clearInputs, prepareTilt } from './input';
 import { applyMap, closeGarage, closeMaps, getCurrentMapId, mapInfo, renderBest, selectedCarBrief, syncBackButton, syncMenuUi } from './menu';
 import { BASE_LABELS, BASE_STARS, claimStarRewards, driverStars } from './progression';
-import { ELIM_FIRST, ELIM_TICK, elimTicksDue, eventById, finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
+import { DIFFICULTY_RUST, ELIM_FIRST, ELIM_TICK, elimTicksDue, eventById, finishRun, mapScope, prepareRaceGhost, readSettings, seedInfo, trackMetric, writeSettings, type RaceSummary } from './meta';
 import { drawMinimap, syncMinimapSize } from './minimap';
 import { submitRun } from './online';
 import { state, type Ui } from './state';
@@ -233,6 +234,7 @@ export function startRace() {
   const laps = state.raceMode === 'sprint' || state.raceMode === 'seed' ? readSettings().laps : 1;
   state.raceLaps = laps;
   wasmSetLaps(laps);
+  wasmSetDifficulty(DIFFICULTY_RUST[readSettings().difficulty]);
   // Ghost preview: stored best / challenge target / synthetic pace ghost (single-lap only).
   const preview = prepareRaceGhost();
   const ghost = laps > 1 ? [] : preview;
@@ -532,6 +534,13 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
     case 'takedown':
       showToast('СБИЛ! +НИТРО', 'gold', 1100);
       break;
+    case 'knockout':
+      showToast('НОКАУТ! +НИТРО', 'gold', 1400);
+      flash('gold');
+      break;
+    case 'smash':
+      showToast('СНЁС ПРЕПЯТСТВИЕ +НИТРО', 'pink', 900);
+      break;
     case 'scrape':
       break;
     case 'crash':
@@ -649,12 +658,14 @@ function onFinish(hud: Hud) {
       time,
       coins: summary.coins,
       miss: hud.nearMisses ?? 0,
+      knockouts: hud.knockouts ?? 0,
+      smashes: hud.smashes ?? 0,
       summary,
     });
   }, 1100);
 }
 
-function showFinish(data: { place: number; time: number; coins: number; miss: number; summary: RaceSummary }) {
+function showFinish(data: { place: number; time: number; coins: number; miss: number; knockouts: number; smashes: number; summary: RaceSummary }) {
   const summary = data.summary;
   setText(el.finishPlace, String(data.place));
   const stars = starsForPlace(data.place);
@@ -710,6 +721,8 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   }
   if (summary.drift > 0) chip(`ДРИФТ ${summary.drift.toFixed(1)} С`);
   if (summary.takedowns > 0) chip(`СБИЛ ${summary.takedowns}`);
+  if (data.knockouts > 0) chip(`НОКАУТОВ ${data.knockouts}`, true);
+  if (data.smashes > 0) chip(`СНЕСЕНО ПРЕПЯТСТВИЙ ${data.smashes}`);
   if (summary.perfectNitros > 0) chip(`ИДЕАЛЬНО ×${summary.perfectNitros}`);
   if (summary.passXp > 0) chip(`+${summary.passXp} ОПЫТА ПРОПУСКА`);
   if (summary.missionsDone.length) chip(`МИССИИ: ${summary.missionsDone.length} — ЗАБРАТЬ В СЕЗОНЕ`, true);

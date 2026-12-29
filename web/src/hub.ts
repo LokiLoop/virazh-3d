@@ -651,7 +651,26 @@ function renderSettings(body: HTMLElement) {
   }
   lapRow.append(lapSeg);
   raceCard.append(lapRow);
+  const diffRow = h('div', 'setting-row');
+  diffRow.append(h('span', '', 'СЛОЖНОСТЬ'));
+  const diffSeg = h('div', 'seg');
+  for (const [val, label] of [
+    ['easy', 'ЛЕГКО'],
+    ['normal', 'НОРМА'],
+    ['hard', 'СЛОЖНО'],
+    ['extreme', 'ЭКСТРИМ'],
+  ] as const) {
+    const b = btn(label, s.difficulty === val ? 'on' : '', () => {
+      uiCue('click');
+      save({ difficulty: val });
+    });
+    b.dataset.difficulty = val;
+    diffSeg.append(b);
+  }
+  diffRow.append(diffSeg);
+  raceCard.append(diffRow);
   raceCard.append(h('p', '', 'Длина заезда: 1–10 кругов. Рекорды, звёзды и призрак сохраняются только в заезде на 1 круг; трассы дня, турнир, вызовы и события всегда 1 круг.'));
+  raceCard.append(h('p', '', 'Сложность меняет скорость и агрессию соперников: на «Сложно» и «Экстрим» боты таранят, блокируют и используют нитро.'));
   body.append(raceCard);
   const zone = h('div', 'hub-card');
   zone.dataset.card = 'zone';
@@ -864,7 +883,16 @@ export function refreshDailyChip() {
   el.btnDaily.classList.toggle('done', st.done && st.targetBeaten);
 }
 
-const BIOME_RU: Record<string, string> = { coast: 'побережье', city: 'город', snow: 'снег', desert: 'пустыня', storm: 'гроза', crystal: 'кристалл', harbor: 'порт', hills: 'холмы', forest: 'лес' };
+const BIOME_RU: Record<string, string> = {
+  'sunset-coast': 'закатное побережье', 'neon-city': 'неоновый город', 'ice-pass': 'ледяной перевал',
+  'coral-reef': 'коралловый риф', 'obsidian-dunes': 'обсидиановые дюны', 'storm-cape': 'грозовой мыс',
+  'amethyst-wastes': 'аметистовые пустоши', 'ceres-harbor': 'гавань Цереры', 'silicon-hills': 'кремниевые сопки',
+  'emerald-rift': 'изумрудный разлом', 'polar-storm': 'полярный шторм', 'alps': 'Альпы',
+  'barcelona': 'Барселона', 'great-wall': 'Великая стена', 'dubai': 'Дубай', 'guiana': 'Гвиана',
+  'iceland': 'Исландия', 'london': 'Лондон', 'monaco': 'Монако', 'nevada': 'Невада',
+  'san-diego': 'Сан-Диего', 'venice': 'Венеция', 'tokyo': 'Токио', 'monza-park': 'парк Монцы',
+  'ardennes': 'Арденны', 'brazil-plateau': 'Бразильское плато', 'styria': 'Штирия', 'north-sea-dunes': 'дюны Северного моря',
+};
 const TITLES: Record<HubKind, [string, string]> = {
   daily: ['ТРАССА ДНЯ', 'НОВЫЙ СИД КАЖДЫЙ ДЕНЬ'],
   weekly: ['ТУРНИР НЕДЕЛИ', 'КАРТА НЕДЕЛИ · ТОП-100'],

@@ -7,6 +7,7 @@ import init, {
   resize as wasmResize,
   set_input as wasmSetInput,
   set_laps as wasmSetLaps,
+  set_difficulty as wasmSetDifficulty,
   start_race as wasmStartRace,
   finish_now as wasmFinishNow,
   elimination_tick as wasmEliminationTick,
@@ -51,6 +52,7 @@ export {
   wasmResize,
   wasmSetInput,
   wasmSetLaps,
+  wasmSetDifficulty,
   wasmStartRace,
   wasmFinishNow,
   wasmEliminationTick,
@@ -126,6 +128,9 @@ export type Hud = {
   driftBest?: number;
   perfectNitros?: number;
   takedowns?: number;
+  knockouts?: number;
+  smashes?: number;
+  difficulty?: string;
   elimAi?: number;
   playerOut?: boolean;
 };

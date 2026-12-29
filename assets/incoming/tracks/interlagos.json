@@ -1,0 +1,506 @@
+{
+  "schema": "virazh3d.incoming.track.v1",
+  "id": "interlagos",
+  "name_ru": "Интерлагос",
+  "name_en": "Autódromo José Carlos Pace (Interlagos)",
+  "tagline_ru": "Волны Сан-Паулу: спуск, подъём и S do Senna",
+  "country_ru": "Бразилия",
+  "country_code": "BR",
+  "city": "Сан-Паулу",
+  "biome": "tropical_hills",
+  "biome_ru": "Тропические холмы Сан-Паулу",
+  "environment_hint_ru": "Тропическая зелень и городские трибуны, красно-белые поребрики, жаркий день с облаками; подъём к стартовой прямой и спуск в S do Senna.",
+  "length_m": 2850.0,
+  "half_width_m": 7.2,
+  "road_width_m": 14.4,
+  "bank_deg": 26.0,
+  "corners": 15,
+  "scale_source_to_arcade": 0.6614,
+  "units": "metres; x = right/east-ish after rotation, z = up/north-ish after rotation",
+  "projection": {
+    "type": "local tangent plane (WGS84 equirectangular at origin)",
+    "origin_lat": -23.7037466,
+    "origin_lon": -46.6999799,
+    "start_node_id": 13826424125,
+    "start_lat": -23.7037466,
+    "start_lon": -46.6999799,
+    "note": "Origin corresponds to track point 0 (start/finish). Control points are rotated so point 0 -> point 1 points +X; loop is clockwise in x-right / z-up."
+  },
+  "closed": true,
+  "orientation": "clockwise (x-right, z-up)",
+  "control_points_count": 48,
+  "control_points": [
+    [
+      0.0,
+      233.49
+    ],
+    [
+      61.76,
+      233.49
+    ],
+    [
+      122.08,
+      233.49
+    ],
+    [
+      183.68,
+      229.82
+    ],
+    [
+      242.5,
+      211.79
+    ],
+    [
+      295.84,
+      183.63
+    ],
+    [
+      350.45,
+      154.78
+    ],
+    [
+      404.0,
+      124.12
+    ],
+    [
+      439.2,
+      76.15
+    ],
+    [
+      453.3,
+      16.14
+    ],
+    [
+      453.93,
+      -45.39
+    ],
+    [
+      433.29,
+      -100.54
+    ],
+    [
+      391.39,
+      -142.9
+    ],
+    [
+      345.55,
+      -103.05
+    ],
+    [
+      304.16,
+      -59.16
+    ],
+    [
+      281.16,
+      -3.97
+    ],
+    [
+      309.59,
+      48.76
+    ],
+    [
+      362.45,
+      77.7
+    ],
+    [
+      357.13,
+      116.25
+    ],
+    [
+      296.28,
+      110.38
+    ],
+    [
+      243.84,
+      80.64
+    ],
+    [
+      198.64,
+      104.7
+    ],
+    [
+      232.32,
+      153.56
+    ],
+    [
+      190.66,
+      183.21
+    ],
+    [
+      129.08,
+      186.85
+    ],
+    [
+      84.17,
+      148.48
+    ],
+    [
+      83.98,
+      90.92
+    ],
+    [
+      122.76,
+      42.89
+    ],
+    [
+      162.08,
+      -4.73
+    ],
+    [
+      200.69,
+      -51.08
+    ],
+    [
+      237.28,
+      -100.67
+    ],
+    [
+      243.22,
+      -160.54
+    ],
+    [
+      219.05,
+      -215.77
+    ],
+    [
+      169.26,
+      -233.57
+    ],
+    [
+      115.84,
+      -202.58
+    ],
+    [
+      63.43,
+      -172.71
+    ],
+    [
+      9.63,
+      -142.38
+    ],
+    [
+      -45.08,
+      -113.85
+    ],
+    [
+      -97.88,
+      -84.74
+    ],
+    [
+      -151.24,
+      -53.65
+    ],
+    [
+      -203.21,
+      -20.45
+    ],
+    [
+      -236.97,
+      28.43
+    ],
+    [
+      -236.12,
+      89.02
+    ],
+    [
+      -199.86,
+      137.93
+    ],
+    [
+      -214.04,
+      191.02
+    ],
+    [
+      -183.72,
+      231.78
+    ],
+    [
+      -122.08,
+      233.57
+    ],
+    [
+      -61.76,
+      233.52
+    ]
+  ],
+  "contour_closed_m": [
+    [
+      0.0,
+      233.49
+    ],
+    [
+      61.76,
+      233.49
+    ],
+    [
+      122.08,
+      233.49
+    ],
+    [
+      183.68,
+      229.82
+    ],
+    [
+      242.5,
+      211.79
+    ],
+    [
+      295.84,
+      183.63
+    ],
+    [
+      350.45,
+      154.78
+    ],
+    [
+      404.0,
+      124.12
+    ],
+    [
+      439.2,
+      76.15
+    ],
+    [
+      453.3,
+      16.14
+    ],
+    [
+      453.93,
+      -45.39
+    ],
+    [
+      433.29,
+      -100.54
+    ],
+    [
+      391.39,
+      -142.9
+    ],
+    [
+      345.55,
+      -103.05
+    ],
+    [
+      304.16,
+      -59.16
+    ],
+    [
+      281.16,
+      -3.97
+    ],
+    [
+      309.59,
+      48.76
+    ],
+    [
+      362.45,
+      77.7
+    ],
+    [
+      357.13,
+      116.25
+    ],
+    [
+      296.28,
+      110.38
+    ],
+    [
+      243.84,
+      80.64
+    ],
+    [
+      198.64,
+      104.7
+    ],
+    [
+      232.32,
+      153.56
+    ],
+    [
+      190.66,
+      183.21
+    ],
+    [
+      129.08,
+      186.85
+    ],
+    [
+      84.17,
+      148.48
+    ],
+    [
+      83.98,
+      90.92
+    ],
+    [
+      122.76,
+      42.89
+    ],
+    [
+      162.08,
+      -4.73
+    ],
+    [
+      200.69,
+      -51.08
+    ],
+    [
+      237.28,
+      -100.67
+    ],
+    [
+      243.22,
+      -160.54
+    ],
+    [
+      219.05,
+      -215.77
+    ],
+    [
+      169.26,
+      -233.57
+    ],
+    [
+      115.84,
+      -202.58
+    ],
+    [
+      63.43,
+      -172.71
+    ],
+    [
+      9.63,
+      -142.38
+    ],
+    [
+      -45.08,
+      -113.85
+    ],
+    [
+      -97.88,
+      -84.74
+    ],
+    [
+      -151.24,
+      -53.65
+    ],
+    [
+      -203.21,
+      -20.45
+    ],
+    [
+      -236.97,
+      28.43
+    ],
+    [
+      -236.12,
+      89.02
+    ],
+    [
+      -199.86,
+      137.93
+    ],
+    [
+      -214.04,
+      191.02
+    ],
+    [
+      -183.72,
+      231.78
+    ],
+    [
+      -122.08,
+      233.57
+    ],
+    [
+      -61.76,
+      233.52
+    ],
+    [
+      0.0,
+      233.49
+    ]
+  ],
+  "control_polyline_length_m": 2850.02,
+  "qa": {
+    "self_intersections_control_polygon": 0,
+    "simulated_with_game_build_path": true,
+    "simulated_path_length_m": 2850.0,
+    "self_intersections_smoothed_centerline": 0,
+    "min_radius_m": 15.67,
+    "p95_radius_m": 51.38,
+    "min_nonadjacent_clearance_m": 53.41,
+    "clearance_arc_separation_m": 100.0,
+    "road_width_clearance_margin_m": 39.01,
+    "mean_deviation_from_scaled_osm_m": 24.25,
+    "hausdorff_from_scaled_osm_m": 54.86,
+    "min_control_spacing_m": 38.92,
+    "max_control_spacing_m": 61.76
+  },
+  "source": {
+    "name": "OpenStreetMap",
+    "dataset": "Autódromo José Carlos Pace (Interlagos)",
+    "copyright": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0 (Open Database License)",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors",
+    "osm_relation_id": 6781071,
+    "osm_relation_url": "https://www.openstreetmap.org/relation/6781071",
+    "osm_full_xml_url": "https://www.openstreetmap.org/api/0.6/relation/6781071/full",
+    "osm_way_ids_ordered": [
+      138567241,
+      131439569,
+      189535473,
+      807691487,
+      138566995,
+      138567001,
+      138566996,
+      807691486,
+      138567000,
+      138566997,
+      138566994,
+      138567002,
+      190164735,
+      138566998,
+      138566993,
+      190164734,
+      138566999,
+      138567236,
+      189535472,
+      190164736,
+      138567242,
+      190164737,
+      138567239,
+      138567234,
+      190164733
+    ],
+    "overpass_query": "[out:json][timeout:120];\nrel(6781071);\nout body;\nway(r);\nout tags geom;",
+    "overpass_api_url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A120%5D%3B%0Arel%286781071%29%3B%0Aout%20body%3B%0Away%28r%29%3B%0Aout%20tags%20geom%3B",
+    "overpass_mirrors": [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ],
+    "raw_extract": "_raw/osm/interlagos_relation.json",
+    "extract_date": "2026-12-29",
+    "official_length_m": 4309,
+    "osm_centerline_length_m": 4308.2,
+    "osm_vertices": 296,
+    "excluded_ways": [
+      33779109
+    ],
+    "method": "OSM relation type=circuit member ways (pit_lane excluded) -> WGS84 local tangent projection -> clockwise orientation, start/finish at OSM start node -> uniform equi-arc-length sampling in local metres -> scaled to length_m -> rounded to 1 cm -> validated against ported build_path()."
+  },
+  "rust_spec_file": "rust/interlagos_spec.rs",
+  "game_theme_hint": "tropical_hills",
+  "hill": {
+    "amp": 4.6,
+    "wavelength_m": 118.0,
+    "phase": 1.7
+  },
+  "hill2": {
+    "amp": 1.1,
+    "wavelength_m": 36.0,
+    "phase": 0.6
+  }
+}

@@ -2,31 +2,18 @@
 //! the procedural world builder and the web menu.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Biome {
-    Coast,
-    City,
-    Snow,
-    Desert,
-    Storm,
-    Crystal,
-    Harbor,
-    Hills,
-    Forest,
-}
+pub struct Biome(&'static str);
 
 impl Biome {
-    pub fn key(self) -> &'static str {
-        match self {
-            Biome::Coast => "coast",
-            Biome::City => "city",
-            Biome::Snow => "snow",
-            Biome::Desert => "desert",
-            Biome::Storm => "storm",
-            Biome::Crystal => "crystal",
-            Biome::Harbor => "harbor",
-            Biome::Hills => "hills",
-            Biome::Forest => "forest",
-        }
+    pub const fn new(key: &'static str) -> Self {
+        Self(key)
+    }
+    pub const fn key(self) -> &'static str {
+        self.0
+    }
+    /// Biomes rendered with snow cover / snow particles.
+    pub fn is_snow(self) -> bool {
+        matches!(self.key(), "ice-pass" | "polar-storm" | "alps" | "iceland" | "styria")
     }
 }
 
@@ -82,7 +69,7 @@ pub struct Theme {
 
 impl Theme {
     pub fn preset(id: usize) -> Self {
-        match id % 23 {
+        match id % 28 {
             0 => COAST,
             1 => CITY,
             2 => SNOW,
@@ -105,13 +92,18 @@ impl Theme {
             19 => NEVADA,
             20 => SAN_DIEGO,
             21 => VENICE,
-            _ => TOKYO,
+            22 => TOKYO,
+            23 => MONZA,
+            24 => ARDENNES,
+            25 => BRAZIL,
+            26 => STYRIA,
+            _ => DUNES,
         }
     }
 }
 
 const COAST: Theme = Theme {
-    biome: Biome::Coast,
+    biome: Biome::new("sunset-coast"),
     night: 0.45,
     wet: 0.85,
     clouds: 0.8,
@@ -146,7 +138,7 @@ const COAST: Theme = Theme {
 };
 
 const CITY: Theme = Theme {
-    biome: Biome::City,
+    biome: Biome::new("neon-city"),
     night: 1.0,
     wet: 1.0,
     clouds: 0.45,
@@ -181,7 +173,7 @@ const CITY: Theme = Theme {
 };
 
 const SNOW: Theme = Theme {
-    biome: Biome::Snow,
+    biome: Biome::new("ice-pass"),
     night: 0.12,
     wet: 0.0,
     clouds: 0.55,
@@ -216,7 +208,7 @@ const SNOW: Theme = Theme {
 };
 
 const CORAL: Theme = Theme {
-    biome: Biome::Coast,
+    biome: Biome::new("coral-reef"),
     night: 0.0,
     wet: 0.1,
     clouds: 0.45,
@@ -251,7 +243,7 @@ const CORAL: Theme = Theme {
 };
 
 const DESERT: Theme = Theme {
-    biome: Biome::Desert,
+    biome: Biome::new("obsidian-dunes"),
     night: 0.0,
     wet: 0.0,
     clouds: 0.35,
@@ -286,7 +278,7 @@ const DESERT: Theme = Theme {
 };
 
 const STORM: Theme = Theme {
-    biome: Biome::Storm,
+    biome: Biome::new("storm-cape"),
     night: 0.85,
     wet: 1.0,
     clouds: 1.0,
@@ -321,7 +313,7 @@ const STORM: Theme = Theme {
 };
 
 const CRYSTAL: Theme = Theme {
-    biome: Biome::Crystal,
+    biome: Biome::new("amethyst-wastes"),
     night: 0.95,
     wet: 0.25,
     clouds: 0.35,
@@ -356,7 +348,7 @@ const CRYSTAL: Theme = Theme {
 };
 
 const HARBOR: Theme = Theme {
-    biome: Biome::Harbor,
+    biome: Biome::new("ceres-harbor"),
     night: 0.15,
     wet: 0.55,
     clouds: 0.6,
@@ -391,7 +383,7 @@ const HARBOR: Theme = Theme {
 };
 
 const HILLS: Theme = Theme {
-    biome: Biome::Hills,
+    biome: Biome::new("silicon-hills"),
     night: 0.0,
     wet: 0.0,
     clouds: 0.55,
@@ -426,7 +418,7 @@ const HILLS: Theme = Theme {
 };
 
 const FOREST: Theme = Theme {
-    biome: Biome::Forest,
+    biome: Biome::new("emerald-rift"),
     night: 0.12,
     wet: 0.45,
     clouds: 0.7,
@@ -461,7 +453,7 @@ const FOREST: Theme = Theme {
 };
 
 const POLAR: Theme = Theme {
-    biome: Biome::Snow,
+    biome: Biome::new("polar-storm"),
     night: 1.0,
     wet: 0.55,
     clouds: 0.5,
@@ -496,7 +488,7 @@ const POLAR: Theme = Theme {
 };
 
 const ALPS: Theme = Theme {
-    biome: Biome::Snow,
+    biome: Biome::new("alps"),
     night: 0.0,
     wet: 0.05,
     clouds: 0.35,
@@ -518,7 +510,7 @@ const ALPS: Theme = Theme {
 };
 
 const BARCELONA: Theme = Theme {
-    biome: Biome::Coast,
+    biome: Biome::new("barcelona"),
     night: 0.0,
     wet: 0.2,
     clouds: 0.3,
@@ -543,7 +535,7 @@ const BARCELONA: Theme = Theme {
 };
 
 const GREAT_WALL: Theme = Theme {
-    biome: Biome::Hills,
+    biome: Biome::new("great-wall"),
     night: 0.04,
     wet: 0.1,
     clouds: 0.5,
@@ -566,7 +558,7 @@ const GREAT_WALL: Theme = Theme {
 };
 
 const DUBAI: Theme = Theme {
-    biome: Biome::Desert,
+    biome: Biome::new("dubai"),
     night: 0.35,
     wet: 0.08,
     clouds: 0.2,
@@ -590,7 +582,7 @@ const DUBAI: Theme = Theme {
 };
 
 const GUIANA: Theme = Theme {
-    biome: Biome::Forest,
+    biome: Biome::new("guiana"),
     night: 0.18,
     wet: 0.85,
     clouds: 0.85,
@@ -613,7 +605,7 @@ const GUIANA: Theme = Theme {
 };
 
 const ICELAND: Theme = Theme {
-    biome: Biome::Snow,
+    biome: Biome::new("iceland"),
     night: 0.92,
     wet: 0.5,
     clouds: 0.55,
@@ -638,7 +630,7 @@ const ICELAND: Theme = Theme {
 };
 
 const LONDON: Theme = Theme {
-    biome: Biome::City,
+    biome: Biome::new("london"),
     night: 0.72,
     wet: 1.0,
     clouds: 0.95,
@@ -660,7 +652,7 @@ const LONDON: Theme = Theme {
 };
 
 const MONACO: Theme = Theme {
-    biome: Biome::Harbor,
+    biome: Biome::new("monaco"),
     night: 0.04,
     wet: 0.3,
     clouds: 0.28,
@@ -682,7 +674,7 @@ const MONACO: Theme = Theme {
 };
 
 const NEVADA: Theme = Theme {
-    biome: Biome::Desert,
+    biome: Biome::new("nevada"),
     night: 0.0,
     wet: 0.0,
     clouds: 0.25,
@@ -704,7 +696,7 @@ const NEVADA: Theme = Theme {
 };
 
 const SAN_DIEGO: Theme = Theme {
-    biome: Biome::Harbor,
+    biome: Biome::new("san-diego"),
     night: 0.08,
     wet: 0.3,
     clouds: 0.4,
@@ -724,7 +716,7 @@ const SAN_DIEGO: Theme = Theme {
 };
 
 const VENICE: Theme = Theme {
-    biome: Biome::Harbor,
+    biome: Biome::new("venice"),
     night: 0.06,
     wet: 0.65,
     clouds: 0.45,
@@ -747,7 +739,7 @@ const VENICE: Theme = Theme {
 };
 
 const TOKYO: Theme = Theme {
-    biome: Biome::City,
+    biome: Biome::new("tokyo"),
     night: 1.0,
     wet: 1.0,
     clouds: 0.35,
@@ -769,8 +761,133 @@ const TOKYO: Theme = Theme {
 };
 
 /// Neutral daylight studio used for the 3D garage showroom (independent of track time of day).
+const MONZA: Theme = Theme {
+    biome: Biome::new("monza-park"),
+    night: 0.0,
+    wet: 0.08,
+    clouds: 0.3,
+    synth_sun: 0.0,
+    neon_band: 0.0,
+    sun_power: 1.12,
+    sun_dir: [0.34, 0.40, 1.0],
+    sky_zen: [0.03, 0.13, 0.42],
+    sky_hi: [0.10, 0.32, 0.66],
+    sky_lo: [0.40, 0.62, 0.86],
+    sky_hor: [0.74, 0.84, 0.92],
+    sun_col: [1.0, 0.96, 0.86],
+    fog_col: [0.55, 0.64, 0.72],
+    fog: [190.0, 920.0],
+    ground: [0.06, 0.16, 0.05],
+    ground_hi: [0.12, 0.25, 0.08],
+    prop: [0.02, 0.07, 0.025],
+    prop_hi: [0.07, 0.16, 0.05],
+    accent: [0.95, 0.35, 0.25],
+    accent_hex: "#f25a3a",
+    ..FOREST
+};
+
+const ARDENNES: Theme = Theme {
+    biome: Biome::new("ardennes"),
+    night: 0.24,
+    wet: 0.78,
+    clouds: 0.88,
+    synth_sun: 0.0,
+    neon_band: 0.0,
+    sun_power: 0.82,
+    sun_dir: [-0.30, 0.30, 1.0],
+    sky_zen: [0.04, 0.06, 0.10],
+    sky_hi: [0.12, 0.16, 0.22],
+    sky_lo: [0.28, 0.34, 0.40],
+    sky_hor: [0.52, 0.56, 0.58],
+    sun_col: [0.95, 0.93, 0.86],
+    fog_col: [0.34, 0.38, 0.40],
+    fog: [80.0, 560.0],
+    ground: [0.05, 0.11, 0.05],
+    ground_hi: [0.10, 0.17, 0.07],
+    accent: [0.25, 0.82, 0.48],
+    accent_hex: "#3fd07a",
+    ..FOREST
+};
+
+const BRAZIL: Theme = Theme {
+    biome: Biome::new("brazil-plateau"),
+    night: 0.06,
+    wet: 0.30,
+    clouds: 0.55,
+    synth_sun: 0.0,
+    neon_band: 0.0,
+    sun_power: 1.06,
+    sun_dir: [0.30, 0.44, 1.0],
+    sky_zen: [0.04, 0.14, 0.36],
+    sky_hi: [0.14, 0.34, 0.58],
+    sky_lo: [0.48, 0.62, 0.76],
+    sky_hor: [0.92, 0.64, 0.44],
+    sun_col: [1.0, 0.90, 0.72],
+    fog_col: [0.56, 0.52, 0.48],
+    fog: [150.0, 820.0],
+    ground: [0.16, 0.14, 0.07],
+    ground_hi: [0.26, 0.22, 0.10],
+    prop: [0.03, 0.15, 0.05],
+    prop_hi: [0.10, 0.28, 0.09],
+    accent: [0.98, 0.78, 0.25],
+    accent_hex: "#f9c74f",
+    ..HILLS
+};
+
+const STYRIA: Theme = Theme {
+    biome: Biome::new("styria"),
+    night: 0.0,
+    wet: 0.14,
+    clouds: 0.35,
+    synth_sun: 0.0,
+    neon_band: 0.0,
+    sun_power: 1.16,
+    sun_dir: [-0.24, 0.40, 1.0],
+    sky_zen: [0.02, 0.11, 0.40],
+    sky_hi: [0.08, 0.30, 0.68],
+    sky_lo: [0.36, 0.62, 0.88],
+    sky_hor: [0.76, 0.86, 0.95],
+    sun_col: [1.0, 0.97, 0.92],
+    fog_col: [0.62, 0.72, 0.84],
+    fog: [180.0, 980.0],
+    ground: [0.12, 0.24, 0.08],
+    ground_hi: [0.24, 0.40, 0.14],
+    rock: [0.22, 0.22, 0.24],
+    rock_hi: [0.52, 0.52, 0.56],
+    prop: [0.02, 0.08, 0.03],
+    prop_hi: [0.08, 0.20, 0.07],
+    accent: [0.96, 0.28, 0.22],
+    accent_hex: "#f5473a",
+    ..ALPS
+};
+
+const DUNES: Theme = Theme {
+    biome: Biome::new("north-sea-dunes"),
+    night: 0.04,
+    wet: 0.36,
+    clouds: 0.72,
+    synth_sun: 0.0,
+    neon_band: 0.08,
+    sun_power: 1.0,
+    sun_dir: [0.28, 0.32, 1.0],
+    sky_zen: [0.04, 0.12, 0.34],
+    sky_hi: [0.16, 0.30, 0.52],
+    sky_lo: [0.48, 0.58, 0.68],
+    sky_hor: [0.82, 0.74, 0.62],
+    sun_col: [1.0, 0.93, 0.82],
+    fog_col: [0.52, 0.56, 0.60],
+    fog: [120.0, 720.0],
+    ground: [0.52, 0.44, 0.30],
+    ground_hi: [0.68, 0.58, 0.40],
+    prop: [0.10, 0.18, 0.07],
+    prop_hi: [0.24, 0.32, 0.12],
+    accent: [0.15, 0.78, 0.92],
+    accent_hex: "#27c7eb",
+    ..COAST
+};
+
 pub const STUDIO: Theme = Theme {
-    biome: Biome::City,
+    biome: Biome::new("studio"),
     night: 0.0,
     wet: 0.0,
     clouds: 0.0,
@@ -811,14 +928,14 @@ mod tests {
     #[test]
     fn all_presets_are_distinct_and_cyclic() {
         let mut seen = std::collections::HashSet::new();
-        for id in 0..23 {
+        for id in 0..28 {
             let th = Theme::preset(id);
             assert!(seen.insert(format!("{:?}", th)), "duplicate theme preset at {id}");
             assert!(th.accent_hex.starts_with('#') && th.accent_hex.len() == 7);
         }
-        assert_eq!(seen.len(), 23);
+        assert_eq!(seen.len(), 28);
         let a = Theme::preset(4);
-        let b = Theme::preset(4 + 23);
+        let b = Theme::preset(4 + 28);
         assert_eq!(a.accent_hex, b.accent_hex);
     }
 }

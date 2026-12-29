@@ -1,0 +1,451 @@
+{
+  "schema": "virazh3d.incoming.track.v1",
+  "id": "monza",
+  "name_ru": "Монца",
+  "name_en": "Autodromo Nazionale Monza",
+  "tagline_ru": "Парк скорости: длинные прямые, шиканы и параболика",
+  "country_ru": "Италия",
+  "country_code": "IT",
+  "city": "Монца",
+  "biome": "temperate_park",
+  "biome_ru": "Ломбардский парк",
+  "environment_hint_ru": "Вековые платаны и сосны, кирпичные виллы и паддок, красно-белые поребрики и барьеры; сухой солнечный день или золотой час.",
+  "length_m": 2950.0,
+  "half_width_m": 7.6,
+  "road_width_m": 15.2,
+  "bank_deg": 26.0,
+  "corners": 11,
+  "scale_source_to_arcade": 0.5092,
+  "units": "metres; x = right/east-ish after rotation, z = up/north-ish after rotation",
+  "projection": {
+    "type": "local tangent plane (WGS84 equirectangular at origin)",
+    "origin_lat": 45.6189632,
+    "origin_lon": 9.2811729,
+    "start_node_id": 1828499259,
+    "start_lat": 45.6189632,
+    "start_lon": 9.2811729,
+    "note": "Origin corresponds to track point 0 (start/finish). Control points are rotated so point 0 -> point 1 points +X; loop is clockwise in x-right / z-up."
+  },
+  "closed": true,
+  "orientation": "clockwise (x-right, z-up)",
+  "control_points_count": 42,
+  "control_points": [
+    [
+      0.0,
+      278.27
+    ],
+    [
+      72.02,
+      278.27
+    ],
+    [
+      144.04,
+      279.42
+    ],
+    [
+      214.6,
+      280.53
+    ],
+    [
+      286.62,
+      281.66
+    ],
+    [
+      339.97,
+      262.32
+    ],
+    [
+      408.47,
+      284.03
+    ],
+    [
+      478.93,
+      286.83
+    ],
+    [
+      549.17,
+      274.17
+    ],
+    [
+      606.03,
+      231.04
+    ],
+    [
+      641.7,
+      168.95
+    ],
+    [
+      658.08,
+      100.43
+    ],
+    [
+      671.14,
+      29.59
+    ],
+    [
+      682.67,
+      -41.51
+    ],
+    [
+      716.77,
+      -95.65
+    ],
+    [
+      744.56,
+      -160.46
+    ],
+    [
+      772.74,
+      -226.65
+    ],
+    [
+      729.15,
+      -272.82
+    ],
+    [
+      658.5,
+      -286.83
+    ],
+    [
+      596.22,
+      -277.11
+    ],
+    [
+      554.81,
+      -218.16
+    ],
+    [
+      513.41,
+      -159.22
+    ],
+    [
+      467.27,
+      -104.09
+    ],
+    [
+      414.42,
+      -55.15
+    ],
+    [
+      362.71,
+      -7.14
+    ],
+    [
+      309.92,
+      41.87
+    ],
+    [
+      257.13,
+      90.87
+    ],
+    [
+      193.15,
+      106.21
+    ],
+    [
+      132.16,
+      136.6
+    ],
+    [
+      60.14,
+      137.99
+    ],
+    [
+      -11.89,
+      138.6
+    ],
+    [
+      -83.92,
+      138.61
+    ],
+    [
+      -154.48,
+      138.61
+    ],
+    [
+      -226.51,
+      138.55
+    ],
+    [
+      -298.54,
+      138.48
+    ],
+    [
+      -370.5,
+      139.35
+    ],
+    [
+      -400.02,
+      195.09
+    ],
+    [
+      -355.23,
+      248.83
+    ],
+    [
+      -286.07,
+      267.02
+    ],
+    [
+      -214.55,
+      275.5
+    ],
+    [
+      -144.06,
+      277.94
+    ],
+    [
+      -72.03,
+      278.11
+    ]
+  ],
+  "contour_closed_m": [
+    [
+      0.0,
+      278.27
+    ],
+    [
+      72.02,
+      278.27
+    ],
+    [
+      144.04,
+      279.42
+    ],
+    [
+      214.6,
+      280.53
+    ],
+    [
+      286.62,
+      281.66
+    ],
+    [
+      339.97,
+      262.32
+    ],
+    [
+      408.47,
+      284.03
+    ],
+    [
+      478.93,
+      286.83
+    ],
+    [
+      549.17,
+      274.17
+    ],
+    [
+      606.03,
+      231.04
+    ],
+    [
+      641.7,
+      168.95
+    ],
+    [
+      658.08,
+      100.43
+    ],
+    [
+      671.14,
+      29.59
+    ],
+    [
+      682.67,
+      -41.51
+    ],
+    [
+      716.77,
+      -95.65
+    ],
+    [
+      744.56,
+      -160.46
+    ],
+    [
+      772.74,
+      -226.65
+    ],
+    [
+      729.15,
+      -272.82
+    ],
+    [
+      658.5,
+      -286.83
+    ],
+    [
+      596.22,
+      -277.11
+    ],
+    [
+      554.81,
+      -218.16
+    ],
+    [
+      513.41,
+      -159.22
+    ],
+    [
+      467.27,
+      -104.09
+    ],
+    [
+      414.42,
+      -55.15
+    ],
+    [
+      362.71,
+      -7.14
+    ],
+    [
+      309.92,
+      41.87
+    ],
+    [
+      257.13,
+      90.87
+    ],
+    [
+      193.15,
+      106.21
+    ],
+    [
+      132.16,
+      136.6
+    ],
+    [
+      60.14,
+      137.99
+    ],
+    [
+      -11.89,
+      138.6
+    ],
+    [
+      -83.92,
+      138.61
+    ],
+    [
+      -154.48,
+      138.61
+    ],
+    [
+      -226.51,
+      138.55
+    ],
+    [
+      -298.54,
+      138.48
+    ],
+    [
+      -370.5,
+      139.35
+    ],
+    [
+      -400.02,
+      195.09
+    ],
+    [
+      -355.23,
+      248.83
+    ],
+    [
+      -286.07,
+      267.02
+    ],
+    [
+      -214.55,
+      275.5
+    ],
+    [
+      -144.06,
+      277.94
+    ],
+    [
+      -72.03,
+      278.11
+    ],
+    [
+      0.0,
+      278.27
+    ]
+  ],
+  "control_polyline_length_m": 2950.01,
+  "qa": {
+    "self_intersections_control_polygon": 0,
+    "simulated_with_game_build_path": true,
+    "simulated_path_length_m": 2950.0,
+    "self_intersections_smoothed_centerline": 0,
+    "min_radius_m": 42.98,
+    "p95_radius_m": 74.51,
+    "min_nonadjacent_clearance_m": 85.42,
+    "clearance_arc_separation_m": 100.0,
+    "road_width_clearance_margin_m": 70.22,
+    "mean_deviation_from_scaled_osm_m": 15.06,
+    "hausdorff_from_scaled_osm_m": 33.61,
+    "min_control_spacing_m": 56.75,
+    "max_control_spacing_m": 72.04
+  },
+  "source": {
+    "name": "OpenStreetMap",
+    "dataset": "Autodromo Nazionale Monza",
+    "copyright": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0 (Open Database License)",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors",
+    "osm_relation_id": 284565,
+    "osm_relation_url": "https://www.openstreetmap.org/relation/284565",
+    "osm_full_xml_url": "https://www.openstreetmap.org/api/0.6/relation/284565/full",
+    "osm_way_ids_ordered": [
+      19842206,
+      179968242,
+      179968264,
+      179968220,
+      179968262,
+      179968245,
+      179968263,
+      179968229,
+      179968251,
+      179968230,
+      179968252,
+      179968228,
+      1443867792,
+      1443867793,
+      179968254,
+      179968226,
+      179968249,
+      179968239,
+      179968257,
+      179968234
+    ],
+    "overpass_query": "[out:json][timeout:120];\nrel(284565);\nout body;\nway(r);\nout tags geom;",
+    "overpass_api_url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A120%5D%3B%0Arel%28284565%29%3B%0Aout%20body%3B%0Away%28r%29%3B%0Aout%20tags%20geom%3B",
+    "overpass_mirrors": [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ],
+    "raw_extract": "_raw/osm/monza_relation.json",
+    "extract_date": "2026-12-29",
+    "official_length_m": 5793,
+    "osm_centerline_length_m": 5794.1,
+    "osm_vertices": 293,
+    "excluded_ways": [],
+    "method": "OSM relation type=circuit member ways (pit_lane excluded) -> WGS84 local tangent projection -> clockwise orientation, start/finish at OSM start node -> uniform equi-arc-length sampling in local metres -> scaled to length_m -> rounded to 1 cm -> validated against ported build_path()."
+  },
+  "rust_spec_file": "rust/monza_spec.rs",
+  "game_theme_hint": "temperate_park",
+  "hill": {
+    "amp": 1.6,
+    "wavelength_m": 110.0,
+    "phase": 0.4
+  },
+  "hill2": {
+    "amp": 0.45,
+    "wavelength_m": 34.0,
+    "phase": 1.3
+  }
+}

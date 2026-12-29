@@ -4,7 +4,7 @@
 pub use virazh_assets::Vertex;
 use virazh_assets::vprop as props;
 use glam::{Mat4, Vec3};
-use virazh_sim::theme::{Biome, Theme};
+use virazh_sim::theme::Theme;
 use virazh_sim::track::ROAD_HALF;
 use virazh_sim::Track;
 
@@ -458,6 +458,75 @@ pub fn coin_template() -> Mesh {
     m
 }
 
+/// Vertical cylinder (axis +Y) from `y0` to `y1`, used by the destructible roadwork props.
+fn vcyl(m: &mut Mesh, cx: f32, cz: f32, r0: f32, r1: f32, y0: f32, y1: f32, color: [f32; 4], sides: usize) {
+    for i in 0..sides {
+        let a0 = i as f32 / sides as f32 * std::f32::consts::TAU;
+        let a1 = (i + 1) as f32 / sides as f32 * std::f32::consts::TAU;
+        let (s0, c0) = a0.sin_cos();
+        let (s1, c1) = a1.sin_cos();
+        let n = Vec3::new((c0 + c1) * 0.5, 0.0, (s0 + s1) * 0.5);
+        m.quad(
+            Vec3::new(cx + c0 * r0, y0, cz + s0 * r0),
+            Vec3::new(cx + c1 * r0, y0, cz + s1 * r0),
+            Vec3::new(cx + c1 * r1, y1, cz + s1 * r1),
+            Vec3::new(cx + c0 * r1, y1, cz + s0 * r1),
+            n,
+            color,
+            PROP_KIND,
+            false,
+        );
+    }
+}
+
+/// Destructible obstacles on the shoulder: 0 = striped barrel, 1 = wooden crate, 2 = roadwork board.
+pub fn obstacle_template(kind: u8) -> Mesh {
+    let mut m = Mesh::new();
+    match kind % 3 {
+        0 => {
+            let orange = rgba(1.0, 0.36, 0.05, 1.0);
+            let white = rgba(0.94, 0.94, 0.90, 1.0);
+            let dark = rgba(0.14, 0.13, 0.13, 1.0);
+            for (y0, y1, col) in [
+                (0.0, 0.22, dark),
+                (0.22, 0.46, orange),
+                (0.46, 0.64, white),
+                (0.64, 0.88, orange),
+                (0.88, 0.96, dark),
+            ] {
+                vcyl(&mut m, 0.0, 0.0, 0.42, 0.42, y0, y1, col, 10);
+            }
+            vcyl(&mut m, 0.0, 0.0, 0.33, 0.33, 0.96, 0.965, dark, 10);
+        }
+        1 => {
+            let wood = rgba(0.62, 0.38, 0.16, 1.0);
+            let edge = rgba(0.36, 0.21, 0.08, 1.0);
+            let tape = rgba(1.0, 0.78, 0.08, 1.0);
+            m.box_at(Vec3::new(0.0, 0.46, 0.0), Vec3::new(0.46, 0.46, 0.46), wood, PROP_KIND, false);
+            m.box_at(Vec3::new(0.0, 0.92, 0.0), Vec3::new(0.5, 0.05, 0.5), edge, PROP_KIND, false);
+            m.box_at(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.5, 0.05, 0.5), edge, PROP_KIND, false);
+            m.box_at(Vec3::new(0.0, 0.46, 0.47), Vec3::new(0.1, 0.46, 0.02), tape, PROP_KIND, false);
+            m.box_at(Vec3::new(0.47, 0.46, 0.0), Vec3::new(0.02, 0.46, 0.1), tape, PROP_KIND, false);
+        }
+        _ => {
+            let orange = rgba(1.0, 0.38, 0.05, 1.0);
+            let white = rgba(0.95, 0.95, 0.92, 1.0);
+            let dark = rgba(0.10, 0.10, 0.12, 1.0);
+            // A-frame board facing traffic (-Z) with orange/white diagonal blocks
+            for (i, col) in [orange, white, orange, white, orange].iter().enumerate() {
+                let x = -0.96 + i as f32 * 0.48;
+                m.box_at(Vec3::new(x, 0.72, 0.0), Vec3::new(0.235, 0.26, 0.07), *col, PROP_KIND, false);
+            }
+            m.box_at(Vec3::new(0.0, 0.44, 0.0), Vec3::new(1.18, 0.045, 0.09), dark, PROP_KIND, false);
+            for sx in [-0.95f32, 0.95] {
+                m.box_at(Vec3::new(sx, 0.22, 0.0), Vec3::new(0.06, 0.24, 0.34), dark, PROP_KIND, false);
+            }
+            m.box_at(Vec3::new(0.0, 1.05, 0.0), Vec3::new(0.16, 0.08, 0.08), dark, PROP_KIND, false);
+        }
+    }
+    m
+}
+
 /// Cheap deterministic hash noise for prop jitter.
 fn hash(i: u32) -> f32 {
     let mut x = i.wrapping_mul(2654435761);
@@ -673,18 +742,18 @@ enum Look {
 }
 
 fn look_of(th: &Theme) -> Look {
-    match th.biome {
-        Biome::Coast if th.coral > 0.5 => Look::Coral,
-        Biome::Coast => Look::Coast,
-        Biome::City => Look::City,
-        Biome::Snow if th.aurora > 1.0 => Look::Polar,
-        Biome::Snow => Look::Snow,
-        Biome::Desert => Look::Desert,
-        Biome::Storm => Look::Storm,
-        Biome::Crystal => Look::Crystal,
-        Biome::Harbor => Look::Harbor,
-        Biome::Hills => Look::Hills,
-        Biome::Forest => Look::Forest,
+    match th.biome.key() {
+        "sunset-coast" | "barcelona" | "north-sea-dunes" => Look::Coast,
+        "coral-reef" => Look::Coral,
+        "neon-city" | "london" | "tokyo" | "studio" => Look::City,
+        "ice-pass" | "alps" | "styria" => Look::Snow,
+        "polar-storm" | "iceland" => Look::Polar,
+        "obsidian-dunes" | "dubai" | "nevada" => Look::Desert,
+        "storm-cape" => Look::Storm,
+        "amethyst-wastes" => Look::Crystal,
+        "ceres-harbor" | "monaco" | "san-diego" | "venice" => Look::Harbor,
+        "silicon-hills" | "great-wall" | "brazil-plateau" => Look::Hills,
+        _ => Look::Forest,
     }
 }
 

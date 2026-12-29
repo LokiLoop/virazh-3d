@@ -7,7 +7,7 @@ use virazh_render::mesh::{self, Mesh, ROAD_SURFACE_LIFT};
 use virazh_core::{SceneManager, Settings};
 use virazh_plugins::{FrameInfo, PluginHost};
 use virazh_render::{basis_matrix, rotated_basis, Camera, CarRender, Renderer, Sprite};
-use virazh_sim::{CarTuning, EventKind, Input, Phase, Race, Track, BASE_VMAX};
+use virazh_sim::{CarTuning, Difficulty, EventKind, Input, Phase, Race, Track, BASE_VMAX};
 
 const STEP: f32 = 1.0 / 120.0;
 const TAU: f32 = std::f32::consts::TAU;
@@ -45,6 +45,8 @@ pub struct Game {
     tuning: CarTuning,
     /// Lap count applied to the next started race (1..=99).
     laps: u32,
+    difficulty: Difficulty,
+    obstacle_tpl: [Mesh; 3],
     paints: [[f32; 4]; 64],
     rims: [[f32; 4]; 64],
     showroom: bool,
@@ -163,6 +165,12 @@ impl Game {
             lineup: [0, 2, 4, 6],
             tuning: CarTuning::default(),
             laps: 1,
+            difficulty: Difficulty::Normal,
+            obstacle_tpl: [
+                mesh::obstacle_template(0),
+                mesh::obstacle_template(1),
+                mesh::obstacle_template(2),
+            ],
             paints: [[0.0; 4]; 64],
             rims: [[0.0; 4]; 64],
             showroom: false,
@@ -346,8 +354,16 @@ impl Game {
         self.laps = laps.clamp(1, 99);
     }
 
+    pub fn set_difficulty(&mut self, difficulty: Difficulty) {
+        self.difficulty = difficulty;
+    }
+
+    pub fn set_difficulty_level(&mut self, level: u32) {
+        self.difficulty = Difficulty::from_u32(level);
+    }
+
     pub fn start_race(&mut self) {
-        let mut race = Race::with_tuning_laps(self.track.clone(), self.tuning, self.laps);
+        let mut race = Race::with_options(self.track.clone(), self.tuning, self.laps, self.difficulty);
         self.events.clear();
         for ev in race.drain_events() {
             self.push_race_event(ev.kind, ev.value);
@@ -443,6 +459,8 @@ impl Game {
             EventKind::NitroPerfect => ("nitro_perfect", 0.35),
             EventKind::NitroEnd => ("nitro_end", 0.0),
             EventKind::Takedown => ("takedown", 0.4),
+            EventKind::Knockout => ("knockout", 0.55),
+            EventKind::Smash => ("smash", 0.22),
             EventKind::Scrape => ("scrape", 0.14),
             EventKind::Crash => ("crash", 0.3 + (value / 15.0).clamp(0.0, 1.0) * 0.6),
             EventKind::WrongWay => ("wrong_way", 0.0),
@@ -462,6 +480,8 @@ impl Game {
         // Hit-stop: brief sim freeze on heavy impacts so hits land with weight.
         let hs = match kind {
             EventKind::Takedown => 0.055,
+            EventKind::Knockout => 0.075,
+            EventKind::Smash => 0.02,
             EventKind::Crash => 0.045,
             EventKind::NitroPerfect => 0.018,
             _ => 0.0,
@@ -471,6 +491,8 @@ impl Game {
         }
         match kind {
             EventKind::Takedown
+            | EventKind::Knockout
+            | EventKind::Smash
             | EventKind::Crash
             | EventKind::Coin
             | EventKind::NearMiss
@@ -657,7 +679,8 @@ impl Game {
         let Some((pos, fw, r, u)) = self.player_basis() else { return };
         for (kind, value) in bursts {
             match kind {
-                EventKind::Crash => self.fx.burst_crash(pos, fw, r, u),
+                EventKind::Crash | EventKind::Knockout => self.fx.burst_crash(pos, fw, r, u),
+                EventKind::Smash => self.fx.burst_smash(pos + fw * 2.4, fw, r, u),
                 EventKind::Coin => self.fx.burst_coin(pos + fw * 2.0 + u * 1.1),
                 EventKind::NearMiss | EventKind::Takedown => self.fx.burst_near_miss(pos, fw, r, u, value),
                 EventKind::NitroStart => self.fx.burst_nitro(pos, fw, r, u, false),
@@ -854,13 +877,33 @@ impl Game {
                         let model = Mat4::from_translation(pos) * Mat4::from_rotation_y(ang) * Mat4::from_rotation_x(f.bank * 0.0);
                         self.dyn_mesh.append(&self.coin_tpl, &model, None);
                     }
-                    // AI cars
+                    // destructible roadworks ahead of the player
+                    for o in &race.obstacles {
+                        if o.broken || o.s < ps - 20.0 || o.s > ps + 220.0 {
+                            continue;
+                        }
+                        let f = self.track.frame(o.s);
+                        let pos = self.track.point(o.s, o.d) + f.up * ROAD_SURFACE_LIFT;
+                        let (r, u, fw) = rotated_basis(f.right, f.up, f.tangent, 0.0, 0.0, 0.0);
+                        let model = basis_matrix(pos, r, u, fw);
+                        self.dyn_mesh.blob_shadow(&model);
+                        self.dyn_mesh.append(&self.obstacle_tpl[(o.kind as usize) % 3], &model, None);
+                    }
+                    // AI cars (knocked-down rivals spin out like wrecked cars)
                     let dt = 1.0 / 60.0;
                     for (i, a) in race.ai.iter().enumerate() {
                         let idx = i + 1;
                         let dd = if self.last_ok[idx] { (a.d - self.last_d[idx]).clamp(-2.0, 2.0) } else { 0.0 };
                         let yaw = (dd / dt / a.v.max(8.0)).atan().clamp(-0.55, 0.55);
-                        self.append_car(a.s, a.d, 0.0, yaw, 0.0, 0.0, a.color as usize, 0.0, a.v, dt, (yaw * 1.8).clamp(-1.0, 1.0));
+                        let (lift, pitch, roll, flame) = if a.stun > 0.0 || a.wreck > 0.0 {
+                            let t = self.time * 11.0 + a.lane_phase;
+                            let k = (a.stun / 1.6).clamp(0.25, 1.0);
+                            (0.12 + t.sin().abs() * 0.28 * k, t.sin() * 0.85 * k, t.cos() * 1.15 * k, 0.0)
+                        } else {
+                            let fl = if a.nitro_t > 0.0 { 0.85 } else { 0.0 };
+                            (0.0, 0.0, 0.0, fl)
+                        };
+                        self.append_car(a.s, a.d, lift, yaw, pitch, roll, a.color as usize, flame, a.v, dt, (yaw * 1.8).clamp(-1.0, 1.0));
                         self.last_d[idx] = a.d;
                         self.last_ok[idx] = true;
                     }
@@ -868,7 +911,23 @@ impl Game {
                     let p = race.player.clone();
                     let yaw = race.heading;
                     let roll = -race.steer_cur * if race.drift { 0.17 } else { 0.085 };
-                    if race.wreck_timer <= 0.0 {
+                    if race.wreck_timer > 0.0 {
+                        // wrecked car tumbles on the road instead of vanishing
+                        let t = race.wreck_timer * 9.0;
+                        self.append_car(
+                            p.s,
+                            p.d,
+                            0.16 + (t * 0.8).sin().abs() * 0.34,
+                            yaw,
+                            (t * 0.85).sin() * 1.15,
+                            t.cos() * 1.35,
+                            0,
+                            0.0,
+                            p.v,
+                            dt,
+                            0.0,
+                        );
+                    } else {
                         let blink = race.invuln > 0.0 && ((self.time * 12.0) as i32) % 2 == 0 && race.phase != Phase::Countdown;
                         if !blink {
                             let flame = if race.nitro_active {
@@ -929,7 +988,7 @@ impl Game {
                     .collect();
                 let ghost_delta = self.ghost_delta(race);
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":{},\"progress\":{:.4},\"lap\":{},\"laps\":{},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{},\"elimAi\":{},\"playerOut\":{}}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":{},\"progress\":{:.4},\"lap\":{},\"laps\":{},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{},\"knockouts\":{},\"smashes\":{},\"difficulty\":\"{}\",\"elimAi\":{},\"playerOut\":{}}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -967,6 +1026,9 @@ impl Game {
                     race.drift_best,
                     race.perfect_nitros,
                     race.knockdowns,
+                    race.knockouts,
+                    race.smashes,
+                    race.difficulty.key(),
                     race.eliminated_ai,
                     race.player_out,
                 )

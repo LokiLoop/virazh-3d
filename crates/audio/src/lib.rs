@@ -79,6 +79,8 @@ impl Mixer {
             EventKind::NitroPerfect => ("nitro_perfect", 0.95, 1.0),
             EventKind::NitroEnd => return,
             EventKind::Takedown => ("near_miss", 0.9, 0.78),
+            EventKind::Knockout => ("crash", 1.0, 0.72),
+            EventKind::Smash => ("crash", 0.6, 1.28),
             EventKind::Crash => ("crash", 0.55 + (value / 15.0).clamp(0.0, 1.0) * 0.45, 1.0),
             EventKind::WrongWay => return,
             EventKind::Scrape => return,

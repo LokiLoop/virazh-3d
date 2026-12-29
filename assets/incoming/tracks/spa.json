@@ -1,0 +1,477 @@
+{
+  "schema": "virazh3d.incoming.track.v1",
+  "id": "spa",
+  "name_ru": "Спа-Франкоршам",
+  "name_en": "Circuit de Spa-Francorchamps",
+  "tagline_ru": "Арденнский лес, Eau Rouge и мокрый асфальт",
+  "country_ru": "Бельгия",
+  "country_code": "BE",
+  "city": "Спа",
+  "biome": "misty_forest",
+  "biome_ru": "Арденнский хвойный лес",
+  "environment_hint_ru": "Тёмные ели и туман, влажный асфальт, перепад высот Eau Rouge/Raidillon, красно-жёлтые поребрики; пасмурно или лёгкий дождь.",
+  "length_m": 3100.0,
+  "half_width_m": 7.6,
+  "road_width_m": 15.2,
+  "bank_deg": 28.0,
+  "corners": 19,
+  "scale_source_to_arcade": 0.4426,
+  "units": "metres; x = right/east-ish after rotation, z = up/north-ish after rotation",
+  "projection": {
+    "type": "local tangent plane (WGS84 equirectangular at origin)",
+    "origin_lat": 50.4440643,
+    "origin_lon": 5.9651626,
+    "start_node_id": 258602622,
+    "start_lat": 50.4440643,
+    "start_lon": 5.9651626,
+    "note": "Origin corresponds to track point 0 (start/finish). Control points are rotated so point 0 -> point 1 points +X; loop is clockwise in x-right / z-up."
+  },
+  "closed": true,
+  "orientation": "clockwise (x-right, z-up)",
+  "control_points_count": 44,
+  "control_points": [
+    [
+      0.0,
+      -194.3
+    ],
+    [
+      74.56,
+      -194.3
+    ],
+    [
+      113.74,
+      -212.57
+    ],
+    [
+      51.33,
+      -253.26
+    ],
+    [
+      -16.56,
+      -279.37
+    ],
+    [
+      -89.73,
+      -293.65
+    ],
+    [
+      -160.89,
+      -308.98
+    ],
+    [
+      -231.35,
+      -319.28
+    ],
+    [
+      -302.7,
+      -311.85
+    ],
+    [
+      -377.12,
+      -316.26
+    ],
+    [
+      -448.89,
+      -305.99
+    ],
+    [
+      -521.33,
+      -288.37
+    ],
+    [
+      -593.78,
+      -270.74
+    ],
+    [
+      -664.67,
+      -253.4
+    ],
+    [
+      -737.1,
+      -235.75
+    ],
+    [
+      -780.82,
+      -189.81
+    ],
+    [
+      -847.16,
+      -159.8
+    ],
+    [
+      -857.64,
+      -88.25
+    ],
+    [
+      -864.41,
+      -13.99
+    ],
+    [
+      -819.09,
+      -4.51
+    ],
+    [
+      -811.53,
+      -77.94
+    ],
+    [
+      -742.52,
+      -97.77
+    ],
+    [
+      -671.28,
+      -119.44
+    ],
+    [
+      -600.99,
+      -144.27
+    ],
+    [
+      -540.88,
+      -116.04
+    ],
+    [
+      -527.95,
+      -45.97
+    ],
+    [
+      -570.35,
+      13.08
+    ],
+    [
+      -616.57,
+      71.58
+    ],
+    [
+      -622.38,
+      134.88
+    ],
+    [
+      -594.11,
+      192.73
+    ],
+    [
+      -628.2,
+      257.24
+    ],
+    [
+      -600.81,
+      310.33
+    ],
+    [
+      -532.2,
+      319.28
+    ],
+    [
+      -486.24,
+      261.44
+    ],
+    [
+      -462.58,
+      190.96
+    ],
+    [
+      -458.11,
+      118.49
+    ],
+    [
+      -459.14,
+      43.99
+    ],
+    [
+      -432.34,
+      -22.93
+    ],
+    [
+      -387.37,
+      -82.35
+    ],
+    [
+      -319.23,
+      -104.13
+    ],
+    [
+      -245.76,
+      -116.62
+    ],
+    [
+      -178.28,
+      -144.08
+    ],
+    [
+      -144.76,
+      -189.39
+    ],
+    [
+      -74.56,
+      -194.45
+    ]
+  ],
+  "contour_closed_m": [
+    [
+      0.0,
+      -194.3
+    ],
+    [
+      74.56,
+      -194.3
+    ],
+    [
+      113.74,
+      -212.57
+    ],
+    [
+      51.33,
+      -253.26
+    ],
+    [
+      -16.56,
+      -279.37
+    ],
+    [
+      -89.73,
+      -293.65
+    ],
+    [
+      -160.89,
+      -308.98
+    ],
+    [
+      -231.35,
+      -319.28
+    ],
+    [
+      -302.7,
+      -311.85
+    ],
+    [
+      -377.12,
+      -316.26
+    ],
+    [
+      -448.89,
+      -305.99
+    ],
+    [
+      -521.33,
+      -288.37
+    ],
+    [
+      -593.78,
+      -270.74
+    ],
+    [
+      -664.67,
+      -253.4
+    ],
+    [
+      -737.1,
+      -235.75
+    ],
+    [
+      -780.82,
+      -189.81
+    ],
+    [
+      -847.16,
+      -159.8
+    ],
+    [
+      -857.64,
+      -88.25
+    ],
+    [
+      -864.41,
+      -13.99
+    ],
+    [
+      -819.09,
+      -4.51
+    ],
+    [
+      -811.53,
+      -77.94
+    ],
+    [
+      -742.52,
+      -97.77
+    ],
+    [
+      -671.28,
+      -119.44
+    ],
+    [
+      -600.99,
+      -144.27
+    ],
+    [
+      -540.88,
+      -116.04
+    ],
+    [
+      -527.95,
+      -45.97
+    ],
+    [
+      -570.35,
+      13.08
+    ],
+    [
+      -616.57,
+      71.58
+    ],
+    [
+      -622.38,
+      134.88
+    ],
+    [
+      -594.11,
+      192.73
+    ],
+    [
+      -628.2,
+      257.24
+    ],
+    [
+      -600.81,
+      310.33
+    ],
+    [
+      -532.2,
+      319.28
+    ],
+    [
+      -486.24,
+      261.44
+    ],
+    [
+      -462.58,
+      190.96
+    ],
+    [
+      -458.11,
+      118.49
+    ],
+    [
+      -459.14,
+      43.99
+    ],
+    [
+      -432.34,
+      -22.93
+    ],
+    [
+      -387.37,
+      -82.35
+    ],
+    [
+      -319.23,
+      -104.13
+    ],
+    [
+      -245.76,
+      -116.62
+    ],
+    [
+      -178.28,
+      -144.08
+    ],
+    [
+      -144.76,
+      -189.39
+    ],
+    [
+      -74.56,
+      -194.45
+    ],
+    [
+      0.0,
+      -194.3
+    ]
+  ],
+  "control_polyline_length_m": 3099.98,
+  "qa": {
+    "self_intersections_control_polygon": 0,
+    "simulated_with_game_build_path": true,
+    "simulated_path_length_m": 3100.0,
+    "self_intersections_smoothed_centerline": 0,
+    "min_radius_m": 12.54,
+    "p95_radius_m": 59.88,
+    "min_nonadjacent_clearance_m": 56.61,
+    "clearance_arc_separation_m": 100.0,
+    "road_width_clearance_margin_m": 41.41,
+    "mean_deviation_from_scaled_osm_m": 43.65,
+    "hausdorff_from_scaled_osm_m": 112.66,
+    "min_control_spacing_m": 43.23,
+    "max_control_spacing_m": 74.57
+  },
+  "source": {
+    "name": "OpenStreetMap",
+    "dataset": "Circuit de Spa-Francorchamps",
+    "copyright": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0 (Open Database License)",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors",
+    "osm_relation_id": 284560,
+    "osm_relation_url": "https://www.openstreetmap.org/relation/284560",
+    "osm_full_xml_url": "https://www.openstreetmap.org/api/0.6/relation/284560/full",
+    "osm_way_ids_ordered": [
+      613486590,
+      637268672,
+      126807105,
+      178964809,
+      176133745,
+      126807114,
+      176133746,
+      126807100,
+      175371365,
+      175371353,
+      126807116,
+      126807109,
+      126807101,
+      126807103,
+      1359025267,
+      126807106,
+      1359025268,
+      126807112,
+      126807111,
+      175195997,
+      126807113,
+      24449918,
+      1430527230,
+      126835638,
+      126835637,
+      126835639,
+      126807110,
+      175178448,
+      175178443,
+      126807099
+    ],
+    "overpass_query": "[out:json][timeout:120];\nrel(284560);\nout body;\nway(r);\nout tags geom;",
+    "overpass_api_url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A120%5D%3B%0Arel%28284560%29%3B%0Aout%20body%3B%0Away%28r%29%3B%0Aout%20tags%20geom%3B",
+    "overpass_mirrors": [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ],
+    "raw_extract": "_raw/osm/spa_relation.json",
+    "extract_date": "2026-12-29",
+    "official_length_m": 7004,
+    "osm_centerline_length_m": 6994.6,
+    "osm_vertices": 329,
+    "excluded_ways": [],
+    "method": "OSM relation type=circuit member ways (pit_lane excluded) -> WGS84 local tangent projection -> clockwise orientation, start/finish at OSM start node -> uniform equi-arc-length sampling in local metres -> scaled to length_m -> rounded to 1 cm -> validated against ported build_path()."
+  },
+  "rust_spec_file": "rust/spa_spec.rs",
+  "game_theme_hint": "misty_forest",
+  "hill": {
+    "amp": 6.0,
+    "wavelength_m": 130.0,
+    "phase": 0.8
+  },
+  "hill2": {
+    "amp": 1.3,
+    "wavelength_m": 40.0,
+    "phase": 2.1
+  }
+}

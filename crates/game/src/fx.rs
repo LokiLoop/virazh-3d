@@ -162,6 +162,17 @@ impl Fx {
         }
     }
 
+    /// Debris burst for smashed roadworks: wood splinters / orange-white shards.
+    pub fn burst_smash(&mut self, pos: Vec3, fw: Vec3, right: Vec3, up: Vec3) {
+        for i in 0..18 {
+            let dir = if i % 3 == 0 { -1.0 } else { 1.0 };
+            let v = right * self.range(-5.5, 5.5) + fw * dir * self.range(2.0, 9.0) + up * self.range(1.8, 7.5);
+            let rgb = if i % 2 == 0 { Vec3::new(1.9, 0.65, 0.12) } else { Vec3::new(1.5, 1.4, 1.25) };
+            let s0 = self.range(0.06, 0.15);
+            self.push(pos + up * self.range(0.3, 0.9), v, self.range(0.3, 0.65), s0, 0.01, rgb, 0.0, 0.8, -9.0, 0.0);
+        }
+    }
+
     pub fn burst_coin(&mut self, pos: Vec3) {
         for _ in 0..12 {
             let v = Vec3::new(self.range(-3.0, 3.0), self.range(0.4, 3.2), self.range(-3.0, 3.0));

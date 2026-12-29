@@ -57,6 +57,8 @@ export function weekKey(d = new Date()) {
 export type Quality = 'auto' | 'low' | 'med' | 'high';
 export type ControlsLayout = 'right' | 'left' | 'split';
 export type ControlsSize = 's' | 'm' | 'l';
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'extreme';
+export const DIFFICULTY_RUST: Record<Difficulty, 0 | 1 | 2 | 3> = { easy: 0, normal: 1, hard: 2, extreme: 3 };
 export type Settings = {
   quality: Quality;
   reduceShake: boolean;
@@ -70,6 +72,8 @@ export type Settings = {
   hudHints: boolean;
   /** Race length in laps (1..=20; records and ghosts keep only 1-lap runs). */
   laps: number;
+  /** Rival AI skill level. */
+  difficulty: Difficulty;
 };
 const SETTINGS_KEY = 'virazh3d.settings';
 export function readSettings(): Settings {
@@ -86,6 +90,7 @@ export function readSettings(): Settings {
     hudTags: s.hudTags !== false,
     hudHints: s.hudHints !== false,
     laps: Number.isFinite(Number(s.laps)) ? Math.max(1, Math.min(20, Math.round(Number(s.laps)))) : 1,
+    difficulty: s.difficulty === 'easy' || s.difficulty === 'hard' || s.difficulty === 'extreme' ? s.difficulty : 'normal',
   };
 }
 export function writeSettings(s: Settings) {

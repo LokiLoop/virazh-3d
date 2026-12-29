@@ -11,3 +11,7 @@ assets/cars-src
 assets/cars-src-sc
 assets/cars-prep
 assets/blender-cars
+assets/incoming/_raw/
+assets/incoming/textures/*
+!assets/incoming/textures/LICENSE.md
+!assets/incoming/textures/manifest.json

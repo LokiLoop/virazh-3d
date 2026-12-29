@@ -53,6 +53,11 @@ pub fn set_laps(laps: u32) {
 }
 
 #[wasm_bindgen]
+pub fn set_difficulty(level: u32) {
+    with_game(|g| g.set_difficulty_level(level), ());
+}
+
+#[wasm_bindgen]
 pub fn start_race() {
     with_game(|g| g.start_race(), ());
 }

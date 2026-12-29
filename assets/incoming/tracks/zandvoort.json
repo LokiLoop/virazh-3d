@@ -1,0 +1,487 @@
+{
+  "schema": "virazh3d.incoming.track.v1",
+  "id": "zandvoort",
+  "name_ru": "Зандвоорт",
+  "name_en": "Circuit Zandvoort",
+  "tagline_ru": "Дюны Северного моря, банковые виражи и ветер",
+  "country_ru": "Нидерланды",
+  "country_code": "NL",
+  "city": "Зандвоорт",
+  "biome": "coastal_dunes",
+  "biome_ru": "Прибрежные дюны",
+  "environment_hint_ru": "Песчаные дюны и сухая трава, Северное море, банковые повороты, красно-бело-жёлтые барьеры; ветреная пасмурная погода.",
+  "length_m": 2900.0,
+  "half_width_m": 7.0,
+  "road_width_m": 14.0,
+  "bank_deg": 32.0,
+  "corners": 14,
+  "scale_source_to_arcade": 0.6809,
+  "units": "metres; x = right/east-ish after rotation, z = up/north-ish after rotation",
+  "projection": {
+    "type": "local tangent plane (WGS84 equirectangular at origin)",
+    "origin_lat": 52.3894534,
+    "origin_lon": 4.5411848,
+    "start_node_id": 12148116709,
+    "start_lat": 52.3894534,
+    "start_lon": 4.5411848,
+    "note": "Origin corresponds to track point 0 (start/finish). Control points are rotated so point 0 -> point 1 points +X; loop is clockwise in x-right / z-up."
+  },
+  "closed": true,
+  "orientation": "clockwise (x-right, z-up)",
+  "control_points_count": 46,
+  "control_points": [
+    [
+      0.0,
+      285.56
+    ],
+    [
+      65.89,
+      285.56
+    ],
+    [
+      130.32,
+      285.56
+    ],
+    [
+      195.69,
+      282.37
+    ],
+    [
+      193.81,
+      230.72
+    ],
+    [
+      128.38,
+      227.72
+    ],
+    [
+      64.44,
+      222.75
+    ],
+    [
+      2.09,
+      205.01
+    ],
+    [
+      -45.71,
+      246.99
+    ],
+    [
+      -87.62,
+      224.3
+    ],
+    [
+      -48.2,
+      173.75
+    ],
+    [
+      -13.25,
+      118.22
+    ],
+    [
+      2.59,
+      55.96
+    ],
+    [
+      20.87,
+      -6.83
+    ],
+    [
+      66.88,
+      -51.18
+    ],
+    [
+      114.24,
+      -96.17
+    ],
+    [
+      138.09,
+      -155.89
+    ],
+    [
+      154.48,
+      -219.34
+    ],
+    [
+      125.84,
+      -274.55
+    ],
+    [
+      63.12,
+      -285.68
+    ],
+    [
+      0.15,
+      -272.05
+    ],
+    [
+      -65.54,
+      -267.22
+    ],
+    [
+      -105.88,
+      -225.51
+    ],
+    [
+      -109.73,
+      -160.27
+    ],
+    [
+      -75.8,
+      -113.0
+    ],
+    [
+      -30.8,
+      -156.43
+    ],
+    [
+      10.88,
+      -207.02
+    ],
+    [
+      63.15,
+      -190.01
+    ],
+    [
+      50.27,
+      -126.34
+    ],
+    [
+      25.26,
+      -67.02
+    ],
+    [
+      -8.0,
+      -10.18
+    ],
+    [
+      -46.98,
+      41.06
+    ],
+    [
+      -92.38,
+      88.8
+    ],
+    [
+      -132.19,
+      134.16
+    ],
+    [
+      -139.51,
+      185.34
+    ],
+    [
+      -196.0,
+      156.92
+    ],
+    [
+      -251.89,
+      122.03
+    ],
+    [
+      -306.78,
+      88.32
+    ],
+    [
+      -359.31,
+      113.88
+    ],
+    [
+      -383.06,
+      173.65
+    ],
+    [
+      -373.29,
+      237.51
+    ],
+    [
+      -325.69,
+      279.07
+    ],
+    [
+      -260.65,
+      285.68
+    ],
+    [
+      -196.22,
+      285.54
+    ],
+    [
+      -130.32,
+      285.56
+    ],
+    [
+      -65.89,
+      285.56
+    ]
+  ],
+  "contour_closed_m": [
+    [
+      0.0,
+      285.56
+    ],
+    [
+      65.89,
+      285.56
+    ],
+    [
+      130.32,
+      285.56
+    ],
+    [
+      195.69,
+      282.37
+    ],
+    [
+      193.81,
+      230.72
+    ],
+    [
+      128.38,
+      227.72
+    ],
+    [
+      64.44,
+      222.75
+    ],
+    [
+      2.09,
+      205.01
+    ],
+    [
+      -45.71,
+      246.99
+    ],
+    [
+      -87.62,
+      224.3
+    ],
+    [
+      -48.2,
+      173.75
+    ],
+    [
+      -13.25,
+      118.22
+    ],
+    [
+      2.59,
+      55.96
+    ],
+    [
+      20.87,
+      -6.83
+    ],
+    [
+      66.88,
+      -51.18
+    ],
+    [
+      114.24,
+      -96.17
+    ],
+    [
+      138.09,
+      -155.89
+    ],
+    [
+      154.48,
+      -219.34
+    ],
+    [
+      125.84,
+      -274.55
+    ],
+    [
+      63.12,
+      -285.68
+    ],
+    [
+      0.15,
+      -272.05
+    ],
+    [
+      -65.54,
+      -267.22
+    ],
+    [
+      -105.88,
+      -225.51
+    ],
+    [
+      -109.73,
+      -160.27
+    ],
+    [
+      -75.8,
+      -113.0
+    ],
+    [
+      -30.8,
+      -156.43
+    ],
+    [
+      10.88,
+      -207.02
+    ],
+    [
+      63.15,
+      -190.01
+    ],
+    [
+      50.27,
+      -126.34
+    ],
+    [
+      25.26,
+      -67.02
+    ],
+    [
+      -8.0,
+      -10.18
+    ],
+    [
+      -46.98,
+      41.06
+    ],
+    [
+      -92.38,
+      88.8
+    ],
+    [
+      -132.19,
+      134.16
+    ],
+    [
+      -139.51,
+      185.34
+    ],
+    [
+      -196.0,
+      156.92
+    ],
+    [
+      -251.89,
+      122.03
+    ],
+    [
+      -306.78,
+      88.32
+    ],
+    [
+      -359.31,
+      113.88
+    ],
+    [
+      -383.06,
+      173.65
+    ],
+    [
+      -373.29,
+      237.51
+    ],
+    [
+      -325.69,
+      279.07
+    ],
+    [
+      -260.65,
+      285.68
+    ],
+    [
+      -196.22,
+      285.54
+    ],
+    [
+      -130.32,
+      285.56
+    ],
+    [
+      -65.89,
+      285.56
+    ],
+    [
+      0.0,
+      285.56
+    ]
+  ],
+  "control_polyline_length_m": 2900.02,
+  "qa": {
+    "self_intersections_control_polygon": 0,
+    "simulated_with_game_build_path": true,
+    "simulated_path_length_m": 2900.0,
+    "self_intersections_smoothed_centerline": 0,
+    "min_radius_m": 15.73,
+    "p95_radius_m": 35.61,
+    "min_nonadjacent_clearance_m": 40.42,
+    "clearance_arc_separation_m": 100.0,
+    "road_width_clearance_margin_m": 26.42,
+    "mean_deviation_from_scaled_osm_m": 21.42,
+    "hausdorff_from_scaled_osm_m": 53.28,
+    "min_control_spacing_m": 47.66,
+    "max_control_spacing_m": 65.9
+  },
+  "source": {
+    "name": "OpenStreetMap",
+    "dataset": "Circuit Zandvoort",
+    "copyright": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0 (Open Database License)",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors",
+    "osm_relation_id": 13545573,
+    "osm_relation_url": "https://www.openstreetmap.org/relation/13545573",
+    "osm_full_xml_url": "https://www.openstreetmap.org/api/0.6/relation/13545573/full",
+    "osm_way_ids_ordered": [
+      1311522211,
+      1311879069,
+      1311822341,
+      1311822340,
+      1311822339,
+      1311802779,
+      1311765615,
+      24626850,
+      1311710253,
+      1311566940,
+      1313671992,
+      1311566939,
+      1313671991,
+      1311566937,
+      1311566938,
+      1311522218,
+      1311522217,
+      1311522216,
+      1311522215,
+      1311522214,
+      1313671990,
+      1311522213,
+      1313671989,
+      1311522212
+    ],
+    "overpass_query": "[out:json][timeout:120];\nrel(13545573);\nout body;\nway(r);\nout tags geom;",
+    "overpass_api_url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A120%5D%3B%0Arel%2813545573%29%3B%0Aout%20body%3B%0Away%28r%29%3B%0Aout%20tags%20geom%3B",
+    "overpass_mirrors": [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ],
+    "raw_extract": "_raw/osm/zandvoort_relation.json",
+    "extract_date": "2026-12-29",
+    "official_length_m": 4259,
+    "osm_centerline_length_m": 4253.2,
+    "osm_vertices": 597,
+    "excluded_ways": [],
+    "method": "OSM relation type=circuit member ways (pit_lane excluded) -> WGS84 local tangent projection -> clockwise orientation, start/finish at OSM start node -> uniform equi-arc-length sampling in local metres -> scaled to length_m -> rounded to 1 cm -> validated against ported build_path()."
+  },
+  "rust_spec_file": "rust/zandvoort_spec.rs",
+  "game_theme_hint": "coastal_dunes",
+  "hill": {
+    "amp": 3.4,
+    "wavelength_m": 108.0,
+    "phase": 0.9
+  },
+  "hill2": {
+    "amp": 0.9,
+    "wavelength_m": 33.0,
+    "phase": 2.4
+  }
+}

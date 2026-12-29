@@ -1,0 +1,705 @@
+{
+  "generated": "2026-12-29",
+  "sources": [
+    {
+      "slug": "asphalt_track",
+      "title": "Asphalt Track",
+      "category": "asphalt",
+      "source": "Poly Haven",
+      "asset_id": "asphalt_track",
+      "page_url": "https://polyhaven.com/a/asphalt_track",
+      "api_url": "https://api.polyhaven.com/files/asphalt_track",
+      "authors": [
+        "Dimitrios Savva"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2000,
+        2000
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "asphalt_track_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3779263,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_track/asphalt_track_diff_2k.jpg",
+          "source_bytes": 3779263
+        },
+        {
+          "map": "nor_gl",
+          "file": "asphalt_track_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3694762,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_track/asphalt_track_nor_gl_2k.jpg",
+          "source_bytes": 3694762
+        },
+        {
+          "map": "arm",
+          "file": "asphalt_track_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2469962,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_track/asphalt_track_arm_2k.jpg",
+          "source_bytes": 2469962
+        },
+        {
+          "map": "rough",
+          "file": "asphalt_track_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 2182047,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_track/asphalt_track_rough_2k.jpg",
+          "source_bytes": 2182047
+        }
+      ]
+    },
+    {
+      "slug": "asphalt_pit_lane",
+      "title": "Asphalt Pit Lane",
+      "category": "asphalt",
+      "source": "Poly Haven",
+      "asset_id": "asphalt_pit_lane",
+      "page_url": "https://polyhaven.com/a/asphalt_pit_lane",
+      "api_url": "https://api.polyhaven.com/files/asphalt_pit_lane",
+      "authors": [
+        "Dimitrios Savva"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2000,
+        2000
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "asphalt_pit_lane_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 4187951,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_pit_lane/asphalt_pit_lane_diff_2k.jpg",
+          "source_bytes": 4187951
+        },
+        {
+          "map": "nor_gl",
+          "file": "asphalt_pit_lane_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 4348614,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_pit_lane/asphalt_pit_lane_nor_gl_2k.jpg",
+          "source_bytes": 4348614
+        },
+        {
+          "map": "arm",
+          "file": "asphalt_pit_lane_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2700899,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_pit_lane/asphalt_pit_lane_arm_2k.jpg",
+          "source_bytes": 2700899
+        },
+        {
+          "map": "rough",
+          "file": "asphalt_pit_lane_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 1971034,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_pit_lane/asphalt_pit_lane_rough_2k.jpg",
+          "source_bytes": 1971034
+        }
+      ]
+    },
+    {
+      "slug": "brick_wall_006",
+      "title": "Brick Wall 006",
+      "category": "brick",
+      "source": "Poly Haven",
+      "asset_id": "brick_wall_006",
+      "page_url": "https://polyhaven.com/a/brick_wall_006",
+      "api_url": "https://api.polyhaven.com/files/brick_wall_006",
+      "authors": [
+        "Jan Burghardt"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        3000,
+        3000
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "brick_wall_006_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 4337453,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_006/brick_wall_006_diff_2k.jpg",
+          "source_bytes": 4337453
+        },
+        {
+          "map": "nor_gl",
+          "file": "brick_wall_006_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3471088,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_006/brick_wall_006_nor_gl_2k.jpg",
+          "source_bytes": 3471088
+        },
+        {
+          "map": "arm",
+          "file": "brick_wall_006_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2567917,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_006/brick_wall_006_arm_2k.jpg",
+          "source_bytes": 2567917
+        },
+        {
+          "map": "rough",
+          "file": "brick_wall_006_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 1849251,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_006/brick_wall_006_rough_2k.jpg",
+          "source_bytes": 1849251
+        }
+      ]
+    },
+    {
+      "slug": "concrete_wall_008",
+      "title": "Concrete Wall 008",
+      "category": "concrete",
+      "source": "Poly Haven",
+      "asset_id": "concrete_wall_008",
+      "page_url": "https://polyhaven.com/a/concrete_wall_008",
+      "api_url": "https://api.polyhaven.com/files/concrete_wall_008",
+      "authors": [
+        "Dario Barresi",
+        "Charlotte Baglioni"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2710.0000381469727,
+        2710.0000381469727
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "concrete_wall_008_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2666189,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_diff_2k.jpg",
+          "source_bytes": 2666189
+        },
+        {
+          "map": "nor_gl",
+          "file": "concrete_wall_008_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2342650,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_nor_gl_2k.jpg",
+          "source_bytes": 2342650
+        },
+        {
+          "map": "arm",
+          "file": "concrete_wall_008_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2585631,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_arm_2k.jpg",
+          "source_bytes": 2585631
+        },
+        {
+          "map": "rough",
+          "file": "concrete_wall_008_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 1458273,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_rough_2k.jpg",
+          "source_bytes": 1458273
+        }
+      ]
+    },
+    {
+      "slug": "gravel",
+      "title": "Gravel",
+      "category": "ground",
+      "source": "Poly Haven",
+      "asset_id": "gravel",
+      "page_url": "https://polyhaven.com/a/gravel",
+      "api_url": "https://api.polyhaven.com/files/gravel",
+      "authors": [
+        "Dimitrios Savva"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2000,
+        2000
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "gravel_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3449100,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel/gravel_diff_2k.jpg",
+          "source_bytes": 3449100
+        },
+        {
+          "map": "nor_gl",
+          "file": "gravel_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 5709278,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel/gravel_nor_gl_2k.jpg",
+          "source_bytes": 5709278
+        },
+        {
+          "map": "arm",
+          "file": "gravel_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3589193,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel/gravel_arm_2k.jpg",
+          "source_bytes": 3589193
+        },
+        {
+          "map": "rough",
+          "file": "gravel_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 1706183,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel/gravel_rough_2k.jpg",
+          "source_bytes": 1706183
+        }
+      ]
+    },
+    {
+      "slug": "grass_ground",
+      "title": "Grass Ground",
+      "category": "grass",
+      "source": "Poly Haven",
+      "asset_id": "grass_ground",
+      "page_url": "https://polyhaven.com/a/grass_ground",
+      "api_url": "https://api.polyhaven.com/files/grass_ground",
+      "authors": [
+        "Charlotte Baglioni"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2509.999990463257,
+        2509.999990463257
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "grass_ground_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3787330,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grass_ground/grass_ground_diff_2k.jpg",
+          "source_bytes": 3787330
+        },
+        {
+          "map": "nor_gl",
+          "file": "grass_ground_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 5968024,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grass_ground/grass_ground_nor_gl_2k.jpg",
+          "source_bytes": 5968024
+        },
+        {
+          "map": "arm",
+          "file": "grass_ground_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 3850286,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grass_ground/grass_ground_arm_2k.jpg",
+          "source_bytes": 3850286
+        },
+        {
+          "map": "rough",
+          "file": "grass_ground_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 1525000,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grass_ground/grass_ground_rough_2k.jpg",
+          "source_bytes": 1525000
+        }
+      ]
+    },
+    {
+      "slug": "rock_face",
+      "title": "Rock Face",
+      "category": "rock",
+      "source": "Poly Haven",
+      "asset_id": "rock_face",
+      "page_url": "https://polyhaven.com/a/rock_face",
+      "api_url": "https://api.polyhaven.com/files/rock_face",
+      "authors": [
+        "Greg Zaal",
+        "Dario Barresi"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2380.000114440918,
+        2380.000114440918
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "rock_face_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2971109,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_diff_2k.jpg",
+          "source_bytes": 2971109
+        },
+        {
+          "map": "nor_gl",
+          "file": "rock_face_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 4158538,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_nor_gl_2k.jpg",
+          "source_bytes": 4158538
+        },
+        {
+          "map": "arm",
+          "file": "rock_face_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 1596456,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_arm_2k.jpg",
+          "source_bytes": 1596456
+        },
+        {
+          "map": "rough",
+          "file": "rock_face_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 980027,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_rough_2k.jpg",
+          "source_bytes": 980027
+        }
+      ]
+    },
+    {
+      "slug": "corrugated_iron_02",
+      "title": "Corrugated Iron 02",
+      "category": "metal",
+      "source": "Poly Haven",
+      "asset_id": "corrugated_iron_02",
+      "page_url": "https://polyhaven.com/a/corrugated_iron_02",
+      "api_url": "https://api.polyhaven.com/files/corrugated_iron_02",
+      "authors": [
+        "Jenelle van Heerden",
+        "Sergej Majboroda"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        2700.000047683716,
+        2700.000047683716
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "corrugated_iron_02_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2325335,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_diff_2k.jpg",
+          "source_bytes": 2325335
+        },
+        {
+          "map": "nor_gl",
+          "file": "corrugated_iron_02_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2178443,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_nor_gl_2k.jpg",
+          "source_bytes": 2178443
+        },
+        {
+          "map": "arm",
+          "file": "corrugated_iron_02_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 4037544,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_arm_2k.jpg",
+          "source_bytes": 4037544
+        },
+        {
+          "map": "rough",
+          "file": "corrugated_iron_02_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 3492646,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_rough_2k.jpg",
+          "source_bytes": 3492646
+        }
+      ]
+    },
+    {
+      "slug": "roof_slates_02",
+      "title": "Roof Slates 02",
+      "category": "roof",
+      "source": "Poly Haven",
+      "asset_id": "roof_slates_02",
+      "page_url": "https://polyhaven.com/a/roof_slates_02",
+      "api_url": "https://api.polyhaven.com/files/roof_slates_02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (photogrammetry / authored material per Poly Haven; metadata has no AI flag)",
+      "dimensions_mm": [
+        3000,
+        3000
+      ],
+      "resolution": "2K (2048x2048)",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "roof_slates_02_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 1838933,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/roof_slates_02/roof_slates_02_diff_2k.jpg",
+          "source_bytes": 1838933
+        },
+        {
+          "map": "nor_gl",
+          "file": "roof_slates_02_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 2919261,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/roof_slates_02/roof_slates_02_nor_gl_2k.jpg",
+          "source_bytes": 2919261
+        },
+        {
+          "map": "arm",
+          "file": "roof_slates_02_arm_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 788012,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/roof_slates_02/roof_slates_02_arm_2k.jpg",
+          "source_bytes": 788012
+        },
+        {
+          "map": "rough",
+          "file": "roof_slates_02_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 1126001,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/roof_slates_02/roof_slates_02_rough_2k.jpg",
+          "source_bytes": 1126001
+        }
+      ]
+    },
+    {
+      "slug": "grass_lush",
+      "title": "Grass 005",
+      "category": "grass",
+      "source": "ambientCG",
+      "asset_id": "Grass005",
+      "page_url": "https://ambientcg.com/view?id=Grass005",
+      "api_url": "https://ambientcg.com/api/v2/full_json?id=Grass005",
+      "authors": [
+        "ambientCG (Lennart Demes)"
+      ],
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "ai": "no (asset metadata creationMethod: PBRProcedural)",
+      "resolution": "2K (2048x2048)",
+      "zip_url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+      "maps": [
+        {
+          "map": "diff",
+          "file": "Grass005_diff_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 7710363,
+          "url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+          "zip_member": "Grass005_2K-JPG_Color.jpg"
+        },
+        {
+          "map": "nor_gl",
+          "file": "Grass005_nor_gl_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "RGB",
+          "bytes": 9634506,
+          "url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+          "zip_member": "Grass005_2K-JPG_NormalGL.jpg"
+        },
+        {
+          "map": "rough",
+          "file": "Grass005_rough_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 3473702,
+          "url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+          "zip_member": "Grass005_2K-JPG_Roughness.jpg"
+        },
+        {
+          "map": "ao",
+          "file": "Grass005_ao_2k.jpg",
+          "size": [
+            2048,
+            2048
+          ],
+          "mode": "L",
+          "bytes": 4167608,
+          "url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+          "zip_member": "Grass005_2K-JPG_AmbientOcclusion.jpg"
+        }
+      ]
+    }
+  ]
+}

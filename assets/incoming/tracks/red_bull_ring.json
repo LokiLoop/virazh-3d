@@ -1,0 +1,497 @@
+{
+  "schema": "virazh3d.incoming.track.v1",
+  "id": "red_bull_ring",
+  "name_ru": "Ред Булл Ринг",
+  "name_en": "Red Bull Ring",
+  "tagline_ru": "Альпийские луга, быстрые дуги и крутые подъёмы",
+  "country_ru": "Австрия",
+  "country_code": "AT",
+  "city": "Шпильберг",
+  "biome": "alpine_meadow",
+  "biome_ru": "Альпийские луга",
+  "environment_hint_ru": "Зелёные луга и ели, горы на горизонте, красно-белые трибуны Red Bull, солнечный день; выраженный перепад высот.",
+  "length_m": 2900.0,
+  "half_width_m": 7.2,
+  "road_width_m": 14.4,
+  "bank_deg": 28.0,
+  "corners": 10,
+  "scale_source_to_arcade": 0.6716,
+  "units": "metres; x = right/east-ish after rotation, z = up/north-ish after rotation",
+  "projection": {
+    "type": "local tangent plane (WGS84 equirectangular at origin)",
+    "origin_lat": 47.2200148,
+    "origin_lon": 14.7651982,
+    "start_node_id": 13826152421,
+    "start_lat": 47.2200148,
+    "start_lon": 14.7651982,
+    "note": "Origin corresponds to track point 0 (start/finish). Control points are rotated so point 0 -> point 1 points +X; loop is clockwise in x-right / z-up."
+  },
+  "closed": true,
+  "orientation": "clockwise (x-right, z-up)",
+  "control_points_count": 48,
+  "control_points": [
+    [
+      0.0,
+      302.01
+    ],
+    [
+      61.99,
+      302.01
+    ],
+    [
+      122.54,
+      302.01
+    ],
+    [
+      184.54,
+      302.01
+    ],
+    [
+      234.17,
+      282.99
+    ],
+    [
+      253.27,
+      225.61
+    ],
+    [
+      275.02,
+      167.56
+    ],
+    [
+      296.25,
+      109.32
+    ],
+    [
+      310.88,
+      50.6
+    ],
+    [
+      322.46,
+      -10.3
+    ],
+    [
+      333.1,
+      -71.37
+    ],
+    [
+      348.44,
+      -129.78
+    ],
+    [
+      374.26,
+      -185.96
+    ],
+    [
+      404.46,
+      -240.1
+    ],
+    [
+      434.33,
+      -292.76
+    ],
+    [
+      385.73,
+      -302.01
+    ],
+    [
+      325.29,
+      -288.37
+    ],
+    [
+      268.1,
+      -268.62
+    ],
+    [
+      212.09,
+      -242.06
+    ],
+    [
+      156.3,
+      -215.04
+    ],
+    [
+      101.71,
+      -188.84
+    ],
+    [
+      44.26,
+      -165.64
+    ],
+    [
+      -14.73,
+      -146.57
+    ],
+    [
+      -72.29,
+      -127.88
+    ],
+    [
+      -56.86,
+      -79.69
+    ],
+    [
+      -0.99,
+      -54.32
+    ],
+    [
+      59.07,
+      -55.11
+    ],
+    [
+      116.24,
+      -78.78
+    ],
+    [
+      172.86,
+      -104.04
+    ],
+    [
+      230.2,
+      -101.71
+    ],
+    [
+      254.45,
+      -48.61
+    ],
+    [
+      239.82,
+      11.61
+    ],
+    [
+      220.59,
+      68.72
+    ],
+    [
+      166.32,
+      90.47
+    ],
+    [
+      113.47,
+      59.43
+    ],
+    [
+      54.69,
+      46.61
+    ],
+    [
+      -6.0,
+      58.04
+    ],
+    [
+      -66.06,
+      73.39
+    ],
+    [
+      -124.79,
+      88.09
+    ],
+    [
+      -185.03,
+      102.73
+    ],
+    [
+      -245.25,
+      117.48
+    ],
+    [
+      -293.63,
+      148.88
+    ],
+    [
+      -298.7,
+      210.24
+    ],
+    [
+      -299.27,
+      272.18
+    ],
+    [
+      -246.23,
+      295.42
+    ],
+    [
+      -184.51,
+      300.82
+    ],
+    [
+      -122.54,
+      302.0
+    ],
+    [
+      -61.99,
+      302.0
+    ]
+  ],
+  "contour_closed_m": [
+    [
+      0.0,
+      302.01
+    ],
+    [
+      61.99,
+      302.01
+    ],
+    [
+      122.54,
+      302.01
+    ],
+    [
+      184.54,
+      302.01
+    ],
+    [
+      234.17,
+      282.99
+    ],
+    [
+      253.27,
+      225.61
+    ],
+    [
+      275.02,
+      167.56
+    ],
+    [
+      296.25,
+      109.32
+    ],
+    [
+      310.88,
+      50.6
+    ],
+    [
+      322.46,
+      -10.3
+    ],
+    [
+      333.1,
+      -71.37
+    ],
+    [
+      348.44,
+      -129.78
+    ],
+    [
+      374.26,
+      -185.96
+    ],
+    [
+      404.46,
+      -240.1
+    ],
+    [
+      434.33,
+      -292.76
+    ],
+    [
+      385.73,
+      -302.01
+    ],
+    [
+      325.29,
+      -288.37
+    ],
+    [
+      268.1,
+      -268.62
+    ],
+    [
+      212.09,
+      -242.06
+    ],
+    [
+      156.3,
+      -215.04
+    ],
+    [
+      101.71,
+      -188.84
+    ],
+    [
+      44.26,
+      -165.64
+    ],
+    [
+      -14.73,
+      -146.57
+    ],
+    [
+      -72.29,
+      -127.88
+    ],
+    [
+      -56.86,
+      -79.69
+    ],
+    [
+      -0.99,
+      -54.32
+    ],
+    [
+      59.07,
+      -55.11
+    ],
+    [
+      116.24,
+      -78.78
+    ],
+    [
+      172.86,
+      -104.04
+    ],
+    [
+      230.2,
+      -101.71
+    ],
+    [
+      254.45,
+      -48.61
+    ],
+    [
+      239.82,
+      11.61
+    ],
+    [
+      220.59,
+      68.72
+    ],
+    [
+      166.32,
+      90.47
+    ],
+    [
+      113.47,
+      59.43
+    ],
+    [
+      54.69,
+      46.61
+    ],
+    [
+      -6.0,
+      58.04
+    ],
+    [
+      -66.06,
+      73.39
+    ],
+    [
+      -124.79,
+      88.09
+    ],
+    [
+      -185.03,
+      102.73
+    ],
+    [
+      -245.25,
+      117.48
+    ],
+    [
+      -293.63,
+      148.88
+    ],
+    [
+      -298.7,
+      210.24
+    ],
+    [
+      -299.27,
+      272.18
+    ],
+    [
+      -246.23,
+      295.42
+    ],
+    [
+      -184.51,
+      300.82
+    ],
+    [
+      -122.54,
+      302.0
+    ],
+    [
+      -61.99,
+      302.0
+    ],
+    [
+      0.0,
+      302.01
+    ]
+  ],
+  "control_polyline_length_m": 2900.0,
+  "qa": {
+    "self_intersections_control_polygon": 0,
+    "simulated_with_game_build_path": true,
+    "simulated_path_length_m": 2900.0,
+    "self_intersections_smoothed_centerline": 0,
+    "min_radius_m": 20.3,
+    "p95_radius_m": 59.11,
+    "min_nonadjacent_clearance_m": 72.9,
+    "clearance_arc_separation_m": 100.0,
+    "road_width_clearance_margin_m": 58.5,
+    "mean_deviation_from_scaled_osm_m": 14.39,
+    "hausdorff_from_scaled_osm_m": 27.28,
+    "min_control_spacing_m": 49.47,
+    "max_control_spacing_m": 62.0
+  },
+  "source": {
+    "name": "OpenStreetMap",
+    "dataset": "Red Bull Ring",
+    "copyright": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0 (Open Database License)",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors",
+    "osm_relation_id": 5309181,
+    "osm_relation_url": "https://www.openstreetmap.org/relation/5309181",
+    "osm_full_xml_url": "https://www.openstreetmap.org/api/0.6/relation/5309181/full",
+    "osm_way_ids_ordered": [
+      822592410,
+      822592409,
+      822592408,
+      822592407,
+      822592406,
+      822592405,
+      822592402,
+      822592401,
+      822592400,
+      822592399,
+      822592398,
+      347958266,
+      822592404,
+      822592403
+    ],
+    "overpass_query": "[out:json][timeout:120];\nrel(5309181);\nout body;\nway(r);\nout tags geom;",
+    "overpass_api_url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A120%5D%3B%0Arel%285309181%29%3B%0Aout%20body%3B%0Away%28r%29%3B%0Aout%20tags%20geom%3B",
+    "overpass_mirrors": [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ],
+    "raw_extract": "_raw/osm/red_bull_ring_relation.json",
+    "extract_date": "2026-12-29",
+    "official_length_m": 4318,
+    "osm_centerline_length_m": 4300.1,
+    "osm_vertices": 247,
+    "excluded_ways": [
+      289111668,
+      823820476,
+      1077423714
+    ],
+    "method": "OSM relation type=circuit member ways (pit_lane excluded) -> WGS84 local tangent projection -> clockwise orientation, start/finish at OSM start node -> uniform equi-arc-length sampling in local metres -> scaled to length_m -> rounded to 1 cm -> validated against ported build_path()."
+  },
+  "rust_spec_file": "rust/red_bull_ring_spec.rs",
+  "game_theme_hint": "alpine_meadow",
+  "hill": {
+    "amp": 5.4,
+    "wavelength_m": 126.0,
+    "phase": 2.2
+  },
+  "hill2": {
+    "amp": 1.2,
+    "wavelength_m": 38.0,
+    "phase": 1.0
+  }
+}

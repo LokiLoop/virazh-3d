@@ -8,7 +8,7 @@ fn world_budget() {
     let mut worst_v = 0usize;
     let mut worst_t = 0usize;
     let mut total_ms = 0u128;
-    for id in 0..23 {
+    for id in 0..28 {
         let t = Track::map(id);
         let t0 = std::time::Instant::now();
         let m = build_world(&t);

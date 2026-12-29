@@ -10,6 +10,13 @@ pub const COIN_NITRO: f32 = 0.04;
 pub const NEAR_MISS_NITRO: f32 = 0.12;
 pub const TAKEDOWN_NITRO: f32 = 0.08;
 pub const TAKEDOWN_STUN: f32 = 1.6;
+/// Knockout: hitting an already-stunned rival wrecks them for longer.
+pub const KNOCKOUT_STUN: f32 = 2.6;
+pub const KNOCKOUT_WRECK: f32 = 1.8;
+pub const KNOCKOUT_NITRO: f32 = 0.06;
+/// Smashing a destructible barrier with the car.
+pub const SMASH_NITRO: f32 = 0.07;
+pub const SMASH_NITRO_BOOST: f32 = 0.03;
 pub const CRASH_LOCK: f32 = 1.5;
 pub const INVULN_TIME: f32 = 2.2;
 /// Collision damage percentage at standstill and at `DAMAGE_MAX_SPEED_KMH` (linear in between).
@@ -141,11 +148,110 @@ pub enum EventKind {
     NitroPerfect,
     NitroEnd,
     Takedown,
+    Knockout,
+    Smash,
     Scrape,
     Crash,
     WrongWay,
     Respawn,
     Finish,
+}
+
+/// Race difficulty: scales rival speed, catch-up, nitro use, lane changes and aggression.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difficulty {
+    Easy,
+    Normal,
+    Hard,
+    Extreme,
+}
+
+impl Difficulty {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => Difficulty::Easy,
+            2 => Difficulty::Hard,
+            v if v >= 3 => Difficulty::Extreme,
+            _ => Difficulty::Normal,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Difficulty::Easy => "easy",
+            Difficulty::Normal => "normal",
+            Difficulty::Hard => "hard",
+            Difficulty::Extreme => "extreme",
+        }
+    }
+
+    pub fn ai_profile(self) -> AiProfile {
+        match self {
+            Difficulty::Easy => AiProfile {
+                speed: 0.88,
+                rubber_lo: 0.92,
+                rubber_hi: 1.03,
+                nitro_skill: 0.0,
+                aggression: 0.0,
+                dodge: 0.35,
+                lane_speed: 4.5,
+            },
+            Difficulty::Normal => AiProfile {
+                speed: 1.0,
+                rubber_lo: 0.95,
+                rubber_hi: 1.08,
+                nitro_skill: 0.0,
+                aggression: 0.0,
+                dodge: 0.65,
+                lane_speed: 6.0,
+            },
+            Difficulty::Hard => AiProfile {
+                speed: 1.04,
+                rubber_lo: 0.96,
+                rubber_hi: 1.10,
+                nitro_skill: 0.55,
+                aggression: 0.45,
+                dodge: 0.85,
+                lane_speed: 7.5,
+            },
+            Difficulty::Extreme => AiProfile {
+                speed: 1.09,
+                rubber_lo: 0.98,
+                rubber_hi: 1.13,
+                nitro_skill: 0.9,
+                aggression: 0.85,
+                dodge: 1.0,
+                lane_speed: 9.0,
+            },
+        }
+    }
+}
+
+/// Behaviour weights of the rival driver AI for one difficulty.
+#[derive(Clone, Copy, Debug)]
+pub struct AiProfile {
+    /// Rival top-speed multiplier.
+    pub speed: f32,
+    /// Rubber-band catch-up range around the player's race distance.
+    pub rubber_lo: f32,
+    pub rubber_hi: f32,
+    /// 0..1 how eagerly the bot saves and fires nitro on straights.
+    pub nitro_skill: f32,
+    /// 0..1 how actively the bot blocks and rams the player.
+    pub aggression: f32,
+    /// 0..1 obstacle / coin / overtaking awareness.
+    pub dodge: f32,
+    /// Max lateral lane-change speed (m/s).
+    pub lane_speed: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Obstacle {
+    pub s: f32,
+    pub d: f32,
+    /// 0 = barrel, 1 = crate, 2 = roadwork barrier.
+    pub kind: u8,
+    pub broken: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,6 +289,15 @@ pub struct Racer {
     pub prev_s: f32,
     /// Knocked down by nitro: stops and recovers before racing again.
     pub stun: f32,
+    /// Wrecked visual spin timer after a knockout.
+    pub wreck: f32,
+    /// Bot nitro meter and remaining boost time.
+    pub nitro: f32,
+    pub nitro_t: f32,
+    /// Chosen lane target, think timer and ram-attack window.
+    pub target_d: f32,
+    pub think: f32,
+    pub attack: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -203,9 +318,11 @@ pub struct Race {
     pub countdown: f32,
     last_count: i32,
     pub tuning: CarTuning,
+    pub difficulty: Difficulty,
     pub player: Racer,
     pub ai: Vec<Racer>,
     pub coins: Vec<Coin>,
+    pub obstacles: Vec<Obstacle>,
     events: Vec<Event>,
 
     // player-only state
@@ -248,6 +365,10 @@ pub struct Race {
     pub perfect_nitros: u32,
     pub near_misses: u32,
     pub knockdowns: u32,
+    /// Rival wrecks (second hit on a stunned rival).
+    pub knockouts: u32,
+    /// Destructible roadside barriers smashed by the player.
+    pub smashes: u32,
     pub coins_taken: u32,
     pub finish_time: f32,
     pub finish_place: u32,
@@ -268,6 +389,10 @@ impl Race {
     }
 
     pub fn with_tuning_laps(track: Track, tuning: CarTuning, laps: u32) -> Self {
+        Self::with_options(track, tuning, laps, Difficulty::Normal)
+    }
+
+    pub fn with_options(track: Track, tuning: CarTuning, laps: u32, difficulty: Difficulty) -> Self {
         let tuning = tuning.clamped();
         let length = track.length;
         let mut race = Self {
@@ -279,6 +404,7 @@ impl Race {
             countdown: 3.0,
             last_count: 3,
             tuning,
+            difficulty,
             player: Racer {
                 s: 0.0,
                 d: 0.0,
@@ -291,9 +417,16 @@ impl Race {
                 lane_base: 0.0,
                 prev_s: 0.0,
                 stun: 0.0,
+                wreck: 0.0,
+                nitro: 0.0,
+                nitro_t: 0.0,
+                target_d: 0.0,
+                think: 0.0,
+                attack: 0.0,
             },
             ai: Vec::new(),
             coins: Vec::new(),
+            obstacles: Vec::new(),
             events: vec![Event::new(EventKind::Countdown, 3.0)],
             player_vd: 0.0,
             heading: 0.0,
@@ -322,6 +455,8 @@ impl Race {
             perfect_nitros: 0,
             near_misses: 0,
             knockdowns: 0,
+            knockouts: 0,
+            smashes: 0,
             coins_taken: 0,
             finish_time: 0.0,
             finish_place: 0,
@@ -353,10 +488,47 @@ impl Race {
                 lane_base: lanes[i],
                 prev_s: start_s[i],
                 stun: 0.0,
+                wreck: 0.0,
+                nitro: 0.0,
+                nitro_t: 0.0,
+                target_d: lanes[i],
+                think: i as f32 * 0.05,
+                attack: 0.0,
             });
         }
         race.generate_coins();
+        race.generate_obstacles();
         race
+    }
+
+    fn generate_obstacles(&mut self) {
+        self.obstacles.clear();
+        let len = self.track.length;
+        let h = self.track.half_width;
+        let d_edge = (h - CAR_WHEEL_HALF_W - ROAD_EDGE_MARGIN - 0.05).max(1.0);
+        // Roadworks sit on the outer shoulder of the lanes, repeating every lap (max 10 laps).
+        for lap in 0..self.laps.min(10) {
+            let mut k = 0usize;
+            let mut s = 110.0f32;
+            while s < len - 45.0 {
+                if k % 2 == 0 {
+                    let side = if (k / 2) % 2 == 0 { 1.0 } else { -1.0 };
+                    let kind = ((k / 2) % 3) as u8;
+                    self.obstacles.push(Obstacle {
+                        s: lap as f32 * len + s,
+                        d: side * (d_edge - 0.15 * kind as f32),
+                        kind,
+                        broken: false,
+                    });
+                }
+                k += 1;
+                s += 62.0;
+            }
+        }
+    }
+
+    pub fn set_difficulty(&mut self, difficulty: Difficulty) {
+        self.difficulty = difficulty;
     }
 
     fn generate_coins(&mut self) {
@@ -674,34 +846,241 @@ impl Race {
 
     fn update_ai(&mut self, dt: f32) {
         let p_s = self.player.s;
+        let p_d = self.player.d;
         let max_d = self.max_d();
         let finished = self.phase == Phase::Finished;
+        let profile = self.difficulty.ai_profile();
+        let racing = self.phase == Phase::Racing;
+        let snapshot: Vec<(f32, f32, f32)> = self.ai.iter().map(|a| (a.s, a.d, a.v)).collect();
+        let len = self.track.length;
         for i in 0..self.ai.len() {
-            let ai = &mut self.ai[i];
-            if ai.stun > 0.0 {
-                ai.stun = (ai.stun - dt).max(0.0);
-                ai.v = (ai.v - 28.0 * dt).max(0.0);
+            {
+                let ai = &mut self.ai[i];
+                if ai.wreck > 0.0 {
+                    ai.wreck = (ai.wreck - dt).max(0.0);
+                }
+                if ai.attack > 0.0 {
+                    ai.attack = (ai.attack - dt).max(0.0);
+                }
+                if ai.stun > 0.0 {
+                    ai.stun = (ai.stun - dt).max(0.0);
+                    ai.v = (ai.v - 28.0 * dt).max(0.0);
+                    // Wrecked car slides toward the edge while spinning.
+                    let slide = (ai.lane_phase.sin() * 2.2 + ai.d.signum() * 1.4) * dt;
+                    ai.d = (ai.d + slide).clamp(-max_d, max_d);
+                    ai.s += ai.v * dt;
+                    ai.prev_s = ai.s;
+                    continue;
+                }
+                ai.think -= dt;
+                // Human-like bot: every think tick it picks a lane — dodge roadworks,
+                // grab coins, overtake slower traffic, and when aggressive block or ram the player.
+                if ai.think <= 0.0 {
+                    ai.think = 0.20 + 0.06 * (1.0 + ai.lane_phase.sin());
+                    let wobble = (ai.s * ai.lane_freq + ai.lane_phase).sin() * ai.lane_amp;
+                    let mut target = ai.lane_base + wobble;
+                    let look = 22.0 + ai.v.max(30.0) * 0.40;
+                    let mut obs: Option<(f32, f32)> = None;
+                    let lo_d = ai.d.min(ai.target_d).min(ai.lane_base) - 2.4;
+                    let hi_d = ai.d.max(ai.target_d).max(ai.lane_base) + 2.4;
+                    for o in &self.obstacles {
+                        if o.broken {
+                            continue;
+                        }
+                        let ds = o.s - ai.s;
+                        if ds > -1.5
+                            && ds < look
+                            && o.d >= lo_d
+                            && o.d <= hi_d
+                            && obs.map_or(true, |(bd, _)| ds < bd)
+                        {
+                            obs = Some((ds, o.d));
+                        }
+                    }
+                    let mut attacking = false;
+                    if let Some((_, od)) = obs {
+                        let away = if od >= 0.0 { od - 3.3 } else { od + 3.3 };
+                        let k = 0.5 + 0.5 * profile.dodge;
+                        target = target * (1.0 - k) + away * k;
+                    } else if racing && profile.aggression > 0.0 {
+                        let gap = p_s - ai.s;
+                        // block the player behind, ram alongside/ahead
+                        if gap.abs() < 13.0 || (gap > -24.0 && gap < 0.0 && profile.aggression > 0.3) {
+                            target = p_d;
+                            if gap.abs() < 13.0 && ai.v > 12.0 {
+                                ai.attack = 0.55;
+                                attacking = true;
+                            }
+                        }
+                    }
+                    if !attacking {
+                        let mut coin: Option<(f32, f32)> = None;
+                        let coin_look = look * (0.55 + 0.45 * profile.dodge);
+                        for c in &self.coins {
+                            if c.taken {
+                                continue;
+                            }
+                            let ds = c.s - ai.s;
+                            if ds > 2.0
+                                && ds < coin_look
+                                && (c.d - ai.d).abs() < 3.0
+                                && coin.map_or(true, |(bd, _)| ds < bd)
+                            {
+                                coin = Some((ds, c.d));
+                            }
+                        }
+                        if let Some((_, cd)) = coin {
+                            target = target * 0.35 + cd * 0.65;
+                        }
+                        // overtake a slower car ahead on hard / extreme
+                        if obs.is_none() && racing && profile.speed > 1.0 {
+                            let mut pass = None;
+                            for (j, &(os, od, ov)) in snapshot.iter().enumerate() {
+                                if j == i {
+                                    continue;
+                                }
+                                let ds = os - ai.s;
+                                if ds > 2.0 && ds < 16.0 && ov < ai.v - 1.0 && (od - ai.d).abs() < 2.1 {
+                                    pass = Some(od);
+                                }
+                            }
+                            if let Some(od) = pass {
+                                target = od + if od >= 0.0 { -2.8 } else { 2.8 };
+                            }
+                        }
+                        // Calm bots go around the player instead of rear-ending them.
+                        if obs.is_none() && racing && profile.aggression <= 0.3 {
+                            let gap = p_s - ai.s;
+                            if gap > 0.0 && gap < 20.0 && (p_d - ai.d).abs() < 3.0 {
+                                let dir = if ai.d <= p_d { -1.0 } else { 1.0 };
+                                target = p_d + dir * 3.0;
+                            }
+                        }
+                    }
+                    ai.target_d = target.clamp(-max_d, max_d);
+                }
+                let step = profile.lane_speed * dt;
+                let diff = (ai.target_d - ai.d).clamp(-step, step);
+                ai.d = (ai.d + diff).clamp(-max_d, max_d);
+
+                if finished {
+                    ai.v = (ai.v - 8.0 * dt).max(8.0);
+                    ai.nitro_t = 0.0;
+                } else {
+                    // Nitro: bots save it from time and coins, then fire on straights.
+                    if ai.nitro_t > 0.0 {
+                        ai.nitro_t = (ai.nitro_t - dt).max(0.0);
+                    } else {
+                        ai.nitro = (ai.nitro + dt * (0.012 + 0.045 * profile.nitro_skill)).min(1.0);
+                        let straight = self.track.frame(ai.s.rem_euclid(len)).curvature.abs() < 0.0045;
+                        if profile.nitro_skill > 0.0 && straight && ai.nitro >= 0.5 && ai.v > 25.0 {
+                            ai.nitro -= 0.5;
+                            ai.nitro_t = 2.4;
+                        }
+                    }
+                    let rubber = (1.0 + (p_s - ai.s) / 260.0)
+                        .clamp(profile.rubber_lo, profile.rubber_hi);
+                    let boost = if ai.nitro_t > 0.0 { 1.16 } else { 1.0 };
+                    let target = ai.vmax * profile.speed * rubber * boost;
+                    if ai.v < target {
+                        let mut a = 12.0 * (1.0 - ai.v / target).max(0.0).powf(0.6) + 1.0;
+                        if ai.nitro_t > 0.0 {
+                            a *= 1.55;
+                        }
+                        ai.v = (ai.v + a * dt).min(target);
+                    } else {
+                        ai.v -= (ai.v - target) * (1.2 * dt).min(1.0);
+                    }
+                }
                 ai.s += ai.v * dt;
                 ai.prev_s = ai.s;
-                continue;
             }
-            if finished {
-                ai.v = (ai.v - 8.0 * dt).max(8.0);
-            } else {
-                let rubber = (1.0 + (p_s - ai.s) / 260.0).clamp(0.95, 1.08);
-                let target = ai.vmax * rubber;
-                if ai.v < target {
-                    let a = 12.0 * (1.0 - ai.v / target).max(0.0).powf(0.6) + 1.0;
-                    ai.v = (ai.v + a * dt).min(target);
-                } else {
-                    ai.v -= (ai.v - target) * (1.2 * dt).min(1.0);
+            // Bot picks up coins and crashes through roadworks it did not dodge.
+            let ai = &mut self.ai[i];
+            if ai.stun <= 0.0 {
+                let (as_, ad) = (ai.s, ai.d);
+                let mut gain = 0.0f32;
+                let mut wrecked = false;
+                for c in &mut self.coins {
+                    if !c.taken && (c.s - as_).abs() < 2.2 && (c.d - ad).abs() < 1.8 {
+                        c.taken = true;
+                        gain += 0.12;
+                    }
+                }
+                for o in &mut self.obstacles {
+                    if !o.broken
+                        && (o.s - as_).abs() < 2.2
+                        && (o.d - ad).abs() < 1.5
+                        && ai.v > 6.0
+                    {
+                        o.broken = true;
+                        wrecked = true;
+                    }
+                }
+                ai.nitro = (ai.nitro + gain).min(1.0);
+                if wrecked {
+                    ai.v *= 0.8;
+                    ai.stun = 0.6;
                 }
             }
-            ai.s += ai.v * dt;
-            let target_d = (ai.lane_base + (ai.s * ai.lane_freq + ai.lane_phase).sin() * ai.lane_amp)
-                .clamp(-max_d, max_d);
-            ai.d = (ai.d + (target_d - ai.d) * (1.1 * dt).min(1.0)).clamp(-max_d, max_d);
-            ai.prev_s = ai.s;
+        }
+        self.resolve_ai_rams(profile);
+    }
+
+    /// Aggressive rivals that reached the player nudge/wreck them like a human rival would.
+    fn resolve_ai_rams(&mut self, profile: AiProfile) {
+        if profile.aggression <= 0.0
+            || self.phase != Phase::Racing
+            || self.wreck_timer > 0.0
+            || self.invuln > 0.0
+            || self.hit_cd > 0.0
+        {
+            return;
+        }
+        for i in 0..self.ai.len() {
+            let ai = &self.ai[i];
+            if ai.attack <= 0.0 || ai.stun > 0.0 {
+                continue;
+            }
+            let ds = ai.s - self.player.s;
+            let dd = ai.d - self.player.d;
+            if ds.abs() >= CAR_HALF_L * 2.0 || dd.abs() >= CAR_HALF_W * 2.0 - 0.1 {
+                continue;
+            }
+            if self.nitro_active {
+                // Nitro shields the player: the attacking rival gets wrecked instead.
+                let side = ai.d - self.player.d;
+                let ai = &mut self.ai[i];
+                ai.stun = KNOCKOUT_STUN;
+                ai.wreck = KNOCKOUT_WRECK;
+                ai.v *= 0.08;
+                ai.attack = 0.0;
+                self.knockdowns += 1;
+                self.knockouts += 1;
+                self.nitro = (self.nitro + TAKEDOWN_NITRO + KNOCKOUT_NITRO).min(1.0);
+                self.events.push(Event::new(EventKind::Knockout, side));
+                continue;
+            }
+            let dmg = (4.0 + 9.0 * profile.aggression) * (ai.v / 55.0).clamp(0.5, 1.25);
+            self.hit_cd = COLLISION_COOLDOWN;
+            self.repair_timer = 0.0;
+            self.events.push(Event::new(EventKind::Crash, dmg));
+            self.ai[i].attack = 0.0;
+            self.ai[i].v *= 0.9;
+            let total = self.damage + dmg;
+            if total > DAMAGE_WRECK_PCT {
+                self.damage = DAMAGE_WRECK_PCT;
+                self.wreck();
+            } else {
+                self.damage = total;
+                let side = -dd.signum();
+                self.player.v *= 0.88;
+                self.player_vd = side * (COLLISION_KNOCK_BASE + self.player.v * COLLISION_KNOCK_SPEED);
+                self.drift = false;
+                self.drift_time = 0.0;
+                self.drift_exit = 0.0;
+            }
+            break;
         }
     }
 
@@ -925,6 +1304,30 @@ impl Race {
             }
         }
 
+        // destructible roadworks: smash through, gain nitro, tiny drag unless boosting
+        {
+            let s = self.player.s;
+            let d = self.player.d;
+            let fast = self.player.v > 6.0;
+            let mut smashed: Option<u8> = None;
+            for o in &mut self.obstacles {
+                if !o.broken && fast && (o.s - s).abs() < 2.0 && (o.d - d).abs() < 1.45 {
+                    o.broken = true;
+                    smashed = Some(o.kind);
+                    break;
+                }
+            }
+            if let Some(kind) = smashed {
+                self.smashes += 1;
+                let gain = if self.nitro_active { SMASH_NITRO_BOOST } else { SMASH_NITRO };
+                self.nitro = (self.nitro + gain).min(1.0);
+                if !self.nitro_active {
+                    self.player.v *= 0.95;
+                }
+                self.events.push(Event::new(EventKind::Smash, kind as f32));
+            }
+        }
+
         // collisions + near misses with rivals
         let p_s = self.player.s;
         let p_d = self.player.d;
@@ -932,6 +1335,7 @@ impl Race {
         let mut impact: Option<(f32, f32)> = None;
         let mut near: Option<f32> = None;
         let mut takedown: Option<usize> = None;
+        let mut knockout: Option<usize> = None;
         for i in 0..self.ai.len() {
             let ai_s = self.ai[i].s;
             let ai_prev = self.ai[i].prev_s;
@@ -939,11 +1343,14 @@ impl Race {
             if (ai_s - p_s).abs() < CAR_HALF_L * 2.0 + 0.1
                 && dd.abs() < CAR_HALF_W * 2.0 - 0.15
             {
-                if self.nitro_active {
-                    // Nitro shockwave: rivals are knocked down instead of damaging the player.
-                    if self.ai[i].stun <= 0.0 {
-                        takedown = Some(i);
+                if self.ai[i].stun > 0.0 {
+                    // Second hit on a knocked-down rival: knockout (wrecked for longer).
+                    if self.ai[i].wreck <= 0.0 && self.player.v > 22.0 {
+                        knockout = Some(i);
                     }
+                } else if self.nitro_active {
+                    // Nitro shockwave: rivals are knocked down instead of damaging the player.
+                    takedown = Some(i);
                 } else if self.invuln <= 0.0 && self.hit_cd <= 0.0 {
                     let dmg = collision_damage(self.speed_kmh());
                     let side = if dd >= 0.0 { -1.0 } else { 1.0 };
@@ -973,10 +1380,24 @@ impl Race {
                 self.drift_exit = 0.0;
             }
         } else {
-            if let Some(i) = takedown {
+            if let Some(i) = knockout {
                 let side = (self.ai[i].d - p_d).signum();
-                self.ai[i].stun = TAKEDOWN_STUN;
-                self.ai[i].v *= 0.2;
+                let ai = &mut self.ai[i];
+                ai.stun = KNOCKOUT_STUN;
+                ai.wreck = KNOCKOUT_WRECK;
+                ai.v *= 0.08;
+                ai.attack = 0.0;
+                self.knockouts += 1;
+                self.nitro = (self.nitro + KNOCKOUT_NITRO).min(1.0);
+                self.player.v *= 0.95;
+                self.events.push(Event::new(EventKind::Knockout, side));
+            } else if let Some(i) = takedown {
+                let side = (self.ai[i].d - p_d).signum();
+                let ai = &mut self.ai[i];
+                ai.stun = TAKEDOWN_STUN;
+                ai.wreck = 0.8;
+                ai.v *= 0.2;
+                ai.attack = 0.0;
                 self.knockdowns += 1;
                 self.nitro = (self.nitro + TAKEDOWN_NITRO).min(1.0);
                 self.events.push(Event::new(EventKind::Takedown, side));
@@ -1934,6 +2355,152 @@ mod tests {
         assert_eq!(r2.phase, Phase::Finished);
         assert_eq!(r2.finish_place, 4);
         assert_eq!(r2.ai.len(), 3);
+    }
+
+    #[test]
+    fn multi_lap_race_advances_lap_and_finishes_on_last() {
+        let mut r = Race::with_tuning_laps(Track::coast(), CarTuning::default(), 2);
+        run(&mut r, 3.05, Input::default());
+        assert_eq!(r.lap, 1);
+        let len = r.track.length;
+        r.player.s = len - 4.0;
+        r.player.v = 30.0;
+        r.player.d = 0.0;
+        r.heading = 0.0;
+        run(&mut r, 0.4, Input::default());
+        let ev = r.drain_events();
+        assert_eq!(r.lap, 2);
+        assert_eq!(r.phase, Phase::Racing);
+        assert!(ev.iter().any(|e| e.kind == EventKind::Lap && e.value == 2.0), "events: {:?}", ev);
+        assert!(r.progress() > 0.45 && r.progress() < 0.55, "progress={}", r.progress());
+        r.player.s = len * 2.0 - 4.0;
+        r.player.v = 30.0;
+        r.player.d = 0.0;
+        r.heading = 0.0;
+        run(&mut r, 0.4, Input::default());
+        assert_eq!(r.phase, Phase::Finished);
+        assert_eq!(r.finish_place, 1);
+        assert!(r.progress() >= 0.999);
+    }
+
+    #[test]
+    fn difficulty_scales_ai_pace() {
+        let run_for = |d: Difficulty| {
+            let mut r = Race::with_options(Track::coast(), CarTuning::default(), 1, d);
+            run(&mut r, 3.05 + 8.0, Input::default());
+            r.ai[0].s
+        };
+        let easy = run_for(Difficulty::Easy);
+        let normal = run_for(Difficulty::Normal);
+        let extreme = run_for(Difficulty::Extreme);
+        assert!(easy < normal - 15.0, "easy={easy} normal={normal}");
+        assert!(extreme > normal + 10.0, "extreme={extreme} normal={normal}");
+        assert_eq!(Difficulty::from_u32(0), Difficulty::Easy);
+        assert_eq!(Difficulty::from_u32(2), Difficulty::Hard);
+        assert_eq!(Difficulty::from_u32(3), Difficulty::Extreme);
+        assert_eq!(Difficulty::from_u32(1), Difficulty::Normal);
+    }
+
+    #[test]
+    fn player_smashes_obstacle_for_nitro() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        r.player.s = 10.0;
+        r.player.d = 0.0;
+        r.player.v = 40.0;
+        r.heading = 0.0;
+        r.nitro = 0.3;
+        r.obstacles = vec![Obstacle { s: 20.0, d: 0.0, kind: 1, broken: false }];
+        let mut smashed = false;
+        for _ in 0..120 {
+            r.step(1.0 / 120.0, Input::default());
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Smash) {
+                smashed = true;
+                break;
+            }
+        }
+        assert!(smashed, "obstacle must smash on impact");
+        assert_eq!(r.smashes, 1);
+        assert!(r.obstacles[0].broken);
+        assert!(r.nitro > 0.3, "smash adds nitro: {}", r.nitro);
+        assert!(r.player.v > 20.0);
+    }
+
+    #[test]
+    fn second_hit_on_stunned_rival_is_knockout() {
+        let mut r = race();
+        run(&mut r, 3.05, Input::default());
+        let target_s = r.ai[0].s + 60.0;
+        let target_d = r.ai[0].d;
+        r.ai[0].s = target_s;
+        r.ai[0].d = target_d;
+        r.ai[0].v = 0.0;
+        r.ai[0].stun = 1.0;
+        r.ai[0].wreck = 0.0;
+        r.ai[1].s = 900.0;
+        r.ai[2].s = 950.0;
+        r.player.s = target_s - 10.0;
+        r.player.d = target_d;
+        r.player.v = 45.0;
+        r.heading = 0.0;
+        r.invuln = 0.0;
+        r.hit_cd = 0.0;
+        let mut ko = false;
+        for _ in 0..240 {
+            r.step(1.0 / 120.0, Input::default());
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Knockout) {
+                ko = true;
+                break;
+            }
+        }
+        assert!(ko, "second hit must emit Knockout");
+        assert_eq!(r.knockouts, 1);
+        assert!(r.ai[0].wreck > 0.0 && r.ai[0].stun > TAKEDOWN_STUN);
+        assert_eq!(r.wreck_timer, 0.0, "knockout does not wreck the player");
+    }
+
+    #[test]
+    fn extreme_rivals_use_nitro_and_ram() {
+        let mut r = Race::with_options(Track::coast(), CarTuning::default(), 1, Difficulty::Extreme);
+        run(&mut r, 3.05, Input::default());
+        let ai_s = 200.0;
+        r.ai[0].s = ai_s;
+        r.ai[0].d = 0.0;
+        r.ai[0].target_d = 0.0;
+        r.ai[0].v = 55.0;
+        r.ai[1].s = 800.0;
+        r.ai[2].s = 900.0;
+        r.player.s = ai_s + 10.0;
+        r.player.d = 0.0;
+        r.player.v = 12.0;
+        r.invuln = 0.0;
+        r.hit_cd = 0.0;
+        r.obstacles.clear();
+        let mut rammed = false;
+        let mut boosted = false;
+        for _ in 0..360 {
+            r.step(1.0 / 120.0, Input::default());
+            if r.ai[0].nitro_t > 0.0 || r.ai[0].v > 62.0 {
+                boosted = true;
+            }
+            if r.drain_events().iter().any(|e| e.kind == EventKind::Crash) {
+                rammed = true;
+                break;
+            }
+        }
+        assert!(rammed, "extreme rival should ram a slow player");
+        assert!(r.damage > 0.0 || r.wreck_timer > 0.0);
+        // Extreme bots eventually charge nitro on straights.
+        r.player.s = ai_s + 400.0;
+        r.player.v = 60.0;
+        for _ in 0..1200 {
+            r.step(1.0 / 120.0, Input::default());
+            if r.ai[0].nitro_t > 0.0 || r.ai[1].nitro_t > 0.0 {
+                boosted = true;
+                break;
+            }
+        }
+        assert!(boosted, "extreme bots should fire nitro");
     }
 
 }

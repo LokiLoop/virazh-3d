@@ -2,7 +2,7 @@
 
 import { addCoins, readBest, starsForPlace } from './storage';
 
-export const MAP_COUNT = 23;
+export const MAP_COUNT = 28;
 export const MAX_STARS = MAP_COUNT * 3;
 export const STAR_GAIN_BONUS = 150;
 

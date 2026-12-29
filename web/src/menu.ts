@@ -74,8 +74,14 @@ export const getCurrentMapId = () => currentMapId;
 
 const mapTitle = (m: MapInfo) => `${m.length} М`;
 const BIOME_LABEL: Record<string, string> = {
-  coast: 'ПОБЕРЕЖЬЕ', city: 'ГОРОД', snow: 'СНЕГ', desert: 'ПУСТЫНЯ', storm: 'ШТОРМ',
-  crystal: 'КРИСТАЛЛ', harbor: 'ГАВАНЬ', hills: 'ХОЛМЫ', forest: 'ЛЕС',
+  'sunset-coast': 'ЗАКАТНОЕ ПОБЕРЕЖЬЕ', 'neon-city': 'НЕОНОВЫЙ ГОРОД', 'ice-pass': 'ЛЕДЯНОЙ ПЕРЕВАЛ',
+  'coral-reef': 'КОРАЛЛОВЫЙ РИФ', 'obsidian-dunes': 'ОБСИДИАНОВЫЕ ДЮНЫ', 'storm-cape': 'ГРОЗОВОЙ МЫС',
+  'amethyst-wastes': 'АМЕТИСТОВЫЕ ПУСТОШИ', 'ceres-harbor': 'ГАВАНЬ ЦЕРЕРЫ', 'silicon-hills': 'КРЕМНИЕВЫЕ СОПКИ',
+  'emerald-rift': 'ИЗУМРУДНЫЙ РАЗЛОМ', 'polar-storm': 'ПОЛЯРНЫЙ ШТОРМ', 'alps': 'АЛЬПЫ',
+  'barcelona': 'БАРСЕЛОНА', 'great-wall': 'ВЕЛИКАЯ СТЕНА', 'dubai': 'ДУБАЙ', 'guiana': 'ГВИАНА',
+  'iceland': 'ИСЛАНДИЯ', 'london': 'ЛОНДОН', 'monaco': 'МОНАКО', 'nevada': 'НЕВАДА',
+  'san-diego': 'САН-ДИЕГО', 'venice': 'ВЕНЕЦИЯ', 'tokyo': 'ТОКИО', 'monza-park': 'ПАРК МОНЦЫ',
+  'ardennes': 'АРДЕННЫ', 'brazil-plateau': 'БРАЗИЛЬСКОЕ ПЛАТО', 'styria': 'ШТИРИЯ', 'north-sea-dunes': 'ДЮНЫ СЕВЕРНОГО МОРЯ',
 };
 export const mapInfo = (id: number) => maps.find((m) => m.id === id) ?? null;
 
