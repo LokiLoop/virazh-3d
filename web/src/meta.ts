@@ -55,7 +55,22 @@ export function weekKey(d = new Date()) {
 
 // ---------- settings ----------
 export type Quality = 'auto' | 'low' | 'med' | 'high';
-export type Settings = { quality: Quality; reduceShake: boolean; reduceFlash: boolean; hd: boolean };
+export type ControlsLayout = 'right' | 'left' | 'split';
+export type ControlsSize = 's' | 'm' | 'l';
+export type Settings = {
+  quality: Quality;
+  reduceShake: boolean;
+  reduceFlash: boolean;
+  hd: boolean;
+  controls: ControlsLayout;
+  controlsSize: ControlsSize;
+  hudMinimap: boolean;
+  hudPlayer: boolean;
+  hudTags: boolean;
+  hudHints: boolean;
+  /** Race length in laps (1..=20; records and ghosts keep only 1-lap runs). */
+  laps: number;
+};
 const SETTINGS_KEY = 'virazh3d.settings';
 export function readSettings(): Settings {
   const s = readJson<Partial<Settings>>(SETTINGS_KEY, {});
@@ -64,6 +79,13 @@ export function readSettings(): Settings {
     reduceShake: !!s.reduceShake,
     reduceFlash: !!s.reduceFlash,
     hd: !!s.hd,
+    controls: s.controls === 'left' || s.controls === 'split' ? s.controls : 'right',
+    controlsSize: s.controlsSize === 's' || s.controlsSize === 'l' ? s.controlsSize : 'm',
+    hudMinimap: s.hudMinimap !== false,
+    hudPlayer: s.hudPlayer !== false,
+    hudTags: s.hudTags !== false,
+    hudHints: s.hudHints !== false,
+    laps: Number.isFinite(Number(s.laps)) ? Math.max(1, Math.min(20, Math.round(Number(s.laps)))) : 1,
   };
 }
 export function writeSettings(s: Settings) {
@@ -502,6 +524,9 @@ export function finishRun(inp: FinishInput): RaceSummary {
         trackMetric('events');
       }
     }
+  } else if (state.raceLaps > 1) {
+    // Multi-lap runs: no single-lap records, stars or ghosts.
+    record = false;
   } else {
     const key = scope.startsWith('seed:') ? 'virazh3d.seedbest.' + scope : '';
     const mapId = Number(scope.replace('map:', ''));
@@ -522,8 +547,8 @@ export function finishRun(inp: FinishInput): RaceSummary {
     }
   }
 
-  // Ghost: keep the best run per scope.
-  if (samples.length >= 2) {
+  // Ghost: keep the best run per scope (single-lap only).
+  if (state.raceLaps <= 1 && samples.length >= 2) {
     const prev = readGhost(scope);
     if (!prev || inp.time < prev.time) writeGhost(scope, { map: mode === 'sprint' ? scope : `${mode}:${scope}`, time: inp.time, samples });
     const seed = state.raceSeed !== null ? state.raceSeed : state.challenge?.seed ?? null;

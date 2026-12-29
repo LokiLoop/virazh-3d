@@ -74,6 +74,7 @@ impl Mixer {
             }
             EventKind::NearMiss => ("near_miss", 0.7, 1.0),
             EventKind::Sector => ("sector", 0.6, 1.0),
+            EventKind::Lap => ("sector", 0.75, 1.0),
             EventKind::NitroStart => ("nitro_start", 0.8, 1.0),
             EventKind::NitroPerfect => ("nitro_perfect", 0.95, 1.0),
             EventKind::NitroEnd => return,

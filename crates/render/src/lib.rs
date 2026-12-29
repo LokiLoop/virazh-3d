@@ -1,6 +1,7 @@
 //! wgpu (WebGL2) renderer for ВИРАЖ 3D.
 
 pub mod mesh;
+pub mod texpack;
 pub use virazh_assets::vprop as props;
 
 use virazh_assets::vcar::parse_vcar;
@@ -159,6 +160,7 @@ pub struct Renderer {
     depth: Depth,
     bind_group: wgpu::BindGroup,
     bind_group_full: wgpu::BindGroup,
+    mat_view: wgpu::TextureView,
     shadow_bg: wgpu::BindGroup,
     globals_buf: wgpu::Buffer,
     sky_pipe: wgpu::RenderPipeline,
@@ -361,6 +363,7 @@ impl Renderer {
 
         // ---- procedural detail textures (generated once on the CPU)
         let (micro_view, noise_view) = make_detail_textures(&device, &queue);
+        let mat_view = make_mat_textures(&device, &queue);
         let rep_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rep_samp"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -445,6 +448,16 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let bind_group_full = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -457,6 +470,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&rep_samp) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&shadow_view) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&shadow_samp) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&mat_view) },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -924,6 +938,7 @@ impl Renderer {
             depth,
             bind_group,
             bind_group_full,
+            mat_view,
             shadow_bg,
             globals_buf,
             sky_pipe,
@@ -1705,6 +1720,55 @@ fn make_detail_textures(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::Te
     let mv = make_texture(device, queue, "micro_tex", wgpu::TextureFormat::Rgba8Unorm, &micro, N as u32, N as u32);
     let nv = make_texture(device, queue, "noise_tex", wgpu::TextureFormat::Rgba8Unorm, &noise, N as u32, N as u32);
     (mv, nv)
+}
+
+/// Builds the 2D array texture of CC0 PBR detail layers (one mip chain per layer).
+fn make_mat_textures(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let (w, h, layers) = texpack::take_pack();
+    let n = layers.len() as u32;
+    let mips = w.min(h).trailing_zeros();
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("mat_detail"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: n },
+        mip_level_count: mips + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (layer_idx, orig) in layers.into_iter().enumerate() {
+        let mut level = orig;
+        let (mut lw, mut lh) = (w, h);
+        for level_idx in 0..=mips {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: level_idx,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer_idx as u32 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &level,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(lw * 4),
+                    rows_per_image: Some(lh),
+                },
+                wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+            );
+            if level_idx < mips {
+                level = downsample_rgba(&level, lw, lh);
+                lw = (lw / 2).max(1);
+                lh = (lh / 2).max(1);
+            }
+        }
+    }
+    tex.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("mat_detail_view"),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 fn downsample_rgba(src: &[u8], w: u32, h: u32) -> Vec<u8> {

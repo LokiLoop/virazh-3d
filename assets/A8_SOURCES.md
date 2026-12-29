@@ -625,3 +625,14 @@
 2. **Публичный релиз:** заменить весь Gameloft-контент на CC0/CC-BY аналоги из `assets/online/` (Kenney, Poly Haven, 3dassets.dev с пометкой AI) или собственные процедурные модели; в `CREDITS.md` уже зафиксирован статус demo для машин/музыки/SFX — окружение из этого отчёта имеет тот же статус.
 3. **Технически:** для массового извлечения нужен отдельный скрипт (например `build_a8_env.py`, не создавался): `zipfile` + `decode_kty` для текстур, `parse_pig` для мешей, конвертация ETC1→RGBA и LZ4-геометрии; для 3 проблемных PIG и PVR3 (`san_sky_01`) — отдельные ветки. 60–70% текстур — `lm_*`-лайтмапы, их не стоит тащить как diffuse; приоритет — `*_df`/`*_dfa` и `atlas_*`/`tile_*`.
 4. **Проверка перед интеграцией:** у каждой текстуры проверять alpha-пару (`*.tga__alpha`), у моделей — число материалов (например, `ven_landmark_zone_sm.pig` — 22 материала, `san_area_03_levelshapes.pig` — 20, `dub_area_03_levelshapes_lb.pig` — 19): для веба их придётся батчить/атласить.
+
+## Detail texture pack
+
+Runtime-пак `web/public/assets/tex/detail.bin` (1 048 596 Б, magic `VTEX` v1, 4 слоя 256×256 RGBA8: нормали XY, roughness, albedo-детализация вокруг 0.5) собирается скриптом `scripts/build_detail_tex.py`. Все исходники тайловые; слои 2–3 процедурные (numpy, tileable) — в `assets/incoming/textures/` на момент сборки нужных текстур не было.
+
+| Слой | Источник | Автор | Лицензия |
+| --- | --- | --- | --- |
+| 0 asphalt | [Asphalt 02](https://polyhaven.com/a/asphalt_02) (`asphalt_02_diff/nor_gl/rough_1k.jpg`) | Rob Tuytel | CC0 1.0, Poly Haven |
+| 1 brick | [Brick Wall 04](https://polyhaven.com/a/brick_wall_04) (`brick_wall_04_diff/nor_gl/rough_1k.jpg`) | Dario Barresi, Dimitrios Savva, Rico Cilliers | CC0 1.0, Poly Haven |
+| 2 soil | процедурный tileable fBm + галька (`make_soil`) | проект | — |
+| 3 stone | процедурный tileable fBm + трещины (`make_stone`) | проект | — |

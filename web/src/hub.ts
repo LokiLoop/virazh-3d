@@ -635,6 +635,72 @@ function renderSettings(body: HTMLElement) {
     ),
   );
   body.append(qCard);
+  const raceCard = h('div', 'hub-card');
+  raceCard.dataset.card = 'race';
+  raceCard.append(h('h4', '', 'ЗАЕЗД'));
+  const lapRow = h('div', 'setting-row');
+  lapRow.append(h('span', '', 'КРУГИ'));
+  const lapSeg = h('div', 'seg');
+  for (const n of [1, 2, 3, 4, 5, 7, 10]) {
+    const b = btn(String(n), s.laps === n ? 'on' : '', () => {
+      uiCue('click');
+      save({ laps: n });
+    });
+    b.dataset.laps = String(n);
+    lapSeg.append(b);
+  }
+  lapRow.append(lapSeg);
+  raceCard.append(lapRow);
+  raceCard.append(h('p', '', 'Длина заезда: 1–10 кругов. Рекорды, звёзды и призрак сохраняются только в заезде на 1 круг; трассы дня, турнир, вызовы и события всегда 1 круг.'));
+  body.append(raceCard);
+  const zone = h('div', 'hub-card');
+  zone.dataset.card = 'zone';
+  zone.append(h('h4', '', 'ИГРОВАЯ ЗОНА'));
+  const addSeg = (label: string, key: 'controls' | 'controlsSize', data: string, values: [string, string][]) => {
+    const r = h('div', 'setting-row');
+    r.append(h('span', '', label));
+    const seg = h('div', 'seg');
+    for (const [val, text] of values) {
+      const b = btn(text, s[key] === val ? 'on' : '', () => {
+        uiCue('click');
+        save({ [key]: val } as Partial<Settings>);
+      });
+      b.dataset[data] = val;
+      seg.append(b);
+    }
+    r.append(seg);
+    zone.append(r);
+  };
+  addSeg('КНОПКИ ТОРМОЗ / НИТРО', 'controls', 'controls', [
+    ['right', 'СПРАВА'],
+    ['left', 'СЛЕВА'],
+    ['split', 'ПО БОКАМ'],
+  ]);
+  addSeg('РАЗМЕР КНОПОК', 'controlsSize', 'ctlSize', [
+    ['s', 'S'],
+    ['m', 'M'],
+    ['l', 'L'],
+  ]);
+  const zoneToggles: [string, 'hudMinimap' | 'hudPlayer' | 'hudTags' | 'hudHints', string][] = [
+    ['МИНИ-КАРТА', 'hudMinimap', 'minimap'],
+    ['ПЛЕЕР В ГОНКЕ', 'hudPlayer', 'player'],
+    ['ТЕГИ ДРИФТ / НИТРО', 'hudTags', 'tags'],
+    ['ПОДСКАЗКИ', 'hudHints', 'hints'],
+  ];
+  for (const [label, key, data] of zoneToggles) {
+    const r = h('div', 'setting-row');
+    r.append(h('span', '', label));
+    const on = readSettings()[key];
+    const b = btn(on ? 'ВКЛ' : 'ВЫКЛ', on ? 'btn btn-primary' : 'btn btn-ghost', () => {
+      uiCue('click');
+      save({ [key]: !readSettings()[key] });
+    });
+    b.dataset.zone = data;
+    r.append(b);
+    zone.append(r);
+  }
+  zone.append(h('p', '', isTouch ? 'Кнопки тормоза и нитро, их размер и элементы на экране заезда.' : 'Раскладка и размер кнопок применяются на сенсорных устройствах; элементы скрываются и на клавиатуре.'));
+  body.append(zone);
   const info = h('div', 'hub-card');
   info.append(h('h4', '', 'УПРАВЛЕНИЕ'));
   info.append(h('p', '', isTouch ? 'Руль: держи левую или правую половину экрана. Дрифт: тап тормоза в повороте. Нитро: свайп вверх по кнопке или тап. Акселерометр — в паузе.' : 'Руль: ← → / A D. Тормоз: Shift / ↓. Дрифт: нажми тормоз в повороте. Нитро: Space. P — фоторежим, Esc — пауза.'));

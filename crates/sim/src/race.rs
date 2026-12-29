@@ -136,6 +136,7 @@ pub enum EventKind {
     Coin,
     NearMiss,
     Sector,
+    Lap,
     NitroStart,
     NitroPerfect,
     NitroEnd,
@@ -195,6 +196,9 @@ pub struct Coin {
 pub struct Race {
     pub track: Track,
     pub phase: Phase,
+    /// Total laps in the race (1..=99) and the current 1-based lap.
+    pub laps: u32,
+    pub lap: u32,
     pub time: f32,
     pub countdown: f32,
     last_count: i32,
@@ -260,11 +264,17 @@ impl Race {
     }
 
     pub fn with_tuning(track: Track, tuning: CarTuning) -> Self {
+        Self::with_tuning_laps(track, tuning, 1)
+    }
+
+    pub fn with_tuning_laps(track: Track, tuning: CarTuning, laps: u32) -> Self {
         let tuning = tuning.clamped();
         let length = track.length;
         let mut race = Self {
             track,
             phase: Phase::Countdown,
+            laps: laps.clamp(1, 99),
+            lap: 1,
             time: 0.0,
             countdown: 3.0,
             last_count: 3,
@@ -352,15 +362,18 @@ impl Race {
     fn generate_coins(&mut self) {
         self.coins.clear();
         let len = self.track.length;
-        let mut k = 0;
-        let mut s = 70.0;
-        while s < len - 30.0 {
-            let h = self.track.half_width;
-            let lane = [-2.0 / 3.0 * h, 0.0, 2.0 / 3.0 * h][(k as usize) % 3];
-            let d = lane + ((k as f32) * 1.7).sin() * 0.4;
-            self.coins.push(Coin { s, d, taken: false });
-            k += 1;
-            s += 36.0;
+        // Coins repeat every lap (capped so a huge lap count stays light).
+        let h = self.track.half_width;
+        for lap in 0..self.laps.min(20) {
+            let mut k = 0;
+            let mut s = 70.0f32;
+            while s < len - 30.0 {
+                let lane = [-2.0 / 3.0 * h, 0.0, 2.0 / 3.0 * h][(k as usize) % 3];
+                let d = lane + ((k as f32) * 1.7).sin() * 0.4;
+                self.coins.push(Coin { s: lap as f32 * len + s, d, taken: false });
+                k += 1;
+                s += 36.0;
+            }
         }
     }
 
@@ -396,7 +409,7 @@ impl Race {
     }
 
     pub fn progress(&self) -> f32 {
-        (self.player.s / self.track.length).clamp(0.0, 1.0)
+        (self.player.s / (self.track.length * self.laps as f32)).clamp(0.0, 1.0)
     }
 
     pub fn speed_kmh(&self) -> f32 {
@@ -437,14 +450,22 @@ impl Race {
                 self.update_ai(dt);
                 self.update_player(dt, input);
                 let length = self.track.length;
-                while self.phase == Phase::Racing
-                    && self.next_sector < SECTOR_COUNT
-                    && self.player.s >= sector_split(self.next_sector, length)
-                {
-                    self.events.push(Event::new(EventKind::Sector, self.time));
-                    self.next_sector += 1;
+                if self.phase == Phase::Racing {
+                    while self.lap < self.laps && self.player.s >= length * self.lap as f32 {
+                        self.lap += 1;
+                        self.next_sector = 0;
+                        self.events.push(Event::new(EventKind::Lap, self.lap as f32));
+                    }
+                    let lap_base = length * (self.lap - 1) as f32;
+                    while self.phase == Phase::Racing
+                        && self.next_sector < SECTOR_COUNT
+                        && self.player.s >= lap_base + sector_split(self.next_sector, length)
+                    {
+                        self.events.push(Event::new(EventKind::Sector, self.time));
+                        self.next_sector += 1;
+                    }
                 }
-                if self.phase == Phase::Racing && self.player.s >= self.track.length {
+                if self.phase == Phase::Racing && self.player.s >= length * self.laps as f32 {
                     self.finish();
                 }
             }

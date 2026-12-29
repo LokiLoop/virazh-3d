@@ -43,6 +43,8 @@ pub struct Game {
     last_ok: [bool; 4],
     lineup: [u32; 4],
     tuning: CarTuning,
+    /// Lap count applied to the next started race (1..=99).
+    laps: u32,
     paints: [[f32; 4]; 64],
     rims: [[f32; 4]; 64],
     showroom: bool,
@@ -160,6 +162,7 @@ impl Game {
             last_ok: [false; 4],
             lineup: [0, 2, 4, 6],
             tuning: CarTuning::default(),
+            laps: 1,
             paints: [[0.0; 4]; 64],
             rims: [[0.0; 4]; 64],
             showroom: false,
@@ -339,8 +342,12 @@ impl Game {
         self.cam.aspect = w as f32 / h.max(1) as f32;
     }
 
+    pub fn set_laps(&mut self, laps: u32) {
+        self.laps = laps.clamp(1, 99);
+    }
+
     pub fn start_race(&mut self) {
-        let mut race = Race::with_tuning(self.track.clone(), self.tuning);
+        let mut race = Race::with_tuning_laps(self.track.clone(), self.tuning, self.laps);
         self.events.clear();
         for ev in race.drain_events() {
             self.push_race_event(ev.kind, ev.value);
@@ -431,6 +438,7 @@ impl Game {
             EventKind::Coin => ("coin", 0.05),
             EventKind::NearMiss => ("near_miss", 0.28),
             EventKind::Sector => ("sector", 0.0),
+            EventKind::Lap => ("lap", 0.12),
             EventKind::NitroStart => ("nitro_start", 0.22),
             EventKind::NitroPerfect => ("nitro_perfect", 0.35),
             EventKind::NitroEnd => ("nitro_end", 0.0),
@@ -921,7 +929,7 @@ impl Game {
                     .collect();
                 let ghost_delta = self.ghost_delta(race);
                 format!(
-                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":{},\"progress\":{:.4},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{},\"elimAi\":{},\"playerOut\":{}}}",
+                    "{{\"scene\":\"race\",\"paused\":{},\"phase\":\"{}\",\"speed\":{:.0},\"nitro\":{:.3},\"nitroActive\":{},\"nitroPerfect\":{},\"nitroStage\":{},\"drift\":{},\"place\":{},\"total\":{},\"progress\":{:.4},\"lap\":{},\"laps\":{},\"time\":{:.2},\"coins\":{},\"countdown\":{},\"finishPlace\":{},\"finishTime\":{:.2},\"wreck\":{},\"wrongWay\":{},\"wrongIn\":{:.2},\"damage\":{:.1},\"nearMisses\":{},\"invuln\":{:.2},\"s\":{:.1},\"d\":{:.2},\"heading\":{:.3},\"rivals\":[{}],\"hasGhost\":{},\"ghostDelta\":{:.2},\"scrape\":{},\"hitstop\":{:.2},\"driftTime\":{:.2},\"driftTotal\":{:.2},\"driftBest\":{:.2},\"perfectNitros\":{},\"takedowns\":{},\"elimAi\":{},\"playerOut\":{}}}",
                     self.screens.paused(),
                     phase,
                     race.speed_kmh(),
@@ -933,6 +941,8 @@ impl Game {
                     race.place(),
                     1 + race.ai.len(),
                     race.progress(),
+                    race.lap,
+                    race.laps,
                     race.time,
                     race.coins_taken,
                     if race.phase == Phase::Countdown { race.countdown.ceil() as i32 } else { 0 },

@@ -6,6 +6,7 @@ import init, {
   fast_forward as wasmFastForward,
   resize as wasmResize,
   set_input as wasmSetInput,
+  set_laps as wasmSetLaps,
   start_race as wasmStartRace,
   finish_now as wasmFinishNow,
   elimination_tick as wasmEliminationTick,
@@ -18,6 +19,7 @@ import init, {
   dbg_json as wasmDbgJson,
   load_car as wasmLoadCar,
   load_props as wasmLoadProps,
+  load_textures as wasmLoadTextures,
   set_lineup as wasmSetLineup,
   select_map as wasmSelectMap,
   maps_json as wasmMapsJson,
@@ -48,6 +50,7 @@ export {
   wasmFastForward,
   wasmResize,
   wasmSetInput,
+  wasmSetLaps,
   wasmStartRace,
   wasmFinishNow,
   wasmEliminationTick,
@@ -60,6 +63,7 @@ export {
   wasmDbgJson,
   wasmLoadCar,
   wasmLoadProps,
+  wasmLoadTextures,
   wasmSetLineup,
   wasmSelectMap,
   wasmMapsJson,
@@ -96,6 +100,8 @@ export type Hud = {
   place?: number;
   total?: number;
   progress?: number;
+  lap?: number;
+  laps?: number;
   time?: number;
   coins?: number;
   countdown?: number;

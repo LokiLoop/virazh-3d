@@ -29,6 +29,7 @@ struct Globals {
 @group(0) @binding(3) var rep_samp: sampler;
 @group(0) @binding(4) var shadow_tex: texture_depth_2d;
 @group(0) @binding(5) var shadow_samp: sampler_comparison;
+@group(0) @binding(6) var mat_tex: texture_2d_array<f32>;
 
 // HD profile flag (0 = standard, 1 = HD package): drives shadow kernel, bloom and AA quality.
 fn hd_k() -> f32 {
@@ -112,6 +113,12 @@ fn micro_sample(uv: vec2<f32>) -> vec4<f32> {
 
 fn noise_sample(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(noise_tex, rep_samp, uv, detail_lod(uv));
+}
+
+// PBR detail layer from `assets/tex/detail.bin`: RG = tangent normal, B = roughness, A = albedo lum.
+// Layers: 0 asphalt, 1 brick wall, 2 ground, 3 stone/concrete.
+fn mat_sample(layer: i32, uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(mat_tex, rep_samp, uv, layer, detail_lod(uv));
 }
 
 // Recenter fbm output (mean ~0.5, narrow range) to a full 0..1 contrast span.
@@ -384,6 +391,10 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let nz2 = noise_sample(vec2<f32>(x * 0.55, s * 0.031));
     let mf = micro_sample(vec2<f32>(x * 5.2, s * 2.15));
     let mg = micro_sample(vec2<f32>(x * 16.0, s * 6.7));
+    let ma = mat_sample(0, vec2<f32>(x * 2.2, s * 0.24));
+    let mb = mat_sample(0, vec2<f32>(x * 5.3 + 0.37, s * 0.58 + 0.11));
+    let mat_a = ma.a * 0.62 + mb.a * 0.38;
+    let mat_r = ma.b * 0.62 + mb.b * 0.38;
     let n_large = spread(nz2.r * 0.6 + nz.g * 0.4, 2.2);
     let n_mid = spread(mf.b * 0.55 + mg.b * 0.45, 2.2);
     let n_fine = spread(mg.a * 0.6 + mf.a * 0.4, 2.0);
@@ -391,6 +402,7 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
 
     // asphalt: dark binder, sun-bleached patches, aggregate flecks, cracks and tar seams
     var col = g.road_c.rgb * (0.66 + 0.58 * grain + 0.12 * (n_large - 0.5));
+    col *= 0.84 + 0.32 * mat_a;
     let blotch = smoothstep(0.54, 0.74, n_large);
     col *= 1.0 - 0.12 * blotch;
     let fleck = smoothstep(0.62, 0.86, spread(mg.r * 0.5 + mg.b * 0.5, 2.6)) * (1.0 - smoothstep(0.55, 0.85, n_fine));
@@ -407,7 +419,7 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let wear = clamp(wear_l + wear_r, 0.0, 1.0);
     let oil = exp(-pow(lx / 0.06, 2.0));
     col *= 1.0 - wear * 0.13 * (0.55 + 0.45 * grain) - oil * 0.07 * (0.5 + 0.5 * grain);
-    let micro_rough = mix(1.0, 0.78, wear);
+    let micro_rough = mix(0.74 + 0.52 * mat_r, 0.78, wear);
 
     // snow cover on winter themes: white blanket with dark wheel tracks and lane centres
     if (snow_t > 0.01) {
@@ -424,10 +436,20 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let wet_film = wet_amt * (0.10 + 0.20 * n_mid) * micro_rough;
     let wet = clamp(wet_film + puddle * 0.70 * wet_amt, 0.0, 1.0);
 
-    // micro normal: rough aggregate, flattened inside puddles and polished wheel bands
-    let dxy = (vec2<f32>(mf.r, mf.g) * 2.0 - 1.0) * 0.62 + (vec2<f32>(mg.r, mg.g) * 2.0 - 1.0) * 0.50;
+    // micro normal: rough aggregate + real asphalt grain, animated rain ripples inside puddles
+    let dxy = (vec2<f32>(mf.r, mf.g) * 2.0 - 1.0) * 0.36
+        + (vec2<f32>(mg.r, mg.g) * 2.0 - 1.0) * 0.26
+        + (vec2<f32>(ma.r, ma.g) * 2.0 - 1.0) * 0.50
+        + (vec2<f32>(mb.r, mb.g) * 2.0 - 1.0) * 0.30;
     let flat = clamp(puddle * 0.85 + wet_film * 0.4, 0.0, 1.0);
-    let n = perturb(n0, dxy, mix(0.28, 0.03, flat) * mix(1.0, 0.55, wear) * (1.0 - crack * 0.35));
+    var rip = vec2<f32>(0.0);
+    if (puddle > 0.02) {
+        let r1 = micro_sample(vec2<f32>(x * 6.5 + time * 0.21, s * 1.7 - time * 0.13));
+        let r2 = noise_sample(vec2<f32>(x * 2.1 - time * 0.07, s * 0.62 + time * 0.05));
+        let ring = sin(s * 1.3 + x * 7.0 + time * 1.7) * 0.5;
+        rip = ((vec2<f32>(r1.r, r1.g) * 2.0 - 1.0) * 0.7 + (vec2<f32>(r2.r, r2.g) * 2.0 - 1.0) * 0.5 + vec2<f32>(ring, ring * 0.6) * 0.35) * puddle;
+    }
+    let n = perturb(n0, dxy * (1.0 - flat * 0.55) + rip * 0.85, mix(0.32, 0.12, flat) * mix(1.0, 0.55, wear) * (1.0 - crack * 0.35));
 
     var rp = reflect(-v, n);
     rp.y = max(rp.y, 0.015);
@@ -473,6 +495,13 @@ fn road_shade(in: VOut, time: f32, sun: vec3<f32>, vis: f32) -> vec3<f32> {
         let grime = smoothstep(0.70, 0.98, cd);
         curb = mix(curb, curb * 0.68, grime * 0.55);
         curb = mix(curb, curb * 0.72, smoothstep(0.75, 1.0, cd) * 0.35);
+        // red/white rumble blocks along the outer shoulder, fading to average when sub-pixel
+        let rp = s / 1.8;
+        let rum = mix(step(0.5, fract(rp)), 0.5, clamp(fwidth(rp) * 1.5 - 0.35, 0.0, 1.0));
+        let rum_c = mix(vec3<f32>(0.70, 0.075, 0.05), vec3<f32>(0.90, 0.90, 0.86), rum)
+            * (0.78 + 0.30 * cg) * mix(0.58, 1.0, vis);
+        let rum_w = smoothstep(0.05, 0.12, cd) * (1.0 - smoothstep(0.86, 0.96, cd));
+        curb = mix(curb, rum_c, rum_w * 0.92);
         col = mix(col, curb, smoothstep(0.918, 0.923, ax));
     }
 
@@ -551,6 +580,17 @@ fn building_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
         * smoothstep(0.0, 0.05, cf.y - 0.22) * (1.0 - smoothstep(0.74, 0.79, cf.y));
     let frame = clamp(smoothstep(0.0, 0.06, cf.x - 0.12) * (1.0 - smoothstep(0.84, 0.90, cf.x))
         * smoothstep(0.0, 0.06, cf.y - 0.18) * (1.0 - smoothstep(0.79, 0.85, cf.y)) - win, 0.0, 1.0);
+    // window mullions, stone sill + shadow line, lintel band and floor seam
+    let mull = max(
+        1.0 - smoothstep(0.010, 0.028, abs(cf.x - 0.48)),
+        1.0 - smoothstep(0.012, 0.030, abs(cf.y - 0.50))
+    ) * win;
+    let pane = clamp(win - mull, 0.0, 1.0);
+    let sx = smoothstep(0.08, 0.12, cf.x) * (1.0 - smoothstep(0.86, 0.90, cf.x));
+    let sill = (1.0 - smoothstep(0.0, 0.045, abs(cf.y - 0.195))) * sx;
+    let sill_sh = (1.0 - smoothstep(0.0, 0.050, abs(cf.y - 0.135))) * sx;
+    let lintel = (1.0 - smoothstep(0.0, 0.040, abs(cf.y - 0.82))) * sx;
+    let floor_line = 1.0 - smoothstep(0.0, 0.035, min(cf.y, 1.0 - cf.y));
     let seed = vec2<f32>(in.color.r * 37.0, in.color.g * 59.0);
     let h = hash21(ci + seed + 0.5);
     let h2 = hash21(ci.yx * 1.7 + 3.1 + seed);
@@ -558,9 +598,20 @@ fn building_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     // concrete micro detail + rain streaks
     let mw = micro_sample(vec2<f32>(in.uv.x * 1.35, in.uv.y * 0.65));
     let mw2 = micro_sample(vec2<f32>(in.uv.x * 4.1, in.uv.y * 2.7));
+    let mb = mat_sample(1, vec2<f32>(in.uv.x * 0.62, in.uv.y * 0.62));
+    let mb2 = mat_sample(1, vec2<f32>(in.uv.x * 1.30 + 0.23, in.uv.y * 1.30 + 0.41));
+    let mat_a = mb.a * 0.62 + mb2.a * 0.38;
+    let mat_r = mb.b * 0.62 + mb2.b * 0.38;
     let nz = noise_sample(vec2<f32>(in.uv.x * 0.11, in.uv.y * 0.045));
-    let streak = smoothstep(0.45, 0.85, spread(nz.g, 2.2)) * smoothstep(0.0, 0.6, cf.y);
-    let N = perturb(n0, (vec2<f32>(mw.r, mw.g) * 2.0 - 1.0) * 0.70 + (vec2<f32>(mw2.r, mw2.g) * 2.0 - 1.0) * 0.45, 0.22);
+    let streak = smoothstep(0.45, 0.85, spread(nz.g, 2.2)) * smoothstep(0.0, 0.6, cf.y) * (0.5 + 0.5 * smoothstep(0.35, 0.65, nz.r));
+    let N = perturb(
+        n0,
+        (vec2<f32>(mw.r, mw.g) * 2.0 - 1.0) * 0.34
+            + (vec2<f32>(mw2.r, mw2.g) * 2.0 - 1.0) * 0.22
+            + (vec2<f32>(mb.r, mb.g) * 2.0 - 1.0) * 0.56
+            + (vec2<f32>(mb2.r, mb2.g) * 2.0 - 1.0) * 0.24,
+        0.34,
+    );
 
     var wcol = g.sky_hor.rgb * 1.3 + vec3<f32>(0.28, 0.18, 0.02);
     if (h2 > 0.84) {
@@ -572,11 +623,12 @@ fn building_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let l = normalize(sun + vec3<f32>(0.0, 0.22, 0.0));
     let ndl = max(dot(N, l), 0.0);
     let hemi = mix(g.sky_hi.rgb * 1.15 + g.sky_hor.rgb * 0.12 + vec3<f32>(0.05), g.sky_lo.rgb * 0.55 + g.sky_hi.rgb * 0.85 + g.sky_hor.rgb * 0.2, N.y * 0.5 + 0.5);
-    let cav = mix(0.80, 1.06, mw.a * 0.6 + mw2.a * 0.4);
+    let cav = mix(0.72, 1.10, mat_a * 0.56 + mw.a * 0.26 + mw2.a * 0.18);
     let grime = 1.0 - 0.26 * streak - 0.10 * (1.0 - spread(nz.b, 2.2));
-    let wall_base = wall * (0.92 + 0.16 * spread(mw2.b, 2.2)) * grime;
+    let wall_base = wall * (0.68 + 0.64 * mat_a) * (0.94 + 0.12 * spread(mw2.b, 2.2)) * grime;
     let wall_lit = wall_base * cav * (hemi * mix(0.62, 1.0, vis) + g.sun_col.rgb * ndl * vis * 0.56 * (0.35 + 0.65 * sun_pow()));
     let band = 0.84 + 0.16 * smoothstep(0.0, 0.12, cf.y);
+    let rough_k = 0.70 + 0.60 * mat_r;
 
     let glass_base = g.sky_zen.rgb * 0.42 + g.sky_hi.rgb * 0.24 + vec3<f32>(0.01, 0.012, 0.025);
     let ndv = clamp(dot(N, v), 0.02, 1.0);
@@ -586,9 +638,13 @@ fn building_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let glint = pow(max(dot(N, hvec), 0.0), 90.0) * vis * 0.85 * (0.35 + 0.65 * sun_pow());
     // interior spill glow at the bottom of each window
     let spill = smoothstep(0.0, 0.3, cf.y - 0.22) * 0.35 + 0.65;
-    var col = wall_lit * band * (1.0 - win * 0.90) * (1.0 - frame * 0.55) + glass * win * 0.62;
-    col += (g.sun_col.rgb * glint + g.sky_hi.rgb * fres * 0.22 * win) * (1.0 - lit_k * 0.5);
-    col += wcol * win * lit_k * dim * spill * 1.65;
+    var col = wall_lit * band * (1.0 - win * 0.90) * (1.0 - frame * 0.55);
+    col = mix(col, wall_lit * 1.16 * rough_k, sill * 0.55);
+    col = mix(col, wall_lit * 1.08 * rough_k, lintel * 0.45);
+    col *= 1.0 - sill_sh * 0.34 - floor_line * 0.12;
+    col += glass * pane * 0.62 + wall_lit * mull * 0.30;
+    col += (g.sun_col.rgb * glint * (pane * 0.85 + 0.15) + g.sky_hi.rgb * fres * 0.22 * pane) * (1.0 - lit_k * 0.5);
+    col += wcol * pane * lit_k * dim * spill * 1.65;
     col *= 0.60 + 0.40 * smoothstep(0.0, 7.0, in.uv.y);
     return col;
 }
@@ -657,6 +713,10 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let t1 = noise_sample(p * 0.118 + vec2<f32>(0.61, 0.29));
     let mm = micro_sample(p * 0.36);
     let mm2 = micro_sample(p * 1.27);
+    let gr = mat_sample(2, p * 0.17 + vec2<f32>(0.13, 0.07));
+    let gr2 = mat_sample(2, p * 0.61 + vec2<f32>(0.41, 0.29));
+    let st = mat_sample(3, p * 0.23 + vec2<f32>(0.55, 0.31));
+    let ground_a = gr.a * 0.55 + gr2.a * 0.45;
     let huge = spread(t0.r * 0.62 + t0.g * 0.38, 2.2);
     let med = spread(t1.r * 0.55 + t0.b * 0.45, 2.2);
     let fine = spread(t1.g * 0.60 + t1.b * 0.40, 1.9);
@@ -676,7 +736,7 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     // grass: lush green in hollows, sun-dried straw on crests, fine clumping
     let lush = base * vec3<f32>(0.86, 0.94, 0.80);
     let straw = mix(base * vec3<f32>(1.42, 1.18, 0.78), vec3<f32>(0.22, 0.185, 0.075), 0.46);
-    let gcol = mix(lush, straw, dry * 0.78) * (0.68 + 0.48 * fine) * (0.80 + 0.32 * med) * (0.84 + 0.28 * mm.b);
+    let gcol = mix(lush, straw, dry * 0.78) * (0.68 + 0.48 * fine) * (0.80 + 0.32 * med) * (0.80 + 0.40 * ground_a);
     albedo = mix(albedo, gcol, grass_w);
     // snow: blue-white with soft drift variation
     let drift = smoothstep(0.30, 0.70, huge);
@@ -691,7 +751,7 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let sandc = base * (0.88 + 0.12 * fine + 0.08 * ripple) * (0.87 + 0.22 * med) * (0.92 + 0.16 * mm.a);
     albedo = mix(albedo, mix(sandc, sandc * vec3<f32>(1.08, 0.96, 0.82), dry * 0.4), sand_w);
     // soil / gravel / concrete shelf
-    let soilc = mix(base * 1.12, base * 0.70, smoothstep(0.35, 0.75, med)) * (0.82 + 0.32 * fine) * mix(0.82, 1.06, mm.a);
+    let soilc = mix(base * 1.12, base * 0.70, smoothstep(0.35, 0.75, med)) * (0.80 + 0.32 * fine) * (0.72 + 0.56 * ground_a);
     let pebble = smoothstep(0.70, 0.90, micro);
     let pebble_c = soilc + base * pebble * 0.38 + vec3<f32>(0.06, 0.055, 0.05) * pebble;
     albedo = mix(albedo, pebble_c, soil_w);
@@ -700,12 +760,16 @@ fn terrain_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let slope = 1.0 - clamp(n0.y, 0.0, 1.0);
     let rockw = smoothstep(0.20, 0.52, slope) * (1.0 - snow_w * 0.55);
     let gray = dot(base, vec3<f32>(0.333));
-    let rockc = mix(vec3<f32>(gray) * vec3<f32>(0.78, 0.74, 0.68), base * 0.78, 0.28) * (0.76 + 0.38 * fine) * (0.84 + 0.26 * mm.a);
+    let rockc = mix(vec3<f32>(gray) * vec3<f32>(0.78, 0.74, 0.68), base * 0.78, 0.28) * (0.72 + 0.36 * fine) * (0.70 + 0.60 * st.a);
     albedo = mix(albedo, rockc, rockw);
 
-    // detail normal: snow smoothed, grass / soil / rock exaggerated
-    let dn = (vec2<f32>(mm.r, mm.g) * 2.0 - 1.0) * 0.62 + (vec2<f32>(mm2.r, mm2.g) * 2.0 - 1.0) * 0.42;
-    let bump_k = (0.24 * (grass_w * 1.1 + soil_w + sand_w * 0.75 + rockw * 0.6) + 0.085 * snow_w) * (0.65 + 0.60 * fine);
+    // detail normal: real ground/stone tiles + synthetic micro, softened on snow
+    let dn = (vec2<f32>(mm.r, mm.g) * 2.0 - 1.0) * 0.36
+        + (vec2<f32>(mm2.r, mm2.g) * 2.0 - 1.0) * 0.24
+        + (vec2<f32>(gr.r, gr.g) * 2.0 - 1.0) * 0.44
+        + (vec2<f32>(gr2.r, gr2.g) * 2.0 - 1.0) * 0.28
+        + (vec2<f32>(st.r, st.g) * 2.0 - 1.0) * rockw * 0.40;
+    let bump_k = (0.26 * (grass_w * 1.1 + soil_w + sand_w * 0.75 + rockw * 0.6) + 0.085 * snow_w) * (0.65 + 0.60 * fine);
     let n = perturb(n0, dn, bump_k);
 
     let nl = dot(n, l);
@@ -735,6 +799,10 @@ fn rock_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let rn2 = noise_sample(vec2<f32>(p.x * 0.19 + y * 0.11, p.y * 0.19 - y * 0.07));
     let rm = micro_sample(vec2<f32>(p.x * 0.42 + y * 0.23, p.y * 0.42 - y * 0.17));
     let rm2 = micro_sample(vec2<f32>(p.x * 1.30 + y * 0.90, p.y * 1.30 - y * 0.70));
+    let mr = mat_sample(3, vec2<f32>(p.x * 0.15 + y * 0.09, p.y * 0.15 - y * 0.07));
+    let mr2 = mat_sample(3, vec2<f32>(p.x * 0.47 - y * 0.15, p.y * 0.47 + y * 0.21));
+    let rock_a = mr.a * 0.58 + mr2.a * 0.42;
+    let rock_r = mr.b * 0.58 + mr2.b * 0.42;
     let large = spread(rn.r * 0.6 + rn.g * 0.4, 2.2);
     let med = spread(rn2.r, 2.3);
     let fine = spread(rn2.g * 0.6 + rm2.b * 0.4, 2.0);
@@ -745,19 +813,22 @@ fn rock_shade(in: VOut, sun: vec3<f32>, vis: f32) -> vec3<f32> {
     let lum = dot(base, vec3<f32>(0.299, 0.587, 0.114));
     let sat = (mx - mn) / max(mx, 1e-4);
     let snow_w = smoothstep(0.50, 0.68, lum) * (1.0 - smoothstep(0.10, 0.26, sat));
-    let cav = mix(0.78, 1.08, rm.a * 0.6 + rm2.a * 0.4);
-    var albedo = base * cav * (0.80 + 0.30 * med + 0.14 * (strata - 0.5) + 0.16 * (fine - 0.5));
+    let cav = mix(0.72, 1.10, rock_a * 0.56 + rm.a * 0.26 + rm2.a * 0.18);
+    var albedo = base * cav * (0.72 + 0.38 * rock_a) * (0.80 + 0.30 * med + 0.14 * (strata - 0.5) + 0.16 * (fine - 0.5));
     albedo *= 1.0 - crack * 0.34;
     albedo = mix(albedo, base * (0.68 + 0.12 * fine + 0.08 * med) * mix(0.84, 1.05, rm.a), snow_w);
-    let dn = (vec2<f32>(rm.r, rm.g) * 2.0 - 1.0) * 0.65 + (vec2<f32>(rm2.r, rm2.g) * 2.0 - 1.0) * 0.45;
-    let n = perturb(n0, dn, mix(0.34, 0.07, snow_w) * (1.0 - crack * 0.35));
+    let dn = (vec2<f32>(rm.r, rm.g) * 2.0 - 1.0) * 0.34
+        + (vec2<f32>(rm2.r, rm2.g) * 2.0 - 1.0) * 0.24
+        + (vec2<f32>(mr.r, mr.g) * 2.0 - 1.0) * 0.56
+        + (vec2<f32>(mr2.r, mr2.g) * 2.0 - 1.0) * 0.32;
+    let n = perturb(n0, dn, mix(0.38, 0.07, snow_w) * (1.0 - crack * 0.35));
     let nl = dot(n, l);
     let ndl = max(nl, 0.0);
     let hemi = hemi_light_for(n);
     let sunc = sun_direct() * vis;
     var col = albedo * (hemi * 0.90 * mix(0.38, 1.0, vis) + sunc * ndl * 1.08);
     let h = normalize(l + v);
-    let spec = pow(max(dot(n, h), 0.0), mix(24.0, 70.0, snow_w)) * (0.05 + 0.18 * snow_w) * ndl;
+    let spec = pow(max(dot(n, h), 0.0), mix(24.0, 70.0, snow_w)) * (0.05 + 0.18 * snow_w) * (0.55 + 0.90 * (1.0 - rock_r)) * ndl;
     col += sunc * spec;
     col *= 0.86 + 0.14 * smoothstep(0.1, 0.7, ndl + strata * 0.25);
     return col;

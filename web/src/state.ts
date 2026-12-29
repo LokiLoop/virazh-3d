@@ -15,6 +15,8 @@ export const state: {
   raceEvent: string | null;
   raceScope: string;
   raceSeed: number | null;
+  /** Laps of the active race (fixed at start). */
+  raceLaps: number;
   trackLength: number;
   /** Decoded challenge being raced (target time + ghost samples). */
   challenge: { code: string; map: number; seed: number | null; time: number; ghost: [number, number, number, number][] } | null;
@@ -30,6 +32,7 @@ export const state: {
   raceEvent: null,
   raceScope: 'map:0',
   raceSeed: null,
+  raceLaps: 1,
   trackLength: 0,
   challenge: null,
   tutorialPending: false,

@@ -48,6 +48,11 @@ pub fn set_input(steer: f32, nitro: bool, brake: bool) {
 }
 
 #[wasm_bindgen]
+pub fn set_laps(laps: u32) {
+    with_game(|g| g.set_laps(laps), ());
+}
+
+#[wasm_bindgen]
 pub fn start_race() {
     with_game(|g| g.start_race(), ());
 }
@@ -106,6 +111,13 @@ pub fn load_car(id: u32, vcar: &[u8], rgba: &[u8], w: u32, h: u32, detail: &[u8]
 #[wasm_bindgen]
 pub fn load_props(data: &[u8]) -> Result<u32, JsValue> {
     virazh_render::props::set_props(data)
+        .map(|n| n as u32)
+        .map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn load_textures(data: &[u8]) -> Result<u32, JsValue> {
+    virazh_render::texpack::set_pack(data)
         .map(|n| n as u32)
         .map_err(js_err)
 }

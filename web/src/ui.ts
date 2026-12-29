@@ -6,6 +6,7 @@ import {
   wasmPause,
   wasmResume,
   wasmSetGhost,
+  wasmSetLaps,
   wasmStartRace,
   wasmToMenu,
   type GameEvent,
@@ -228,8 +229,13 @@ export function startRace() {
   trackMetric('races');
   if (state.raceMode === 'daily') trackMetric('dailyRuns');
   if (state.raceMode === 'weekly') trackMetric('weeklyRuns');
-  // Ghost preview: stored best / challenge target / synthetic pace ghost.
-  const ghost = prepareRaceGhost();
+  // Lap count: player setting for free races, always 1 for daily/weekly/challenge/events.
+  const laps = state.raceMode === 'sprint' || state.raceMode === 'seed' ? readSettings().laps : 1;
+  state.raceLaps = laps;
+  wasmSetLaps(laps);
+  // Ghost preview: stored best / challenge target / synthetic pace ghost (single-lap only).
+  const preview = prepareRaceGhost();
+  const ghost = laps > 1 ? [] : preview;
   const flat = new Float32Array(ghost.length * 4);
   ghost.forEach((p, i) => {
     flat[i * 4] = p[0];
@@ -271,6 +277,7 @@ export function toMenu() {
   state.challenge = null;
   state.raceScope = mapScope(getCurrentMapId());
   state.raceSeed = null;
+  state.raceLaps = 1;
   wasmToMenu();
   applyMap(getCurrentMapId());
   setUi('menu');
@@ -434,6 +441,11 @@ export function updateHud(hud: Hud) {
   const place = hud.place ?? 1;
   setText(el.place, String(place));
   toggle(el.placeBox, 'first', place === 1);
+  const lap = Math.max(1, hud.lap ?? 1);
+  const laps = Math.max(lap, hud.laps ?? 1);
+  setText(el.lapCur, String(lap));
+  setText(el.lapTotal, String(laps));
+  setText(el.lapWord, lapWord(laps));
   const prog = Math.max(0, Math.min(1, hud.progress ?? 0));
   el.progressFill.style.width = `${(prog * 100).toFixed(2)}%`;
   el.progressDot.style.left = `${(prog * 100).toFixed(2)}%`;
@@ -504,6 +516,10 @@ export function handleEvent(ev: GameEvent, hud: Hud) {
     case 'sector':
       showSplit(ev.v);
       break;
+    case 'lap':
+      showToast(`КРУГ ${Math.round(ev.v)}/${hud.laps ?? state.raceLaps}`, 'gold', 1300);
+      flash('go');
+      break;
     case 'nitro_start': {
       const stage = Math.round(ev.v);
       showToast(stage > 1 ? `НИТРО ×${stage}!` : 'НИТРО!', 'pink', 900);
@@ -561,6 +577,14 @@ function showSplit(t: number) {
 }
 
 const PLACE_BONUS = [0, 1000, 650, 350, 200];
+
+function lapWord(n: number): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return 'КРУГ';
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'КРУГА';
+  return 'КРУГОВ';
+}
 
 function mapNameNow(): string {
   if (state.raceMode === 'daily' || state.raceMode === 'weekly') {
@@ -643,7 +667,7 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
   const prevStars = driverStars();
   const mapId = getCurrentMapId();
   let isRecord = summary.record;
-  if (state.raceMode === 'sprint') {
+  if (state.raceMode === 'sprint' && state.raceLaps === 1) {
     const best = readBest(mapId);
     isRecord = !best || data.time < best.time;
     if (isRecord) {
@@ -674,6 +698,7 @@ function showFinish(data: { place: number; time: number; coins: number; miss: nu
     c.textContent = label;
     el.finishExtra.append(c);
   };
+  if (state.raceLaps > 1) chip(`ДИСТАНЦИЯ: ${state.raceLaps} ${lapWord(state.raceLaps)}`, true);
   if (summary.target !== null) chip(`ЦЕЛЬ ${fmtTime(summary.target)} ${summary.targetBeaten ? '— ВЗЯТА' : '— НЕ ВЗЯТА'}`, summary.targetBeaten);
   if (summary.eventTitle) chip(`СОБЫТИЕ: ${summary.eventDone ? 'ВЫПОЛНЕНО' : 'ПРОВАЛЕНО'}`, summary.eventDone);
   if (summary.eventReward > 0) chip(`+${summary.eventReward} МОНЕТ ЗА СОБЫТИЕ`, true);

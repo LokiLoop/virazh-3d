@@ -10,6 +10,7 @@ import {
   wasmHudJson,
   wasmInfo,
   wasmLoadProps,
+  wasmLoadTextures,
   wasmMapsJson,
   wasmResize,
   wasmSeedInfoJson,
@@ -199,6 +200,12 @@ function applySettings() {
   const s = readSettings();
   document.body.classList.toggle('reduce-shake', s.reduceShake);
   document.body.classList.toggle('reduce-flash', s.reduceFlash);
+  document.body.dataset.controls = s.controls;
+  document.body.dataset.ctlSize = s.controlsSize;
+  document.body.classList.toggle('hide-minimap', !s.hudMinimap);
+  document.body.classList.toggle('hide-race-player', !s.hudPlayer);
+  document.body.classList.toggle('hide-hud-tags', !s.hudTags);
+  document.body.classList.toggle('hide-hud-hints', !s.hudHints);
   const baseQuality = resolveQuality(s).rust;
   try {
     wasmSetFx(s.reduceShake);
@@ -372,9 +379,18 @@ async function boot() {
   const propsP = fetch(new URL('./assets/sculta/props.bin', document.baseURI))
     .then((r) => (r.ok ? r.arrayBuffer() : null))
     .catch(() => null);
+  const texP = fetch(new URL('./assets/tex/detail.bin', document.baseURI))
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
   await init({ module_or_path: new URL('./wasm/virazh_bg.wasm', import.meta.url) });
   const t1 = performance.now();
   let propsModels = 0;
+  try {
+    const tb = await texP;
+    if (tb) wasmLoadTextures(new Uint8Array(tb));
+  } catch (e) {
+    console.warn('detail textures unavailable:', e);
+  }
   try {
     const pb = await propsP;
     if (pb) propsModels = wasmLoadProps(new Uint8Array(pb));
